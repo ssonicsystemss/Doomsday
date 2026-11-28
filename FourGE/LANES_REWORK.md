@@ -1,0 +1,74 @@
+# 4GE — REWORK ARCHITEKTURY NA LANE / CONSOLE (spec właściciela, 2026-11-28)
+
+Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja przed dokładaniem kolejnych specjalnych systemów
+("bass under tail", "crack under tail", "sub under body" ...). Plan wykonania: niżej, sekcja PLAN.
+
+1. **Główna zmiana:** z „style automatycznie budują kicka” na modularny system warstw LANE. W LANES / CONSOLE użytkownik buduje
+   kicka ręcznie z niezależnych elementów audio. Każda warstwa = osobny LANE (TOK, PUNCH, BODY, SUB, TAIL, BASS, SCREECH, CLICK,
+   CRACK, NOISE, IMPACT ...). Nie wszystkie muszą być; można je dodawać, usuwać, kopiować, przesuwać, edytować niezależnie.
+2. **Koniec ze sztywnym łańcuchem** TOK → PUNCH → BODY → TAIL → SUB → SCREECH. Zamiast tego LANE 1, 2, 3 ... – każdy niezależna
+   warstwa na osi czasu.
+3. **LANE ma:** TYPE, START, END / LENGTH, LEVEL, PAN, MUTE, SOLO, ENABLE, ENVELOPE, PARAMETERS + parametry swojego typu
+   (np. PUNCH: START 0 ms, LENGTH 95 ms, LEVEL -1 dB, PITCH, DRIVE, BODY, ATTACK; BODY od 35 ms / 220 ms; TAIL od 100 ms / 650 ms).
+4. **Graficzna oś czasu:** LANES jako osobne ścieżki audio na wspólnej osi (0 – 1000 ms), każdy element przesuwany niezależnie.
+5. **Najważniejsza zasada:** warstwa nie jest przypisana do etapu kicka. SUB nie musi być częścią BODY; BASS, CRACK, TAIL = po prostu
+   niezależne warstwy, bez specjalnych systemów SUB / BASS / CRUNCH UNDER TAIL.
+6. **Silnik audio:** każdy LANE korzysta z odpowiedniego engine (TOK / PUNCH / BODY / TAIL / SUB / SCREECH / BASS ENGINE). Engine
+   generuje wyłącznie swoją warstwę i nie może automatycznie tworzyć pozostałych.
+7. **Mixer:** wszystkie LANE → LANE MIXER → KICK PROCESSING → OUTPUT; każdy LANE ma własny poziom.
+8. **Style nie budują już kicka:** EARLY / MODERN / RAW / HARDCORE / GABBER / MILLENNIUM / UPTEMPO / EXPERIMENTAL = preset / DNA /
+   starting template (np. 2016 RAW tworzy TOK, PUNCH, BODY, SUB, TAIL, CRACK, SCREECH z wartościami startowymi), potem użytkownik
+   + BASS, + CLICK, + NOISE, - TOK, - SCREECH, MOVE TAIL, CHANGE SUB, DUPLICATE TAIL ... Styl nie może blokować użytkownika.
+9. **HARDCORE ENGINE** (dziś generuje cały kick) → system modularny; HARDCORE zostaje jako preset / patch generator
+   (NEW KICK → STYLE = HARDCORE → utworzenie LANE → parametry startowe); potem wszystkie LANE są zwykłymi, niezależnymi elementami.
+10. **Przykład HARDCORE:** LANE 1 TOK, 2 PUNCH, 3 BODY, 4 SUB, 5 TAIL, 6 SCREECH; użytkownik dodaje 7 BASS, 8 CRACK, 9 CLICK.
+11. **Dowolna liczba warstw**, wiele instancji tego samego typu (TAIL 1, TAIL 2, TAIL CRUNCH, SUB 1, SUB 2, BASS LOW, BASS MID,
+    SCREECH 1, SCREECH 2). Nie wolno zakładać 1 × TAIL / SUB / SCREECH.
+12. **DUPLICATE LANE:** TAIL 1 → DUPLICATE → TAIL 2, potem zmiana tylko TAIL 2.
+13. **Envelope:** każdy LANE ma własną obwiednię amplitudy (min. ADSR albo punkty), działającą względem czasu LANE (START → END),
+    nie całego kicka.
+14. **Modulation lanes:** architektura gotowa na LANE, które nie grają, tylko sterują parametrami innych (TAIL CRUNCH / PITCH /
+    FILTER / DRIVE / LEVEL MOD).
+15. **AUDIO LANE vs CONTROL LANE:** audio = PUNCH / BODY / TAIL / SUB / BASS / SCREECH; control = steruje parametrem innego LANE.
+16. **CONSOLE:** szybka edycja parametrów LANE bez osobnych okien (np. TAIL: START 120 ms, LENGTH 620 ms, LEVEL -2 dB, TYPE RAW,
+    PITCH, CRUNCH, DRIVE, SCREAM, DENSITY, SPACE); LANE ma gałki obok swojej ścieżki.
+17. **LANES = PATCH:** kick = KICK PATCH = lista LANE (TYPE, TIMING, ENVELOPE, PARAMETERS, PROCESSING); finalny kick = suma aktywnych LANE.
+18. **Cel:** z „jaki typ kicka wybrał użytkownik → engine buduje kick” na „jakie elementy chce użytkownik → użytkownik buduje patch →
+    4GE generuje każdą warstwę → mixer łączy warstwy”. Modularny system budowania kicka, nie generator gotowych kicków.
+19. **Nie usuwać obecnych engine** (TOK / PUNCH / BODY / TAIL / SUB / SCREECH / RAW / HARDCORE / STYLE SYSTEM) – zmienić ich
+    orkiestrację: engine = moduł generujący konkretną warstwę LANE (STYLE = RAW → TAIL LANE używa RAW TAIL ENGINE, PUNCH LANE RAW
+    PUNCH ENGINE, SUB LANE SUB ENGINE).
+20. **Najważniejsza zasada implementacyjna:** żaden engine typu STYLE / HARDCORE nie może być wymagany do działania po utworzeniu
+    patcha. Style = generowanie startowego patcha, nie ciągłe sterowanie strukturą. PATCH = niezależny zestaw LANE.
+21. **Model docelowy:** 4GE PATCH → LANE MANAGER → LANE (TOK / BODY / TAIL ...) → ich ENGINE → LANE MIXER → KICK PROCESSING → OUTPUT.
+    Fundamentalna zmiana – wykonać przed dalszym dokładaniem specjalnych systemów.
+
+---
+
+## DECYZJE WŁAŚCICIELA (2026-11-28)
+- **Stare projekty / presety mogą się zepsuć** – liczy się nowy system (nie trzeba trybu LEGACY ani konwertera).
+- **16 slotów LANE** w kicku; podstawowe gałki każdego slotu są automatyzowalne w FL (START, LENGTH, LEVEL, PAN, MUTE, SOLO, ENABLE,
+  ADSR, GROUP, 8 głównych gałek typu); rzadsze gałki typu tylko w stanie / presecie i przez makra / mod matrix.
+- **Własny + grupy:** każdy LANE ma krótki własny łańcuch (DRIVE / FILTER / EQ), a LANE można wysłać do jednej z 4 GRUP z
+  przesterem (np. millennium: szum „cz” + ton w jednej grupie = jeden wspólny przester), potem KICK PROCESSING.
+
+## PLAN (kolejność budowy)
+1. **Model + DSP (bez GUI):**
+   - `Source/Lanes/LaneTypes.h` – rejestr typów LANE (id, nazwa, AUDIO / CONTROL, definicje parametrów typu: nazwa / zakres /
+     default, 8 gałek „quick”).
+   - `Source/Lanes/LaneState.h` – patch = child `LANES` w stanie (≤ 16 LANE: typ, nazwa, wszystkie parametry typu), undo, kopia
+     dla audio bez locków (jak MODM).
+   - Parametry slotów `ln1_* .. ln16_*` dopisane na końcu rejestru (core + 8 quick).
+   - `Source/DSP/Lanes/LaneEngine.h` – na LANE: generator typu (osobna instancja engine), START / LENGTH, obwiednia ADSR względem
+     LANE, LEVEL / PAN, własny łańcuch (DRIVE / FILTER / EQ), wysyłka do GRUPY 1-4 (DRIVE / CLIP), LANE MIXER → KICK PROCESSING
+     (istniejący master: clip / dynamika / safety).
+   - Engine: tryb LANES zamiast stałych części; INIT = pusty patch.
+   - Pierwsze typy: SINE (SUB / BASS), NOISE, CLICK, TOK, HARDCORE (silnik 909 jako jedna warstwa), CLASSIC PUNCH.
+   - RenderTest: każdy typ gra, START / LENGTH / ENVELOPE działają względem LANE, DUPLICATE = identyczny dźwięk, grupy, solo / mute.
+2. **GUI:** LANES = oś czasu 0–1000 ms, ścieżki do przeciągania (start / koniec), + ADD (typ), DUPLICATE, DELETE, MUTE / SOLO,
+   gałki zaznaczonego LANE obok; CONSOLE = paski LANE (typ, quick knobs, fader).
+3. **Style = szablony patcha:** NEW KICK → STYLE tworzy LANE; HARDCORE / GABBER (Kick 8) / MILLENNIUM (ton + szum „cz” + CZ ROOM
+   w jednej grupie + SUB + BASS) odbudowane jako patche.
+4. **Reszta typów:** RAW / ZAAG / EXPERIMENTAL / PVC tail, SCREECH, CRACK, IMPACT, SAMPLE; CONTROL LANES (CRUNCH / PITCH /
+   FILTER / DRIVE / LEVEL MOD innego LANE).
+5. **Sprzątanie:** stare stałe części / style-routing wyłączone, strony GUI przepięte na LANE.

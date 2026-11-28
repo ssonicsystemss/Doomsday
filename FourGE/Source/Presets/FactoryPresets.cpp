@@ -1,10 +1,42 @@
 #include "FactoryPresets.h"
 #include "StyleEngine.h"
+#include "LanePatch.h"
 
 namespace fge
 {
     // the drawn shapes saved in the owner's RANDOM picks (the same in all ten)
     static const juce::String pickShapes { "<ENVS env_pitch_punch=\"3;0.00000,1.00000,1,0.000,0.330,0.000,0.670,1.000;0.25000,0.50000,1,0.000,0.330,0.000,0.670,1.000;1.00000,0.00000,1,0.000,0.330,0.000,0.670,1.000\" env_drive_punch=\"3;0.00000,1.00000,1,0.000,0.330,0.000,0.670,1.000;0.21875,0.52083,1,0.000,0.330,0.000,0.670,1.000;1.00000,0.00000,1,0.000,0.330,0.000,0.670,1.000\"/><DIST curve1=\"6;-1.0000,-1.0000;-0.5343,0.2065;-0.2482,0.4692;0.5236,-0.3188;0.5336,1.2482;1.0000,1.0000\" curve2=\"5;-1.0000,-1.0000;-0.4000,-0.8500;0.0000,0.0000;0.4000,0.8500;1.0000,1.0000\"/>" };
+
+    // ---- LANES patches (LANES_REWORK.md): LANES mode + each lane's slot knobs + its engine values (the QUICK ones on the slot's knobs,
+    //      the rest stored in 'extra' = <LANES><LANE slot="k" hc_drop="..."/></LANES>, the same as the plugin state)
+    struct LaneDef { int type; std::vector<std::pair<const char*, float>> core, vals; };
+    static FactoryPreset lanePatch (const char* name, std::vector<std::pair<const char*, float>> globals, const std::vector<LaneDef>& lanes)
+    {
+        FactoryPreset fp; fp.name = name;
+        fp.values.push_back ({ "lanes_on", 1.f });
+        for (auto& [id, v] : globals) fp.values.push_back ({ id, v });
+        juce::XmlElement root (lanepatch::tag);
+        for (size_t k = 0; k < lanes.size(); ++k)
+        {
+            const auto& L = lanes[k];
+            const juce::String pre = "ln" + juce::String ((int) k + 1) + "_";
+            fp.values.push_back ({ pre + "type", (float) L.type });
+            fp.values.push_back ({ pre + "length", lanes::type (L.type).defLength });
+            for (int q = 0; q < lanes::numQuick; ++q) if (const int t = lanes::quickTarget (L.type, q); t >= 0) fp.values.push_back ({ pre + "q" + juce::String (q + 1), lanes::valueToQuick (t, def (t).def) });
+            for (auto& [id, v] : L.core) fp.values.push_back ({ pre + id, v });
+            auto* e = root.createNewChildElement (lanepatch::laneTag);
+            e->setAttribute ("slot", (int) k); e->setAttribute ("name", lanes::type (L.type).name);
+            for (auto& [id, v] : L.vals)
+            {
+                const int index = lanes::idIndex (id);
+                if (index < 0 || ! lanes::belongs (L.type, id)) continue;
+                if (const int q = lanepatch::quickOf (L.type, index); q >= 0) fp.values.push_back ({ pre + "q" + juce::String (q + 1), lanes::valueToQuick (index, lanes::clampTo (index, v)) });
+                else e->setAttribute (id, (double) lanes::clampTo (index, v));
+            }
+        }
+        fp.extra = root.toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());
+        return fp;
+    }
 
     const std::vector<FactoryPreset>& factoryPresets()
     {
@@ -124,6 +156,13 @@ namespace fge
             l.push_back (hard ("HARDCORE - OPS 31", fge::style::Hardcore, { { "core_master", 4.f }, { "master_safety_clip", 1.f } }));   // the owner's ref rebuilt (A/B 2026-11-24)
             l.push_back (hard ("GABBER - Kick 8", fge::style::Gabber, { { "core_master", 0.f }, { "master_safety_clip", 1.f } }));   // the owner's ref rebuilt with DOOMSCOPE (2026-11-28, "git wyszedl")
             l.push_back (hard ("GABBER - Kick 8 Fast", fge::style::Gabber, { { "core_master", 0.f }, { "master_safety_clip", 1.f }, { "hc_drop", 24.f }, { "hc_ms_mix", 1.f }, { "hc_click_bal", 0.2f } }));   // (variant v2a)
+            // MILLENNIUM as LANES (owner 2026-11-28): the HARDCORE lane = B2 (DOOMSCOPE fit of Tritone Main 1 + PRE NOISE "cz" + CZ ROOM
+            // + the "brudny" tail made brighter), a SINE bass under the tail, the "T" foot = a hard CLICK + a 25 ms tone (pick "1")
+            l.push_back (lanePatch ("MILLENNIUM - Lanes T", { { "core_length", 340.f }, { "master_clip_drive", 0.f }, { "master_safety_clip", 1.f } }, {
+                { lanes::Hardcore, { { "length", 330.f }, { "release", 8.f }, { "attack", 0.f } }, { { "hc_src", 3.0f }, { "hc_drop_x", 0.0f }, { "hc_curve", 1.0f }, { "hc_end", 0.0f }, { "hc_fine", -37.0f }, { "hc_key_mode", 0.0f }, { "hc_attack", 0.0f }, { "hc_punch_len", 38.0f }, { "hc_body_len", 140.0f }, { "hc_punch_db", -30.0f }, { "hc_tail_decay", 0.0f }, { "hc_cr_on", 0.0f }, { "hc_tx_mix", 0.0f }, { "hc_ms_track", 2.0f }, { "hc_ms_harm", 2.0f }, { "hc_ms_sweep", 0.0f }, { "hc_ms_start", 0.0f }, { "hc_ms_fade", 0.0f }, { "hc_ms_motion", 0.0f }, { "hc_ms_dip_at", 170.0f }, { "hc_ms_dip_len", 400.0f }, { "hc_eq_low_db", 0.0f }, { "hc_eq_lm_db", 2.25f }, { "hc_eq_mid_db", 0.0f }, { "hc_eq_hm_db", 0.0f }, { "hc_btw_db", 0.0f }, { "hc_d2", 12.0f }, { "hc_stages", 2.0f }, { "hc_clip_mode", 1.0f }, { "hc_clip", 0.0f }, { "hc_resample", 0.0f }, { "hc_post_lowcut", 10.0f }, { "hc_post_body", 0.0f }, { "hc_post_mid", 0.0f }, { "hc_post_crunch", 0.0f }, { "hc_post_high", 0.0f }, { "hc_out_clip", 0.0f }, { "hc_ms_own", 1.0f }, { "hc_ms_wave", 0.0f }, { "hc_ms_click", 1.0f }, { "hc_click_noise", 1.0f }, { "hc_click_bal", 0.075f }, { "hc_eq_high_hz", 4000.0f }, { "hc_pre_decay", 0.5f }, { "hc_hold", 74.0f }, { "hc_drop", 13.5f }, { "hc_time", 180.0f }, { "hc_d1", 18.0f }, { "hc_asym", 1.0f }, { "hc_bias", 0.85f }, { "hc_ms_mix", 0.8f }, { "hc_click_len", 0.5f }, { "hc_ms_dip", 0.75f }, { "hc_eq_high_db", 12.0f }, { "hc_lp", 9000.0f }, { "hc_body_db", 6.0f }, { "hc_tail_db", -3.0f }, { "hc_out_punch_db", -2.0f }, { "hc_out_body_db", -3.0f }, { "hc_ms_post", 1.0f }, { "hc_pn_mix", 1.5f }, { "hc_pn_hold", 80.0f }, { "hc_pn_len", 200.0f }, { "hc_pn_hz", 1500.0f }, { "hc_pn_grain", 0.6f }, { "hc_rv_mix", 0.8f }, { "hc_rv_src", 1.0f }, { "hc_rv_decay", 300.0f }, { "hc_rv_highcut", 5000.0f }, { "hc_rv_hold", 120.0f }, { "hc_rv_rel", 80.0f }, { "hc_rv_size", 0.7f }, { "hc_fuzz", 0.15f }, { "hc_comp", 0.6f } } },
+                { lanes::Sine, { { "start", 60.f }, { "length", 270.f }, { "release", 10.f }, { "attack", 25.f }, { "level", -6.f } }, {} },
+                { lanes::Click, { { "length", 12.f }, { "release", 3.f }, { "level", 0.f } }, { { "clk_type", 1.f }, { "clk_length", 8.f } } },
+                { lanes::Sine, { { "length", 25.f }, { "release", 5.f }, { "level", -2.f } }, { { "ls_start", 36.f }, { "ls_time", 8.f } } } }));
             return l; }();
         return list;
     }

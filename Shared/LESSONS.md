@@ -568,3 +568,8 @@ bitcrush na ogonie, punch strojony do ogona, ogon ściszany od punchu.** **Pełn
 - **4GE MILLENNIUM punch (owner 2026-11-28):** the DOOMSCOPE fit "spoko" but "punch jak dluga szeroka plastikowa rura" = a held low
   tone (~117 Hz, 74 ms) made of pitch-synced clicks. Matching the ref's pitch (400 Hz glide) = "w zla strone". He wants the punch to be
   the consonant "CZ" = noise distorted together with the tone -> PRE NOISE (noise BEFORE the drive), never a cleaner / higher tone.
+- **4GE LANES (owner 2026-11-28):** the owner asked to stop bolting special systems ("bass under tail") onto the fixed-part engine and
+  rebuild 4GE as LANES (LANES_REWORK.md). First lane patch "MILLENNIUM - Lanes T": HARDCORE (B2) + SINE bass under the tail + the foot.
+  The foot had to be the consonant "T" = a hard CLICK + a 25 ms falling tone (not a harder / fatter sine: both "nie ta strona").
+  Registry trap: a CHOICE's ParamDef has min = max = 0 - its real range is 0..choices-1 (lanes::rangeMax); a QUICK knob mapped with
+  def.min/max silently stuck every choice on its first item.

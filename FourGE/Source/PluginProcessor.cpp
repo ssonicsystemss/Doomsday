@@ -457,6 +457,7 @@ void GeProcessor::setCurrentProgram (int i)
                 rebuildShapes();
             }
             if (auto* e = xml->getChildByName (distTag)) { apvts.state.appendChild (ValueTree::fromXml (*e), nullptr); rebuildDistData(); }
+            if (auto* e = xml->getChildByName (fge::lanepatch::tag)) { apvts.state.appendChild (ValueTree::fromXml (*e), nullptr); rebuildLaneData(); }   // LANES
         }
 }
 bool GeProcessor::loadUserPresetFile (const File& f)

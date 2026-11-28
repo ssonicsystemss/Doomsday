@@ -121,6 +121,11 @@ namespace fge
         const juce::StringArray& hcBursts()       { static const juce::StringArray a { "OFF", "SHORT", "PITCHED", "HEAVY", "BY VELOCITY" }; return a; }
         const juce::StringArray& hcFdModes()      { static const juce::StringArray a { "A (DENSE)", "B (HARD)" }; return a; }
         const juce::StringArray& hcRvSrcs()       { static const juce::StringArray a { "NOISE", "PUNCH", "ALL" }; return a; }
+        const juce::StringArray& laneTypes()      { static const juce::StringArray a { "EMPTY", "SINE", "NOISE", "CLICK", "TOK", "HARDCORE", "CLASSIC PUNCH" }; return a; }   // APPEND ONLY (saved by index)
+        const juce::StringArray& laneGroups()     { static const juce::StringArray a { "DIRECT", "GROUP 1", "GROUP 2", "GROUP 3", "GROUP 4" }; return a; }
+        const juce::StringArray& lgShapes()       { static const juce::StringArray a { "SOFT", "HARD", "TUBE", "FOLD" }; return a; }
+        const juce::StringArray& lsWaves()        { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }
+        const juce::StringArray& lzTypes()        { static const juce::StringArray a { "WHITE", "PINK", "CRUSHED" }; return a; }
         const juce::StringArray& hcHarmNs()       { static const juce::StringArray a { "1x NOTE", "2x NOTE", "3x NOTE", "4x NOTE" }; return a; }
         const juce::StringArray& hcMsTracks()     { static const juce::StringArray a { "FIXED HZ", "HARMONIC OF THE NOTE", "FOLLOW PITCH" }; return a; }
         const juce::StringArray& hcMsWaves()      { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }

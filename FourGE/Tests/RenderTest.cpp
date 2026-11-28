@@ -413,7 +413,19 @@ int main (int argc, char** argv)
         }
         else if (String (argv[3]) != "-" && ! p.loadUserPresetFile (File (argv[3]))) { printf ("!! preset not loaded\n"); return 1; }
         const double bpm = argc > 5 ? String (argv[5]).getDoubleValue() : 150.0;
-        for (int i = 6; i < argc; ++i) { const String kv (argv[i]); setP (p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()); }
+        for (int i = 6; i < argc; ++i)                                         // LANES: "+TYPE" adds a lane, "L<k>.<id>=v" sets the k-th lane's engine value (k from 1)
+        {
+            const String kv (argv[i]);
+            if (kv.startsWith ("+")) { const int ty = fge::Choices::laneTypes().indexOf (kv.substring (1).replaceCharacter ('_', ' ')); if (ty <= 0 || p.laneAdd (ty) < 0) { printf ("!! lane type %s\n", kv.toRawUTF8()); return 1; } continue; }
+            if (kv.startsWith ("L") && kv.containsChar ('.') && kv.substring (1, 2).containsOnly ("0123456789"))
+            {
+                const int k = kv.substring (1).upToFirstOccurrenceOf (".", false, false).getIntValue() - 1;
+                const String id = kv.fromFirstOccurrenceOf (".", false, false).upToFirstOccurrenceOf ("=", false, false);
+                if (! p.laneSet (k, id, kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue())) { printf ("!! lane value %s\n", kv.toRawUTF8()); return 1; }
+                continue;
+            }
+    { const String kv (argv[i]); setP (p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()); }
+        }
         FileInputStream in ((File (argv[4]))); MidiFile mf; if (! in.openedOk() || ! mf.readFrom (in)) { printf ("!! midi not read\n"); return 1; }
         const double tpq = (double) mf.getTimeFormat(), sr = 44100.0;
         std::vector<std::pair<int, MidiMessage>> ev; double endS = 0;
@@ -659,6 +671,82 @@ int main (int argc, char** argv)
         GeProcessor p;
         check ((int) p.getParameters().size() == P::count, "REGISTRY: the APVTS has every parameter, in registry order",
                String (p.getParameters().size()));
+    }
+
+    // ---------------------------------------------------------------- LANES (owner 2026-11-28, LANES_REWORK.md): the patch = independent lanes
+    {
+        const std::vector<std::pair<int, MidiMessage>> hit { { 0, MidiMessage::noteOn (1, 33, 1.f) } };
+        auto fresh = [] (GeProcessor& q) { q.lanesClear(); setP (q, "lanes_on", 1.f); setP (q, "core_master", 0.f); setP (q, "master_clip_drive", 0.f); };
+        auto msRms = [] (const AudioBuffer<float>& b, float a, float len) { return rms (b, (int) (a * 44.1f), (int) (len * 44.1f)); };
+        auto rel = [] (const AudioBuffer<float>& x, const AudioBuffer<float>& y) { return 20.0 * std::log10 (diff (x, y) / (rms (y) + 1.0e-12) + 1.0e-12); };   // (dB under y)
+        {   // INIT = empty: nothing plays (the old fixed parts stay silent in LANES mode)
+            GeProcessor q; fresh (q);
+            const auto o = hitProc (q, hit, 0.5);
+            check (peak (o) < 1.0e-6f, "LANES: an empty patch (INIT) is silent - the fixed parts never play", String (peak (o), 6));
+        }
+        {   // a SINE lane: on the MIDI note, START / LENGTH / RELEASE on the kick's time, the ADSR on the LANE's time
+            GeProcessor q; fresh (q);
+            const int k = q.laneAdd (fge::lanes::Sine);
+            setP (q, "ln1_start", 50.f); setP (q, "ln1_length", 150.f); setP (q, "ln1_release", 10.f); setP (q, "ln1_attack", 20.f);
+            const auto o = hitProc (q, hit, 0.6);
+            const double f = pitchAt (o, 44100.0, 0.1, 0.08);
+            const bool before = msRms (o, 0, 48) < 1.0e-6, after = msRms (o, 300, 200) < 0.01 * peak (o);   // (after: only the master DC filter settling)
+            const bool atk = msRms (o, 52, 4) < 0.5 * msRms (o, 90, 10);                 // the ATTACK starts at the LANE's start
+            check (k == 0 && std::abs (f - noteHz (33)) < 2.0 && before && after && atk, "LANES: SINE on the note, START / LENGTH / ATTACK relative to the lane",
+                   String (f, 1) + " Hz, before " + String (before ? "silent" : "SOUND!") + ", after " + String (after ? "silent" : "SOUND!") + (atk ? "" : " ATTACK!"));
+        }
+        {   // every type plays; DUPLICATE = an exact copy (+6 dB, the same shape); MUTE / SOLO; a GROUP drives the lanes together
+            bool all = true; String quiet;
+            for (int ty = 1; ty < fge::lanes::NumTypes; ++ty)
+            {
+                GeProcessor q; fresh (q); q.laneAdd (ty);
+                const auto o = hitProc (q, hit, 0.4);
+                if (peak (o) < 0.01f || ! std::isfinite (peak (o))) { all = false; quiet << fge::lanes::type (ty).name << " "; }
+            }
+            check (all, "LANES: every lane type plays", quiet);
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_drop", 18.f); q.laneSet (0, "hc_eq_low_db", 3.f);
+            setP (q, "core_master", -18.f);
+            const auto one = hitProc (q, hit, 0.4);
+            const int k2 = q.laneDuplicate (0);
+            const auto two = hitProc (q, hit, 0.4);
+            AudioBuffer<float> half (two); half.applyGain (0.5f);
+            const bool dup = k2 == 1 && rel (half, one) < -40.0 && std::abs (q.laneGet (1, "hc_eq_low_db") - 3.f) < 1.0e-4f;
+            setP (q, "ln2_mute", 1.f); const auto muted = hitProc (q, hit, 0.4);
+            setP (q, "ln2_mute", 0.f); setP (q, "ln2_solo", 1.f); const auto solo = hitProc (q, hit, 0.4);
+            const bool ms = rel (muted, one) < -40.0 && rel (solo, one) < -40.0;
+            check (dup && ms, "LANES: DUPLICATE = an exact copy (stored values too), MUTE / SOLO", "dup " + String (rel (half, one), 1) + " dB, mute " + String (rel (muted, one), 1) + ", solo " + String (rel (solo, one), 1));
+            setP (q, "ln2_solo", 0.f); q.laneRemove (1);
+            GeProcessor g; fresh (g); g.laneAdd (fge::lanes::Sine); g.laneAdd (fge::lanes::Noise);
+            setP (g, "core_master", -18.f);
+            const auto direct = hitProc (g, hit, 0.4);
+            setP (g, "ln1_group", 1.f); setP (g, "ln2_group", 1.f); setP (g, "lg1_drive", 24.f); setP (g, "lg1_level", -18.f);
+            const auto grouped = hitProc (g, hit, 0.4);
+            check (rel (grouped, direct) > -20.0 && peak (grouped) > 0.01f, "LANES: a GROUP distorts its lanes together (one shared drive)", String (rel (grouped, direct), 1) + " dB");
+        }
+        {   // a HARDCORE lane = the same engine as TAIL TYPE HARDCORE (one engine instance per lane, the same hc_* mapping)
+            const std::vector<std::pair<const char*, float>> hcv { { "hc_src", 2.f }, { "hc_drop", 20.f }, { "hc_time", 100.f }, { "hc_d1", 9.f }, { "hc_ms_mix", 1.3f },
+                                                                  { "hc_ms_track", 2.f }, { "hc_ms_harm", 2.f }, { "hc_ms_click", 1.f }, { "hc_cr_on", 0.f }, { "hc_post_crunch", 6.5f } };
+            GeProcessor o; setP (o, "core_master", -12.f); setP (o, "master_clip_drive", 0.f); setP (o, "tail_engine", 5.f);
+            for (auto* id : { "punch_level", "body_level", "sub_level", "spk_level" }) setP (o, id, -60.f);
+            setP (o, "tail_level", 0.f); setP (o, "core_length", 290.f);
+            for (auto& [id, v] : hcv) setP (o, id, v);
+            const auto old = hitProc (o, hit, 0.3);
+            GeProcessor q; fresh (q); setP (q, "core_master", -12.f); setP (q, "core_length", 290.f);
+            q.laneAdd (fge::lanes::Hardcore); setP (q, "ln1_length", 290.f); setP (q, "ln1_release", 1.f); setP (q, "ln1_attack", 0.f);
+            for (auto& [id, v] : hcv) q.laneSet (0, id, v);
+            const auto lane = hitProc (q, hit, 0.3);
+            check (rel (lane, old) < -28.0, "LANES: a HARDCORE lane = the TAIL TYPE HARDCORE engine (null)", String (rel (lane, old), 1) + " dB");
+        }
+        {   // the patch is saved: state round trip + undo of ADD
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);
+            MemoryBlock mb; q.getStateInformation (mb);
+            GeProcessor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+            const bool same = std::abs (r.laneGet (0, "hc_eq_low_db") - 5.f) < 1.0e-4f && (int) std::lround (r.apvts.getRawParameterValue ("ln2_type")->load()) == fge::lanes::Sine
+                              && std::abs (r.apvts.getRawParameterValue ("ln2_start")->load() - 33.f) < 0.01f;
+            q.undoManager()->undo();          // (the last step: ADD SINE)
+            const bool undone = (int) std::lround (q.apvts.getRawParameterValue ("ln2_type")->load()) == fge::lanes::Empty;
+            check (same && undone, "LANES: the patch is saved with the state (lanes + their values), ADD = one undo step", String (same ? "" : "STATE! ") + (undone ? "" : "UNDO!"));
+        }
     }
 
     // ---------------------------------------------------------------- 14.1 a complete kick from synthesis only
@@ -936,6 +1024,27 @@ int main (int argc, char** argv)
                 const int srcId = idOf (part + "_link_source");
                 if (! sid.endsWith ("_link_source")) a[srcId] = b[srcId] = part == "tail" ? 0.f : 2.f;
                 a[P::subPDepth] = b[P::subPDepth] = -12.f;                                            // the sub moves too (a source with a movement)
+            }
+            // LANES (LANES_REWORK.md): a slot's knobs work in LANES mode on a lane (HARDCORE: a rich sound - every filter / knob is heard);
+            // SOLO with a second lane; the lane types' own values (ls_ / lz_) live in the lane's stored values (LANES tests), not in the frame
+            if (sid.startsWith ("ls_") || sid.startsWith ("lz_")) continue;
+            if (sid.startsWith ("ln") && sid.substring (2, 3).containsOnly ("0123456789"))
+            {
+                const String pre = sid.upToFirstOccurrenceOf ("_", true, false);
+                a[P::lanesOn] = b[P::lanesOn] = 1.f;
+                if (! sid.endsWith ("_type")) { a[idOf (pre + "type")] = b[idOf (pre + "type")] = (float) fge::lanes::Hardcore; }
+                if (sid.endsWith ("_solo")) { const String other = pre == "ln1_" ? "ln2_" : "ln1_"; a[idOf (other + "type")] = b[idOf (other + "type")] = (float) fge::lanes::Sine; }
+                if (sid.endsWith ("_sustain")) { a[idOf (pre + "decay")] = b[idOf (pre + "decay")] = 20.f; }
+                if (sid.endsWith ("_decay")) { a[idOf (pre + "sustain")] = b[idOf (pre + "sustain")] = 0.2f; }
+                if (sid.endsWith ("_release")) { a[idOf (pre + "length")] = b[idOf (pre + "length")] = 80.f; }
+                if (sid.endsWith ("_q3")) { a[idOf (pre + "q2")] = b[idOf (pre + "q2")] = 0.6f; }      // (HARDCORE: PITCH TIME needs a DROP)
+                if (sid.endsWith ("_q8")) { a[idOf (pre + "q7")] = b[idOf (pre + "q7")] = 0.5f; }      // (CZ ROOM needs the PRE NOISE it sends)
+            }
+            if (sid.startsWith ("lg") && sid.substring (2, 3).containsOnly ("0123456789"))
+            {
+                a[P::lanesOn] = b[P::lanesOn] = 1.f; a[P::ln1Type] = b[P::ln1Type] = (float) fge::lanes::Hardcore;
+                a[P::ln1Group] = b[P::ln1Group] = (float) sid.substring (2, 3).getIntValue();
+                if (! sid.endsWith ("_drive")) { a[idOf (sid.upToFirstOccurrenceOf ("_", true, false) + "drive")] = b[idOf (sid.upToFirstOccurrenceOf ("_", true, false) + "drive")] = 6.f; }
             }
             if (sid == "tail_link") { a[P::tailLinkSrc] = b[P::tailLinkSrc] = 0.f; }
             if (sid.startsWith ("sub_penv") || sid == "sub_link") { a[P::subPDepth] = b[P::subPDepth] = -12.f; if (sid == "sub_penv_depth") { a[id] = 0.f; } }

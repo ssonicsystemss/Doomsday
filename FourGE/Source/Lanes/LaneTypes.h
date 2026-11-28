@@ -1,0 +1,100 @@
+#pragma once
+// =====================================================================
+//  4GE LANES (LANES_REWORK.md): the LANE TYPE table - pure data, shared by the DSP (which engine a lane runs), the state (which
+//  parameters a lane stores) and the GUI (the 8 QUICK knobs). APPEND ONLY: the type is saved by index (ln*_type, choice laneTypes()).
+//  A lane of a type = its own instance of that engine, reading the type's parameters (registry IDs, e.g. hc_*) from the lane's
+//  own frame: the lane's stored values over the defaults, the 8 QUICK knobs (ln*_q1..q8, 0..1 of the target's range) on top.
+// =====================================================================
+#include "../Parameters/ParamRegistry.h"
+#include <array>
+#include <map>
+
+namespace fge::lanes
+{
+    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, NumTypes };
+    inline constexpr int numSlots = 16, numQuick = 8, numGroups = 4;
+
+    struct TypeDesc
+    {
+        const char* name;
+        const char* prefixes[3];                // the registry IDs this type stores per lane (its own engine's parameters)
+        const char* quick[numQuick];            // the 8 QUICK knobs (nullptr = none)
+        float defLength;                        // a new lane's LENGTH (ms)
+    };
+
+    inline const std::array<TypeDesc, NumTypes>& types()
+    {
+        static const std::array<TypeDesc, NumTypes> t {{
+            { "EMPTY",         { nullptr, nullptr, nullptr }, { nullptr }, 400.f },
+            { "SINE",          { "ls_", nullptr, nullptr },   { "ls_start", "ls_time", "ls_curve", "ls_harm", "ls_wave", "ls_phase", nullptr, nullptr }, 400.f },
+            { "NOISE",         { "lz_", nullptr, nullptr },   { "lz_tone", "lz_width", "lz_grain", "lz_type", nullptr, nullptr, nullptr, nullptr }, 80.f },
+            { "CLICK",         { "clk_", nullptr, nullptr },  { "clk_type", "clk_pitch", "clk_length", "clk_decay", "clk_tone", "clk_drive", "clk_mix", nullptr }, 30.f },
+            { "TOK",           { "tk_", nullptr, nullptr },   { "tk_type", "tk_tune", "tk_length", "tk_peak", "tk_fade", "tk_tone", "tk_penv_start", "tk_drive" }, 80.f },
+            { "HARDCORE",      { "hc_", nullptr, nullptr },   { "hc_src", "hc_drop", "hc_time", "hc_d1", "hc_d2", "hc_ms_mix", "hc_pn_mix", "hc_rv_mix" }, 400.f },
+            { "CLASSIC PUNCH", { "cp_", nullptr, nullptr },   { "cp_shape", "cp_start", "cp_hit", "cp_drop", "cp_sat", "cp_trans", "cp_res", "cp_decay" }, 120.f },
+        }};
+        return t;
+    }
+    inline const TypeDesc& type (int t) { return types()[(size_t) std::clamp (t, 0, NumTypes - 1)]; }
+
+    // does a registry parameter belong to a type (its stored, per-lane parameters)?
+    inline bool belongs (int type, const char* id)
+    {
+        for (auto* p : lanes::type (type).prefixes) if (p != nullptr && juce::String (id).startsWith (p)) return true;
+        return false;
+    }
+
+    // the lane slot's parameter index: fields follow ln1_type in registry order, every slot the same stride
+    enum Field : int { FType = 0, FMute, FSolo, FStart, FLength, FLevel, FPan, FAttack, FDecay, FSustain, FRelease, FPitch, FDrive,
+                       FLowCut, FHighCut, FGroup, FQ1, NumFields = FQ1 + numQuick };
+    inline int slotParam (int slot, int field) { return P::ln1Type + slot * (P::ln2Type - P::ln1Type) + field; }
+    inline int groupParam (int g, int field) { return P::lg1Drive + g * (P::lg2Drive - P::lg1Drive) + field; }   // 0 drive 1 shape 2 asym 3 tone 4 level
+
+    // QUICK knob <-> the target parameter (0..1 over its range)
+    inline int idIndex (const juce::String& id)
+    {
+        static const std::map<juce::String, int> m = [] { std::map<juce::String, int> x; for (int i = 0; i < P::count; ++i) x[def (i).id] = i; return x; }();
+        const auto it = m.find (id);
+        return it == m.end() ? -1 : it->second;
+    }
+    // (built once - call quickTable() on the message thread first (the processor does), then it is a plain table read)
+    inline const std::array<std::array<int, numQuick>, NumTypes>& quickTable()
+    {
+        static const auto t = [] { std::array<std::array<int, numQuick>, NumTypes> x {};
+            for (int ty = 0; ty < NumTypes; ++ty) for (int k = 0; k < numQuick; ++k) { const char* id = types()[(size_t) ty].quick[(size_t) k]; x[(size_t) ty][(size_t) k] = id != nullptr ? idIndex (id) : -1; }
+            return x; }();
+        return t;
+    }
+    inline int quickTarget (int type, int k) { return quickTable()[(size_t) std::clamp (type, 0, NumTypes - 1)][(size_t) k]; }
+    // the real range of a registry parameter (a CHOICE's table entry is 0..0: its range is 0..choices - 1)
+    inline float rangeMin (int index) { return def (index).kind == Kind::Float ? def (index).min : 0.f; }
+    inline float rangeMax (int index)
+    {
+        const auto& d = def (index);
+        return d.kind == Kind::Choice ? (float) std::max (0, d.choices().size() - 1) : d.kind == Kind::Bool ? 1.f : d.max;
+    }
+    inline float clampTo (int index, float v)
+    {
+        v = std::clamp (v, rangeMin (index), rangeMax (index));
+        return def (index).kind == Kind::Float ? v : std::round (v);
+    }
+    inline float quickToValue (int target, float q01)
+    {
+        const float lo = rangeMin (target), hi = rangeMax (target);
+        return clampTo (target, lo + (hi - lo) * std::clamp (q01, 0.f, 1.f));
+    }
+    inline float valueToQuick (int target, float v)
+    {
+        const float lo = rangeMin (target), hi = rangeMax (target);
+        return hi > lo ? std::clamp ((v - lo) / (hi - lo), 0.f, 1.f) : 0.f;
+    }
+
+    // what the audio side gets per slot (published by the processor, LANES state child): the lane's stored values, sparse
+    struct SlotData
+    {
+        uint32_t version = 0;
+        int n = 0;
+        std::array<std::pair<int, float>, 256> v {};
+    };
+    struct Data { std::array<SlotData, numSlots> slot {}; };
+}

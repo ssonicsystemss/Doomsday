@@ -72,3 +72,21 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
 4. **Reszta typów:** RAW / ZAAG / EXPERIMENTAL / PVC tail, SCREECH, CRACK, IMPACT, SAMPLE; CONTROL LANES (CRUNCH / PITCH /
    FILTER / DRIVE / LEVEL MOD innego LANE).
 5. **Sprzątanie:** stare stałe części / style-routing wyłączone, strony GUI przepięte na LANE.
+
+## STAN
+- **Faza 1 (model + DSP) – zrobiona (2026-11-28):**
+  - `Source/Lanes/LaneTypes.h` – typy: EMPTY / SINE / NOISE / CLICK / TOK / HARDCORE / CLASSIC PUNCH (APPEND ONLY), ich parametry
+    (prefiksy rejestru: `ls_` / `lz_` / `clk_` / `tk_` / `hc_` / `cp_`) i 8 gałek QUICK; zakres CHOICE = 0..liczba opcji - 1.
+  - Rejestr: `lanes_on` (tryb LANES: stałe części milkną), 16 slotów `ln<k>_*` (type, mute, solo, start, length, level, pan, attack,
+    decay, sustain, release, pitch, drive, lowcut, highcut, group, q1..q8), 4 grupy `lg<n>_*` (drive, shape SOFT / HARD / TUBE / FOLD,
+    asym, tone, level), parametry SINE `ls_*` i NOISE `lz_*`.
+  - `Source/DSP/Lanes/LaneGen.h` (SINE / NOISE), `Source/DSP/Lanes/LaneEngine.h` (LANE MANAGER + MIXER + GRUPY, osobna instancja
+    silnika na LANE, czas / ADSR względem LANE), `Source/DSP/EngineCook.h` (`cookHardcoreFrame` – jedno mapowanie hc_* dla starego
+    toru i LANE).
+  - `Source/Presets/LanePatch.h` – stan `LANES / LANE (slot)`: ADD / DUPLICATE / DELETE / CLEAR, `setValue` / `getValue` po ID
+    (QUICK → gałka slotu, reszta → zapisane wartości), `toData` → audio (`dsp::Exchange`); procesor: `laneAdd` / `laneDuplicate` /
+    `laneRemove` / `lanesClear` / `laneSet` / `laneGet` (1 krok undo).
+  - RenderTest: blok LANES (pusty patch = cisza, SINE na nucie, START / LENGTH / ATTACK względem LANE, każdy typ gra, DUPLICATE =
+    kopia, MUTE / SOLO, GRUPA, HARDCORE LANE = stary silnik (null -32 dB), stan + undo) + 14.11 dla `ln*` / `lg*`;
+    CLI: `--midi - <mid> <bpm> lanes_on=1 +HARDCORE ln1_length=300 L1.hc_drop=20 +SINE ...`.
+- **Dalej:** faza 2 – GUI (LANES = oś czasu, ścieżki, ADD / DUPLICATE / DELETE, gałki LANE; CONSOLE = paski LANE).

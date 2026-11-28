@@ -92,7 +92,7 @@ namespace fge
         const juce::StringArray& autoReleases(); const juce::StringArray& scSources(); const juce::StringArray& tsDetections(); const juce::StringArray& tsModes();
         const juce::StringArray& clipTypes(); const juce::StringArray& limModes(); const juce::StringArray& limOversampling(); const juce::StringArray& autoGainModes();
         const juce::StringArray& smpModes(); const juce::StringArray& smpLinks();
-        const juce::StringArray& spcModes(); const juce::StringArray& spcPolarity(); const juce::StringArray& spcHaasCh(); const juce::StringArray& outModes(); const juce::StringArray& noteCutModes(); const juce::StringArray& lenSyncs(); const juce::StringArray& tokModes(); const juce::StringArray& punchModes(); const juce::StringArray& tokNoteModes(); const juce::StringArray& tailStartModes(); const juce::StringArray& roomInputs(); const juce::StringArray& colorTracks(); const juce::StringArray& pshSources(); const juce::StringArray& pshSubWaves(); const juce::StringArray& pvcSources(); const juce::StringArray& pvcMaterials(); const juce::StringArray& tailEngines(); const juce::StringArray& gtGateModes(); const juce::StringArray& gtGateDivs(); const juce::StringArray& pvcModels(); const juce::StringArray& pvcPhModes(); const juce::StringArray& ptSources(); const juce::StringArray& ptGateCurves(); const juce::StringArray& zgOcts(); const juce::StringArray& zgFltTypes(); const juce::StringArray& zgSubSrcs(); const juce::StringArray& zgVariants(); const juce::StringArray& zgRsnModes(); const juce::StringArray& zgRsnPositions(); const juce::StringArray& zgDistTypes(); const juce::StringArray& tokTypes(); const juce::StringArray& tokPitchModes(); const juce::StringArray& frontModes(); const juce::StringArray& rawOsc1s(); const juce::StringArray& rawOsc2s(); const juce::StringArray& rawNoises(); const juce::StringArray& rawStages(); const juce::StringArray& rawFltShapes(); const juce::StringArray& tailSyncs(); const juce::StringArray& expOscs(); const juce::StringArray& expNoises(); const juce::StringArray& expPitchCurves(); const juce::StringArray& expFxTypes(); const juce::StringArray& expModSrcs(); const juce::StringArray& expSeeds(); const juce::StringArray& cpWsTypes(); const juce::StringArray& clickTypes(); const juce::StringArray& rawPunchTypes(); const juce::StringArray& riseSyncs(); const juce::StringArray& riseGrids(); const juce::StringArray& riseCurves(); const juce::StringArray& riseModes(); const juce::StringArray& riseReleases(); const juce::StringArray& crackPitchModes(); const juce::StringArray& crackShapes(); const juce::StringArray& crackModels(); const juce::StringArray& crackSources(); const juce::StringArray& crackWs(); const juce::StringArray& crackListens(); const juce::StringArray& crackRoutes(); const juce::StringArray& crackRvDrives(); const juce::StringArray& crunchSources(); const juce::StringArray& crunchWs(); const juce::StringArray& hcSources(); const juce::StringArray& hcCurves(); const juce::StringArray& hcKeyModes(); const juce::StringArray& hcCrSources(); const juce::StringArray& hcCrModes(); const juce::StringArray& hcTextures(); const juce::StringArray& hcClips(); const juce::StringArray& hcStages(); const juce::StringArray& hcLenModes(); const juce::StringArray& hcGrids(); const juce::StringArray& hcBursts(); const juce::StringArray& hcMsTracks(); const juce::StringArray& hcMsWaves(); const juce::StringArray& hcHarmNs(); const juce::StringArray& hcFdModes(); const juce::StringArray& hcRvSrcs();
+        const juce::StringArray& spcModes(); const juce::StringArray& spcPolarity(); const juce::StringArray& spcHaasCh(); const juce::StringArray& outModes(); const juce::StringArray& noteCutModes(); const juce::StringArray& lenSyncs(); const juce::StringArray& tokModes(); const juce::StringArray& punchModes(); const juce::StringArray& tokNoteModes(); const juce::StringArray& tailStartModes(); const juce::StringArray& roomInputs(); const juce::StringArray& colorTracks(); const juce::StringArray& pshSources(); const juce::StringArray& pshSubWaves(); const juce::StringArray& pvcSources(); const juce::StringArray& pvcMaterials(); const juce::StringArray& tailEngines(); const juce::StringArray& gtGateModes(); const juce::StringArray& gtGateDivs(); const juce::StringArray& pvcModels(); const juce::StringArray& pvcPhModes(); const juce::StringArray& ptSources(); const juce::StringArray& ptGateCurves(); const juce::StringArray& zgOcts(); const juce::StringArray& zgFltTypes(); const juce::StringArray& zgSubSrcs(); const juce::StringArray& zgVariants(); const juce::StringArray& zgRsnModes(); const juce::StringArray& zgRsnPositions(); const juce::StringArray& zgDistTypes(); const juce::StringArray& tokTypes(); const juce::StringArray& tokPitchModes(); const juce::StringArray& frontModes(); const juce::StringArray& rawOsc1s(); const juce::StringArray& rawOsc2s(); const juce::StringArray& rawNoises(); const juce::StringArray& rawStages(); const juce::StringArray& rawFltShapes(); const juce::StringArray& tailSyncs(); const juce::StringArray& expOscs(); const juce::StringArray& expNoises(); const juce::StringArray& expPitchCurves(); const juce::StringArray& expFxTypes(); const juce::StringArray& expModSrcs(); const juce::StringArray& expSeeds(); const juce::StringArray& cpWsTypes(); const juce::StringArray& clickTypes(); const juce::StringArray& rawPunchTypes(); const juce::StringArray& riseSyncs(); const juce::StringArray& riseGrids(); const juce::StringArray& riseCurves(); const juce::StringArray& riseModes(); const juce::StringArray& riseReleases(); const juce::StringArray& crackPitchModes(); const juce::StringArray& crackShapes(); const juce::StringArray& crackModels(); const juce::StringArray& crackSources(); const juce::StringArray& crackWs(); const juce::StringArray& crackListens(); const juce::StringArray& crackRoutes(); const juce::StringArray& crackRvDrives(); const juce::StringArray& crunchSources(); const juce::StringArray& crunchWs(); const juce::StringArray& hcSources(); const juce::StringArray& hcCurves(); const juce::StringArray& hcKeyModes(); const juce::StringArray& hcCrSources(); const juce::StringArray& hcCrModes(); const juce::StringArray& hcTextures(); const juce::StringArray& hcClips(); const juce::StringArray& hcStages(); const juce::StringArray& hcLenModes(); const juce::StringArray& hcGrids(); const juce::StringArray& hcBursts(); const juce::StringArray& hcMsTracks(); const juce::StringArray& hcMsWaves(); const juce::StringArray& hcHarmNs(); const juce::StringArray& hcFdModes(); const juce::StringArray& hcRvSrcs(); const juce::StringArray& laneTypes(); const juce::StringArray& laneGroups(); const juce::StringArray& lgShapes(); const juce::StringArray& lsWaves(); const juce::StringArray& lzTypes();
         const juce::StringArray& folSources(); const juce::StringArray& folDetects(); const juce::StringArray& lfoInterps();
         const juce::StringArray& lfoWaves(); const juce::StringArray& modDivisions(); const juce::StringArray& modRetrigs(); const juce::StringArray& lfoModes();
         const juce::StringArray& modPolarities(); const juce::StringArray& seqDirections(); const juce::StringArray& seqSkips(); const juce::StringArray& rndModes();
@@ -1081,8 +1081,61 @@ namespace fge
     F (hcRvLowCut, "hc_rv_lowcut", "HC CZ Room Low Cut", Unit::Hz, 100.0f, 800.0f, 300.0f, 300.0f, FNone) \
     F (hcRvHighCut, "hc_rv_highcut", "HC CZ Room High Cut", Unit::Hz, 1000.0f, 12000.0f, 4500.0f, 4500.0f, FNone) \
     F (hcRvHold, "hc_rv_hold", "HC CZ Room Gate Hold", Unit::Ms, 0.0f, 300.0f, 50.0f, 50.0f, FNone) \
-    F (hcRvRel, "hc_rv_rel", "HC CZ Room Gate Release", Unit::Ms, 1.0f, 300.0f, 25.0f, 25.0f, FNone)
+    F (hcRvRel, "hc_rv_rel", "HC CZ Room Gate Release", Unit::Ms, 1.0f, 300.0f, 25.0f, 25.0f, FNone) \
+    /* ================= LANES (owner 2026-11-28, LANES_REWORK.md): the patch = up to 16 independent LANE slots ================= */ \
+    B (lanesOn, "lanes_on", "Lanes Mode", false, FGlobal) \
+    /* SINE lane type (SUB / BASS / TONE): own params, stored per lane */ \
+    C (lsWave, "ls_wave", "Sine Wave", lsWaves, 0, FNone) \
+    F (lsStart, "ls_start", "Sine Pitch Start", Unit::Semi, 0.0f, 60.0f, 0.0f, 0.0f, FNone) \
+    F (lsTime, "ls_time", "Sine Pitch Time", Unit::Ms, 1.0f, 500.0f, 40.0f, 40.0f, FNone) \
+    F (lsCurve, "ls_curve", "Sine Pitch Curve", Unit::Pct, 0.0f, 1.0f, 0.5f, 0.5f, FNone) \
+    F (lsHarm, "ls_harm", "Sine Harmonics", Unit::Pct, 0.0f, 1.0f, 0.0f, 0.0f, FNone) \
+    F (lsPhase, "ls_phase", "Sine Phase", Unit::Deg, 0.0f, 360.0f, 0.0f, 0.0f, FNone) \
+    /* NOISE lane type */ \
+    C (lzType, "lz_type", "Noise Type", lzTypes, 0, FNone) \
+    F (lzTone, "lz_tone", "Noise Tone", Unit::Hz, 200.0f, 12000.0f, 2500.0f, 2500.0f, FNone) \
+    F (lzWidth, "lz_width", "Noise Band Width", Unit::Pct, 0.0f, 1.0f, 0.6f, 0.6f, FNone) \
+    F (lzGrain, "lz_grain", "Noise Grain", Unit::Pct, 0.0f, 1.0f, 0.0f, 0.0f, FNone) \
+    FGE_LANE (F, B, C, 1) FGE_LANE (F, B, C, 2) FGE_LANE (F, B, C, 3) FGE_LANE (F, B, C, 4) FGE_LANE (F, B, C, 5) FGE_LANE (F, B, C, 6) \
+    FGE_LANE (F, B, C, 7) FGE_LANE (F, B, C, 8) FGE_LANE (F, B, C, 9) FGE_LANE (F, B, C, 10) FGE_LANE (F, B, C, 11) FGE_LANE (F, B, C, 12) \
+    FGE_LANE (F, B, C, 13) FGE_LANE (F, B, C, 14) FGE_LANE (F, B, C, 15) FGE_LANE (F, B, C, 16) \
+    FGE_LGROUP (F, B, C, 1) FGE_LGROUP (F, B, C, 2) FGE_LGROUP (F, B, C, 3) FGE_LGROUP (F, B, C, 4)
     // ---- APPEND NEW MODULES BELOW (module 03 ...) - never insert above
+
+    // one LANE slot (LANES_REWORK.md 3): TYPE / ON / MUTE / SOLO / START / LENGTH / LEVEL / PAN / ADSR (relative to the lane) / PITCH /
+    // own chain (DRIVE / LOW CUT / HIGH CUT) / GROUP + 8 QUICK knobs (0..1, their meaning = the lane type's 8 main parameters)
+#define FGE_LANE(F, B, C, n) \
+    C (ln##n##Type,    "ln" #n "_type",    "Lane " #n " Type",      laneTypes, 0, FNone) \
+    B (ln##n##Mute,    "ln" #n "_mute",    "Lane " #n " Mute",      false, FNone) \
+    B (ln##n##Solo,    "ln" #n "_solo",    "Lane " #n " Solo",      false, FNone) \
+    F (ln##n##Start,   "ln" #n "_start",   "Lane " #n " Start",     Unit::Ms,   0.f, 1000.f, 0.f,   100.f, FMod) \
+    F (ln##n##Length,  "ln" #n "_length",  "Lane " #n " Length",    Unit::Ms,   5.f, 2000.f, 400.f, 300.f, FMod) \
+    F (ln##n##Level,   "ln" #n "_level",   "Lane " #n " Level",     Unit::Db, -60.f,   12.f, 0.f,   0.f,   FMod | FSmooth) \
+    F (ln##n##Pan,     "ln" #n "_pan",     "Lane " #n " Pan",       Unit::Bip, -1.f,    1.f, 0.f,   0.f,   FMod) \
+    F (ln##n##Attack,  "ln" #n "_attack",  "Lane " #n " Attack",    Unit::Ms,   0.f,  500.f, 0.5f,  10.f,  FMod) \
+    F (ln##n##Decay,   "ln" #n "_decay",   "Lane " #n " Decay",     Unit::Ms,   1.f, 2000.f, 200.f, 200.f, FMod) \
+    F (ln##n##Sustain, "ln" #n "_sustain", "Lane " #n " Sustain",   Unit::Pct,  0.f,    1.f, 1.f,   0.f,   FMod) \
+    F (ln##n##Release, "ln" #n "_release", "Lane " #n " Release",   Unit::Ms,   1.f, 1000.f, 15.f,  50.f,  FMod) \
+    F (ln##n##Pitch,   "ln" #n "_pitch",   "Lane " #n " Pitch",     Unit::Semi,-48.f,  48.f, 0.f,   0.f,   FMod) \
+    F (ln##n##Drive,   "ln" #n "_drive",   "Lane " #n " Drive",     Unit::Db,   0.f,   36.f, 0.f,   0.f,   FMod) \
+    F (ln##n##LowCut,  "ln" #n "_lowcut",  "Lane " #n " Low Cut",   Unit::Hz,  10.f, 2000.f, 10.f,  100.f, FMod) \
+    F (ln##n##HighCut, "ln" #n "_highcut", "Lane " #n " High Cut",  Unit::Hz, 200.f,20000.f,20000.f,5000.f,FMod) \
+    C (ln##n##Group,   "ln" #n "_group",   "Lane " #n " Group",     laneGroups, 0, FNone) \
+    F (ln##n##Q1, "ln" #n "_q1", "Lane " #n " Knob 1", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (ln##n##Q2, "ln" #n "_q2", "Lane " #n " Knob 2", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (ln##n##Q3, "ln" #n "_q3", "Lane " #n " Knob 3", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (ln##n##Q4, "ln" #n "_q4", "Lane " #n " Knob 4", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (ln##n##Q5, "ln" #n "_q5", "Lane " #n " Knob 5", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (ln##n##Q6, "ln" #n "_q6", "Lane " #n " Knob 6", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (ln##n##Q7, "ln" #n "_q7", "Lane " #n " Knob 7", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (ln##n##Q8, "ln" #n "_q8", "Lane " #n " Knob 8", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod)
+    // one LANE GROUP (the shared distortion of the lanes sent to it: e.g. the millennium "cz" noise + the tone in ONE drive)
+#define FGE_LGROUP(F, B, C, n) \
+    F (lg##n##Drive,   "lg" #n "_drive",   "Lane Group " #n " Drive",    Unit::Db,  0.f,   36.f, 12.f,  0.f,   FMod) \
+    C (lg##n##Shape,   "lg" #n "_shape",   "Lane Group " #n " Shape",    lgShapes, 0, FNone) \
+    F (lg##n##Asym,    "lg" #n "_asym",    "Lane Group " #n " Asymmetry",Unit::Pct, 0.f,   1.f, 0.f,   0.f,   FMod) \
+    F (lg##n##Tone,    "lg" #n "_tone",    "Lane Group " #n " Tone",     Unit::Hz, 500.f,20000.f,20000.f,5000.f,FMod) \
+    F (lg##n##Level,   "lg" #n "_level",   "Lane Group " #n " Level",    Unit::Db, -60.f,  12.f, 0.f,   0.f,   FMod | FSmooth)
 
     // per part pitch envelope (module 02, 5 + 6): ENABLE / AMOUNT / TIME SCALE / OFFSET + the LINK system
 #define FGE_PITCH_PART(F, B, C, e, id, nm) \

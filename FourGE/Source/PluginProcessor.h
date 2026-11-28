@@ -7,6 +7,7 @@
 #include "Parameters/ParamFrame.h"
 #include "DSP/Engine.h"
 #include "Presets/ModState.h"
+#include "Presets/LanePatch.h"
 #include "Presets/SamplePool.h"
 #include "Presets/Export.h"
 #include "Presets/KvWorkspace.h"
@@ -171,6 +172,14 @@ public:
     std::function<void (int slot, const juce::String& error)> onSampleImported;   // (GUI)
     static float slotMin (int slot) { return fge::env::isBipolar (slot) ? -1.f : 0.f; }
     int auditionNote = 31;          // G1 in FL (49 Hz)
+    // ---- LANES (LANES_REWORK.md): the KICK PATCH = up to 16 lanes (message thread; each call = one undo step)
+    int laneAdd (int type)                { undo.beginNewTransaction ("Add lane"); return fge::lanepatch::add (apvts, type, &undo); }
+    int laneDuplicate (int slot)          { undo.beginNewTransaction ("Duplicate lane"); return fge::lanepatch::duplicate (apvts, slot, &undo); }
+    void laneRemove (int slot)            { undo.beginNewTransaction ("Delete lane"); fge::lanepatch::remove (apvts, slot, &undo); }
+    void lanesClear()                     { undo.beginNewTransaction ("Clear lanes"); fge::lanepatch::clear (apvts, &undo); }
+    bool laneSet (int slot, const juce::String& id, float v) { return fge::lanepatch::setValue (apvts, slot, id, v, &undo); }
+    float laneGet (int slot, const juce::String& id) { return fge::lanepatch::getValue (apvts, slot, id); }
+    const fge::lanes::Data& laneDataNow() const { return laneNow; }     // (offline renders / export: the same lanes as the plugin)
     fge::kv::Workspace kvWork;      // KICK VARIATION (owner 2026-11-20): base + versions (message thread)
 
 private:
@@ -178,13 +187,14 @@ private:
     void rebuildShapes();
     void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override { onTreeChange (t); }
     void valueTreeChildAdded (juce::ValueTree& t, juce::ValueTree& c) override
-    { if (c.hasType (modTag)) rebuildModData(); else if (c.hasType (sampleTag)) samplePool.syncFromState (c); else onTreeChange (t); }
+    { if (c.hasType (modTag)) rebuildModData(); else if (c.hasType (sampleTag)) samplePool.syncFromState (c); else if (c.hasType (fge::lanepatch::tag)) rebuildLaneData(); else onTreeChange (t); }
     void valueTreeChildRemoved (juce::ValueTree& t, juce::ValueTree& c, int) override
-    { if (c.hasType (modTag)) rebuildModData(); else if (c.hasType (sampleTag)) samplePool.syncFromState ({}); else onTreeChange (t); }
-    void valueTreeRedirected (juce::ValueTree&) override { rebuildShapes(); rebuildOscData(); rebuildDistData(); rebuildModData(); samplePool.syncFromState (apvts.state.getChildWithName (sampleTag)); }
+    { if (c.hasType (modTag)) rebuildModData(); else if (c.hasType (sampleTag)) samplePool.syncFromState ({}); else if (c.hasType (fge::lanepatch::tag)) rebuildLaneData(); else onTreeChange (t); }
+    void valueTreeRedirected (juce::ValueTree&) override { rebuildLaneData(); rebuildShapes(); rebuildOscData(); rebuildDistData(); rebuildModData(); samplePool.syncFromState (apvts.state.getChildWithName (sampleTag)); }
     void onTreeChange (juce::ValueTree& t)
     {
         if (t.getType() == juce::Identifier ("PARAM")) return;            // parameter values: the tables follow on the timer
+        if (t.hasType (fge::lanepatch::tag) || t.getParent().hasType (fge::lanepatch::tag)) { rebuildLaneData(); return; }   // LANES: a lane's stored values
         if (t.getType() == juce::Identifier (oscsTag) || t.getParent().getType() == juce::Identifier (oscsTag)) rebuildOscData();
         else if (t.getType() == juce::Identifier (distTag)) rebuildDistData();
         else if (t.getType() == juce::Identifier (modTag)) rebuildModData();
@@ -210,6 +220,10 @@ private:
     uint32_t modVer = 1;
     int modUnknown = 0;
     fge::dsp::Exchange<fge::dsp::mod::Data> modX;
+    void rebuildLaneData();
+    fge::lanes::Data laneNow;
+    uint32_t laneVer = 1;
+    fge::dsp::Exchange<fge::lanes::Data> laneX;
     std::atomic<int> learnTarget { -1 }, learnedCc { -1 };
     fge::smp::Pool samplePool;
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);

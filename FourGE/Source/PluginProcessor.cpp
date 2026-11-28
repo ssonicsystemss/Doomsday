@@ -46,6 +46,7 @@ GeProcessor::GeProcessor()
     rebuildDistData();
     for (auto& m : macroPending) m.store (-1.f);
     rebuildModData();
+    rebuildLaneData();
     refreshTables();
     startTimerHz (20);
 }
@@ -81,6 +82,7 @@ void GeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     engine.setDistData (&distX.front());
     engine.setOffline (isNonRealtime());
     engine.setModData (&modX.front());
+    engine.setLaneData (&laneX.front());                                 // LANES
     {
         double ppq = 0.0; bool playing = false; int bar = 4;                 // module 09: LFO / sequencer HOST SYNC and ON BAR
         if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition())
@@ -307,6 +309,13 @@ void GeProcessor::serviceMidi()
         if (v >= 0.f) if (auto* a = apvts.getParameter (ids[i])) a->setValueNotifyingHost (a->convertTo0to1 (v));   // one value model for GUI / host / DSP
     }
 }
+void GeProcessor::rebuildLaneData()
+{
+    fge::lanepatch::toData (apvts.state.getChildWithName (fge::lanepatch::tag), laneNow, ++laneVer);
+    laneX.back() = laneNow;
+    laneX.publish();
+}
+
 void GeProcessor::rebuildModData()
 {
     modNow = fge::modstate::fromTree (apvts.state.getChildWithName (modTag));
@@ -435,6 +444,8 @@ void GeProcessor::setCurrentProgram (int i)
     if (sm.isValid()) apvts.state.removeChild (sm, nullptr);
     auto mm = apvts.state.getChildWithName (modTag);                              // module 09: the default macro mapping
     if (mm.isValid()) apvts.state.removeChild (mm, nullptr);
+    auto lm = apvts.state.getChildWithName (fge::lanepatch::tag);                 // LANES: a factory preset carries its lanes in 'extra' (or none)
+    if (lm.isValid()) apvts.state.removeChild (lm, nullptr);
     rebuildModData();
     if (const auto& ex = factoryPresets()[(size_t) i].extra; ex.isNotEmpty())    // the preset's drawn envelopes / curves
         if (auto xml = XmlDocument::parse ("<X>" + ex + "</X>"))

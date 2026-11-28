@@ -40,6 +40,8 @@
 #include "Mod/Mod.h"
 #include "DoomsdayKick.h"
 #include "../Parameters/ParamFrame.h"
+#include "EngineCook.h"
+#include "Lanes/LaneEngine.h"
 #include "Tone/Room.h"
 #include "Tone/TailColor.h"
 #include <array>
@@ -447,6 +449,7 @@ namespace fge
             os->reset();
             os->initProcessing ((size_t) maxBlockSize);
             bus.setSize (numBusCh, maxBlockSize * osFactor);
+            lanesE.prepare (sampleRate * osFactor, maxBlockSize * osFactor);
             shaper.prepare (sampleRate * osFactor);
             distTables.allocate();
             for (auto& ch : distChain) ch.reset();
@@ -491,6 +494,7 @@ namespace fge
         // module 12: the render SEED (0 = the preset's own randomness; the same seed = the same kick) and the export source
         void setSeed (uint32_t s) { cfg.seedSalt = s; modEng.salt = s; }
         uint32_t seed() const { return cfg.seedSalt; }
+        void setLaneData (const lanes::Data* d) { laneData = d; }          // LANES: the patch's stored lane values (processor state child LANES)
         void setExportKeep (uint32_t core, uint32_t buses) { keepCore = core; keepBus = buses; }
         std::atomic<bool> safetyActive { false };                            // (GUI: the safety limiter is reducing)
         using SamplePtrs = std::array<std::atomic<const dsp::SampleData*>, dsp::numSampleSlots>;
@@ -541,6 +545,7 @@ namespace fge
 
         void trigger (int note, float velocity)
         {
+            if (frame.on (P::lanesOn)) lanesE.trigger (440.f * std::exp2 ((float) (note - 69) / 12.f) * std::exp2 (frame[P::peFine] / 1200.f), 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)));
             const bool poly = frame.idx (P::coreVoice) == 1;
             float ph[dsp::NumParts];
             KickVoice* newest = nullptr;
@@ -743,6 +748,18 @@ namespace fge
             if (mask & dsp::mod::GDyn) dsp::dyn::cookBank (f, distData, cfg.dyn, cfg.ks.rate, sr);
         }
         void cook (const ParamFrame& f, uint32_t mask = dsp::mod::GAll)
+        {
+            cookCore (f, mask);
+            // LANES MODE (LANES_REWORK.md): the patch = the lanes only - every fixed part / engine of the old kick stays silent
+            if (f.on (P::lanesOn))
+            {
+                cfg.hc.on = cfg.zaag.on = cfg.pvcTail.on = cfg.raw.on = cfg.exp.on = false;
+                cfg.zpunch.on = cfg.cpunch.on = cfg.rpunch.on = cfg.crack.on = false;
+                cfg.tok.on = cfg.click.on = cfg.spk.on = false;
+                cfg.scr.on = false; cfg.room.on = false; cfg.color.on = false;
+            }
+        }
+        void cookCore (const ParamFrame& f, uint32_t mask = dsp::mod::GAll)
         {
             using namespace dsp;
             static const env::Bank defaultBank;
@@ -1043,28 +1060,7 @@ namespace fge
                 {                                                                   // TAIL TYPE HARDCORE (owner spec 2026-11-24): GABBER / MILLENNIUM / HARDCORE / UPTEMPO = profiles
                     auto& h = cfg.hc;
                     h.on = f.idx (P::tailEngine) == 5;
-                    h.source = f.idx (P::hcSrc); h.srcMix = f[P::hcSrcMix];
-                    h.dropSt = f[P::hcDrop]; h.timeMs = f[P::hcTime]; h.curve = f.idx (P::hcCurve); h.customCurve = f[P::hcCurveAmt];
-                    h.keyMode = f.idx (P::hcKeyMode); h.fixedNote = f[P::hcRootNote]; h.endSt = f[P::hcEnd]; h.fineCt = f[P::hcFine];
-                    h.punchMs = f[P::hcPunchLen]; h.bodyMs = f[P::hcBodyLen]; h.punchDb = f[P::hcPunchDb]; h.bodyDb = f[P::hcBodyDb]; h.tailDb = f[P::hcTailDb];
-                    h.tailDecay = f[P::hcTailDecay]; h.attackMs = f[P::hcAttack];
-                    h.crOn = f.on (P::hcCrOn); h.crSrc = f.idx (P::hcCrSrc); h.crStartMs = f[P::hcCrStart]; h.crLenMs = f[P::hcCrLen];
-                    h.crPitchSt = f[P::hcCrPitch]; h.crPitchMode = f.idx (P::hcCrPMode); h.crPitchAmt = f[P::hcCrPAmt]; h.crPitchMs = f[P::hcCrPTime];
-                    h.crMix = f[P::hcCrMix]; h.crDrive = f[P::hcCrDrive]; h.crAsym = f[P::hcCrAsym];
-                    h.txType = f.idx (P::hcTxType); h.txMix = f[P::hcTxMix]; h.txLenMs = f[P::hcTxLen];
-                    h.eqLowDb = f[P::hcEqLowDb]; h.eqLowHz = f[P::hcEqLowHz]; h.eqLmDb = f[P::hcEqLmDb]; h.eqLmHz = f[P::hcEqLmHz]; h.eqMidDb = f[P::hcEqMidDb]; h.eqMidHz = f[P::hcEqMidHz];
-                    h.eqHmDb = f[P::hcEqHmDb]; h.eqHmHz = f[P::hcEqHmHz]; h.eqHighDb = f[P::hcEqHighDb]; h.eqHighHz = f[P::hcEqHighHz];
-                    h.d1Db = f[P::hcD1]; h.betweenHz = f[P::hcBtwHz]; h.betweenDb = f[P::hcBtwDb]; h.d2Db = f[P::hcD2]; h.asym = f[P::hcAsym]; h.bias = f[P::hcBias]; h.asymPosDb = f[P::hcAsymPos]; h.asymNegDb = f[P::hcAsymNeg];
-                    h.holdMs = f[P::hcHold]; h.dropXSt = f[P::hcDropX]; h.msDip = f[P::hcMsDip]; h.msDipAtMs = f[P::hcMsDipAt]; h.msDipLenMs = f[P::hcMsDipLen]; h.msClick = f[P::hcMsClick]; h.msOwn = f.on (P::hcMsOwn); h.clip2Db = f[P::hcClip2]; h.lpHz = f[P::hcLp]; h.fuzzBias = f[P::hcFuzz]; h.harmDb = f[P::hcHarmDb]; h.harmN = f.idx (P::hcHarmN); h.compAmt = f[P::hcComp]; h.compAtkMs = f[P::hcCompAtk]; h.compRelMs = f[P::hcCompRel]; h.clickLenMs = f[P::hcClickLen]; h.clickNoise = f[P::hcClickNoise]; h.clickBal = f[P::hcClickBal]; h.preDecay = f[P::hcPreDecay];
-                    h.fd1 = { f.on (P::hcFd1On), f[P::hcFd1Pre], f[P::hcFd1Thres], f[P::hcFd1Mix], f[P::hcFd1Post], f.idx (P::hcFd1Mode), f[P::hcFdAsym], f[P::hcFdPos], f[P::hcFdNeg], f[P::hcFdBias] };
-                    h.outPunchDb = f[P::hcOutPunch]; h.outBodyDb = f[P::hcOutBody]; h.msPost = f.on (P::hcMsPost); h.pnMix = f[P::hcPnMix]; h.pnHoldMs = f[P::hcPnHold]; h.pnLenMs = f[P::hcPnLen]; h.pnHz = f[P::hcPnHz]; h.pnGrain = f[P::hcPnGrain]; h.rvMix = f[P::hcRvMix]; h.rvSrc = f.idx (P::hcRvSrc); h.rvSizeP = f[P::hcRvSize]; h.rvDecayMs = f[P::hcRvDecay]; h.rvPreMs = f[P::hcRvPre]; h.rvDiff = f[P::hcRvDiff]; h.rvLowHz = f[P::hcRvLowCut]; h.rvHighHz = f[P::hcRvHighCut]; h.rvHoldMs = f[P::hcRvHold]; h.rvRelMs = f[P::hcRvRel];
-                    h.fd2 = { f.on (P::hcFd2On), f[P::hcFd2Pre], f[P::hcFd2Thres], f[P::hcFd2Mix], f[P::hcFd2Post], f.idx (P::hcFd2Mode), 0.f, 0.f, 0.f, 0.f };
-                    h.clipMode = f.idx (P::hcClipMode); h.clipDb = f[P::hcClip]; h.resample = f[P::hcResample]; h.stages = f.idx (P::hcStages) + 1;
-                    h.postLowCut = f[P::hcPostLowCut]; h.postBodyDb = f[P::hcPostBody]; h.postMidDb = f[P::hcPostMid];
-                    h.postCrunchDb = f[P::hcPostCrunch]; h.postCrunchHz = f[P::hcPostCrunchHz]; h.postHighDb = f[P::hcPostHigh];
-                    h.msMix = f[P::hcMsMix]; h.msTrack = f.idx (P::hcMsTrack); h.msHz = f[P::hcMsHz]; h.msHarm = f[P::hcMsHarm]; h.msWave = f.idx (P::hcMsWave);
-                    h.msSweepSt = f[P::hcMsSweep]; h.msSweepMs = f[P::hcMsSweepMs]; h.msStartMs = f[P::hcMsStart]; h.msFadeMs = f[P::hcMsFade];
-                    h.msMotion = f[P::hcMsMotion]; h.msRate = f[P::hcMsRate]; h.outClipDb = f[P::hcOutClip];
+                    cookHardcoreFrame (f, h);                                    // (shared with the HARDCORE lane: DSP/EngineCook.h)
                     // LENGTH: the KICK LENGTH, or capped by the BPM GRID (x FILL) so the kick never blocks the next one (uptempo)
                     h.lengthMs = ks.lengthMs;
                     if (f.idx (P::hcLenMode) == 1)
@@ -1294,8 +1290,10 @@ namespace fge
                 scrAny = renderScreech (b, on, tgt);
                 for (auto& v : voices) if (v.isActive() && (newest == nullptr || v.order() > newest->order())) newest = &v;
             }
+            const bool lanesMode = frame.on (P::lanesOn);
             for (auto& v : voices)
             {
+                if (lanesMode) break;                                         // (LANES: the fixed parts never play)
                 v.tables = tables;
                 v.scrInL = &v == newest ? scrInBufL.data() : nullptr; v.scrInR = &v == newest ? scrInBufR.data() : nullptr;
                 v.render (cfg, b, on);
@@ -1351,6 +1349,7 @@ namespace fge
                             L[i] += tl + cl;
                             R[i] += tr + cr;
                         }
+                    if (lanesMode) { lanesE.setData (laneData); lanesE.process (frame, L, R, on); }      // LANES: the LANE MIXER into the kick's processing
                     if (cfg.dist.globalPos == 0) globalChain (L, R, on);                                  // GLOBAL, before the clip (sub clean)
                     shaper.process (cfg.lb.shaper, L, R, on);
                 }
@@ -1637,6 +1636,7 @@ namespace fge
         dsp::classicpunch::Unit cpU;
         dsp::rawpunch::Unit rpU;
         dsp::rise::Unit riseU;
+        dsp::lanes::LaneEngine lanesE; const lanes::Data* laneData = nullptr;
         dsp::front::ClickUnit clkU; dsp::front::TokUnit tokU; dsp::front::SubPunchUnit spkU; dsp::front::CrackUnit crU;
         std::vector<float> atkBuf, crkBuf;                                          // RAW CRACK ENGINE: the RAW ATTACK BUS of this block
         std::vector<float> sendBuf;                                         // ZAAG SEND: TOK + PUNCH of this block -> the ZAAG cascade
@@ -1707,7 +1707,7 @@ namespace fge
                                                 const dsp::OscTables* tables = nullptr, const dsp::OscData* oscData = nullptr,
                                                 const dsp::dist::DistData* distData = nullptr, dsp::dyn::Probe* probe = nullptr,
                                                 const dsp::mod::Data* modData = nullptr, const Engine::SamplePtrs* samples = nullptr,
-                                                dsp::energy::LayerTap* layerTap = nullptr)
+                                                dsp::energy::LayerTap* layerTap = nullptr, const lanes::Data* laneData = nullptr)
     {
         // no tables given: build them here from the parameters (+ the given / default oscillator data) - offline only
         std::array<dsp::TablePtr, dsp::maxOsc> keep;
@@ -1736,7 +1736,8 @@ namespace fge
         engine->setDistData (distData);
         engine->setOffline (true);                       // renderKick = the export path (OFFLINE QUALITY applies)
         engine->setModData (modData);
-        engine->setLayerTap (layerTap);                  // LAYER ENERGY (offline)
+        engine->setLayerTap (layerTap);
+        engine->setLaneData (laneData);                  // LANES: the patch's lanes                  // LAYER ENERGY (offline)
         engine->setSamples (samples);                    // module 10: the sample slots                    // module 09: the same modulation as the plugin (not playing: the engine clock at 'bpm')
         engine->cookOnly (f);
         engine->dynState().probe = probe;                      // (GUI analysis: one module 08 processor's gain history)

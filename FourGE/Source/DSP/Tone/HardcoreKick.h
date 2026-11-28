@@ -18,6 +18,7 @@
 #include <cstdint>
 #include "Biquad.h"
 #include "../Dist/FastDist.h"
+#include "../Front/CrackReverb.h"
 
 namespace fge::dsp::hardcore
 {
@@ -46,6 +47,7 @@ namespace fge::dsp::hardcore
         bool msOwn = false;
         float clip2Db = 0.f, lpHz = 20000.f;
         float fuzzBias = 0.f;
+        float rvMix = 0.f, rvSizeP = 0.4f, rvDecayMs = 150.f, rvPreMs = 2.f, rvDiff = 0.7f, rvLowHz = 300.f, rvHighHz = 4500.f, rvHoldMs = 50.f, rvRelMs = 25.f; int rvSrc = 0;   // CZ ROOM (reports/Reverb w kicku millennium hardcore.md): a short room on the punch BEFORE the drives, gated
         float pnMix = 0.f, pnHoldMs = 10.f, pnLenMs = 40.f, pnHz = 2500.f, pnGrain = 0.f;   // PRE NOISE (owner 2026-11-28 "punch musi byc gloska CZ"): band noise INTO the drives
         float harmDb = 0.f; int harmN = 1;                         // MILLENNIUM spec 11: HARMONIC EMPHASIS before the distortion (a bell at 1x / 2x / 3x / 4x the note, follows the note)
         float compAmt = 0.f, compAtkMs = 50.f, compRelMs = 120.f;
@@ -85,11 +87,11 @@ namespace fge::dsp::hardcore
     class Unit
     {
     public:
-        void prepare (double rate) { fs = rate; fdA.prepare (rate); fdB.prepare (rate); clickDecay = (float) std::exp (-1.0 / (rate * 0.00012)); reset(); }
+        void prepare (double rate) { fs = rate; fdA.prepare (rate); fdB.prepare (rate); room.prepare (rate); clickDecay = (float) std::exp (-1.0 / (rate * 0.00012)); reset(); }
         void reset()
         {
             p = pc = pm = 0.0; blk = 0; seed = 0x5eedbeefu; rms = 0.05f; crush = 0.f; crushN = 0;
-            for (auto* b : { &eLow, &eLm, &eMid, &eHm, &eHigh, &dc1, &betw, &pLow, &pBody, &pMid, &pCr, &pHigh, &crHp, &crLp, &txBp, &dcOut, &lp1, &lp2, &eHarm, &pnBp }) b->clear(); pnN = 0; pnHeld = 0.f; cEnv = 0.f; fdA.reset(); fdB.reset();
+            for (auto* b : { &eLow, &eLm, &eMid, &eHm, &eHigh, &dc1, &betw, &pLow, &pBody, &pMid, &pCr, &pHigh, &crHp, &crLp, &txBp, &dcOut, &lp1, &lp2, &eHarm, &pnBp, &rvHp, &rvHp2, &rvLp, &rvLp2 }) b->clear(); pnN = 0; pnHeld = 0.f; pnNow = 0.f; room.clear(); cEnv = 0.f; fdA.reset(); fdB.reset();
         }
 
         float process (const Settings& s, float ms, float noteHz)
@@ -113,9 +115,21 @@ namespace fge::dsp::hardcore
                 if (e > 1.0e-4f)
                 {
                     if (pnN-- <= 0) { pnN = (int) (s.pnGrain * s.pnGrain * fs / 1500.0); pnHeld = noise(); }
-                    x += pnBp.tick (s.pnGrain > 0.f ? pnHeld : noise()) * 2.f * s.pnMix * e * atk * preEnv;
+                    pnNow = pnBp.tick (s.pnGrain > 0.f ? pnHeld : noise()) * 2.f * s.pnMix * e * atk * preEnv;
+                    x += pnNow;
                 }
             }
+            // ---- CZ ROOM: the send (NOISE = the PRE NOISE only / PUNCH = everything inside the punch window / ALL) -> LOW CUT -> HIGH CUT
+            //      -> a mono short room -> GATE (HOLD, then RELEASE, from the kick start) -> back into the PRE-EQ / DRIVE 1 (the drive turns it into the "cz")
+            if (s.rvMix > 0.f)
+            {
+                const float win = s.rvSrc == 1 ? std::clamp (1.f - (ms - s.punchMs) / std::max (1.f, 0.5f * s.punchMs), 0.f, 1.f) : 1.f;
+                const float send = s.rvSrc == 0 ? pnNow : x * win;
+                const float g = ms <= s.rvHoldMs ? 1.f : std::exp (-(ms - s.rvHoldMs) * 2.3f / std::max (1.f, s.rvRelMs));
+                const float wet = room.process (rvLp2.tick (rvLp.tick (rvHp2.tick (rvHp.tick (send)))));
+                if (g > 1.0e-4f) x += wet * g * s.rvMix * 2.f;
+            }
+            pnNow = 0.f;
             // ---- PRE-EQ (before the distortion: which band gets turned into harmonics)
             x = eHigh.tick (eHm.tick (eMid.tick (eLm.tick (eLow.tick (x)))));
             if (s.harmDb != 0.f) x = eHarm.tick (x);
@@ -339,10 +353,17 @@ namespace fge::dsp::hardcore
             crHp.hp (fs, 150.0, 0.7071); crLp.lp (fs, std::min (9000.0, fs * 0.45), 0.7071);
             txBp.bp (fs, 3500.0, 1.0);
             pnBp.bp (fs, std::clamp ((double) s.pnHz, 100.0, fs * 0.45), 0.8);
+            if (s.rvMix > 0.f)
+            {
+                const double lc = std::clamp ((double) s.rvLowHz, 20.0, fs * 0.4), hc = std::clamp ((double) s.rvHighHz, lc * 1.5, fs * 0.45);
+                rvHp.hp (fs, lc, 0.5412); rvHp2.hp (fs, lc, 1.3066); rvLp.lp (fs, hc, 0.5412); rvLp2.lp (fs, hc, 1.3066);
+                fge::dsp::front::CrackReverbSettings rs; rs.size = s.rvSizeP; rs.decayMs = s.rvDecayMs; rs.preDelayMs = s.rvPreMs; rs.diffusion = s.rvDiff; rs.early = 0.7f; rs.late = 0.6f; rs.damping = 0.4f;
+                room.cook (rs);
+            }
         }
 
         double fs = 48000.0, p = 0.0, pc = 0.0, hz = 100.0, endHz = 50.0;
-        int blk = 0, crushN = 0, pnN = 0; float pnHeld = 0.f;
+        int blk = 0, crushN = 0, pnN = 0; float pnHeld = 0.f, pnNow = 0.f; fge::dsp::front::CrackReverb room;
         uint32_t seed = 0x5eedbeefu;
         float crNow = 0.f;
     public:
@@ -355,6 +376,6 @@ namespace fge::dsp::hardcore
         float clickEnv = 0.f, clickSign = 1.f, clickDecay = 0.99f, clickBalNow = 0.f;
         float preEnv = 1.f, segOut = 1.f;
         float segGain = 1.f, outEnv = 1.f, g1 = 1.f, g2 = 1.f, gc = 1.f, gPos = 1.f, gNeg = 1.f, rms = 0.05f, crush = 0.f;
-        bq::Biquad eLow, eLm, eMid, eHm, eHigh, dc1, dcOut, betw, pLow, pBody, pMid, pCr, pHigh, crHp, crLp, txBp, pnBp;
+        bq::Biquad eLow, eLm, eMid, eHm, eHigh, dc1, dcOut, betw, pLow, pBody, pMid, pCr, pHigh, crHp, crLp, txBp, pnBp, rvHp, rvHp2, rvLp, rvLp2;
     };
 }

@@ -68,3 +68,9 @@ Still different by numbers: the ref has ~3 dB more 20-400 Hz and rounded humps a
 `hc_pn_mix` / `hc_pn_hold` / `hc_pn_len` / `hc_pn_hz` / `hc_pn_grain`: band-passed noise (Q 0.8 at PN TONE, optionally sample-and-held
 = GRAIN) added BEFORE the PRE-EQ and DRIVE 1, held for PN HOLD, then decaying over PN LEN - distorted together with the tone = the "cz"
 (TEXTURE is after the clip = hiss). Not scaled by the PUNCH / BODY / TAIL gains (its own level), only by ATTACK and PRE DECAY.
+
+## CZ ROOM (owner 2026-11-28 "jakis reverb na to ciemniejsze", research `reports/` "Reverb w kicku millennium hardcore")
+`hc_rv_*`: a short mono room (the CRACK REVERB core, `DSP/Front/CrackReverb.h`) BEFORE the PRE-EQ / DRIVE 1 - the drive turns the
+diffuse room into the dense "cz". SEND `hc_rv_src` NOISE (the PRE NOISE only) / PUNCH (everything inside the punch window) / ALL ->
+LOW CUT (4th order, sub stays dry) -> HIGH CUT -> room (SIZE / DECAY RT60 / PRE-DELAY / DIFFUSION) -> GATE (HOLD from the kick start,
+then RELEASE) -> x MIX back in. Owner's pick (loops 175 BPM): PUNCH, mix 0.8, decay 300, size 0.7, high cut 3 kHz, hold 120, rel 80.

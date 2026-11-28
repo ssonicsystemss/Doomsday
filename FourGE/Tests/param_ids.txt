@@ -4246,3 +4246,13 @@ hc_pn_hold
 hc_pn_len
 hc_pn_hz
 hc_pn_grain
+hc_rv_mix
+hc_rv_src
+hc_rv_size
+hc_rv_decay
+hc_rv_pre
+hc_rv_diff
+hc_rv_lowcut
+hc_rv_highcut
+hc_rv_hold
+hc_rv_rel

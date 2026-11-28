@@ -652,6 +652,9 @@ GeCanvas::GeCanvas (GeProcessor& p) : proc (p), presetBar (p, true)
             d.push_back (combo ("hc_tx_type"));
             for (auto [id, lab] : LZ { { "hc_tx_mix", "TEXTURE" }, { "hc_tx_len", "TEX LEN" }, { "hc_pn_mix", "PRE NOISE" }, { "hc_pn_hold", "PN HOLD" }, { "hc_pn_len", "PN LEN" },
                                        { "hc_pn_hz", "PN TONE" }, { "hc_pn_grain", "PN GRAIN" } }) d.push_back (knob (id, lab, col));
+            d.push_back (combo ("hc_rv_src"));                                // CZ ROOM: a short room on the punch before the drives
+            for (auto [id, lab] : LZ { { "hc_rv_mix", "CZ ROOM" }, { "hc_rv_size", "SIZE" }, { "hc_rv_decay", "DECAY" }, { "hc_rv_pre", "PRE-DELAY" }, { "hc_rv_diff", "DIFFUSION" },
+                                       { "hc_rv_lowcut", "LOW CUT" }, { "hc_rv_highcut", "HIGH CUT" }, { "hc_rv_hold", "GATE HOLD" }, { "hc_rv_rel", "GATE REL" } }) d.push_back (knob (id, lab, col));
             d.push_back (nullptr);
             d.push_back (combo ("hc_cr_pmode"));
             for (auto [id, lab] : LZ { { "hc_cr_pitch", "PITCH" }, { "hc_cr_pamt", "PITCH AMT" }, { "hc_cr_ptime", "PITCH TIME" }, { "hc_cr_drive", "DRIVE" }, { "hc_cr_asym", "ASYMMETRY" },

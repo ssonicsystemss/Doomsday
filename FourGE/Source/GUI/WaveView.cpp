@@ -43,7 +43,7 @@ namespace fge::gui
             wake.wait (200);
             ParamFrame f; int note;
             { std::lock_guard<std::mutex> l (lock); if (! wanted) continue; f = pending; note = pendingNote; wanted = false;
-              if (pendingBank) bank = std::move (pendingBank); tables = pendingTables; distData = pendingDist; modData = pendingMod; if (smpChanged) { smp = pendingSmp; smpChanged = false; } }
+              if (pendingBank) bank = std::move (pendingBank); tables = pendingTables; distData = pendingDist; modData = pendingMod; if (smpChanged) { smp = pendingSmp; smpChanged = false; } if (lanesChanged) { laneData = pendingLanes; lanesChanged = false; } }
             Engine::SamplePtrs sp; bool anySmp = false;
             for (int k = 0; k < dsp::numSampleSlots; ++k) { sp[(size_t) k].store (smp[(size_t) k].get()); anySmp |= smp[(size_t) k] != nullptr; }
             const Engine::SamplePtrs* spp = anySmp ? &sp : nullptr;
@@ -51,11 +51,15 @@ namespace fge::gui
             const env::Bank* b0 = bank.get();
             dsp::OscTables ot;
             for (size_t i = 0; i < tables.size(); ++i) ot.t[i] = tables[i].get();
-            const float lenMs = juce::jlimit (150.f, 4100.f, kickLengthMs (f, 150.0) + 60.f);
+            const bool lanesMode = f.on (P::lanesOn);                    // LANES: the lanes' own ends set the length, no part solos
+            float laneEnd = 0.f;
+            if (lanesMode) for (int k = 0; k < lanes::numSlots; ++k) if (f.idx (lanes::slotParam (k, lanes::FType)) != lanes::Empty)
+                laneEnd = juce::jmax (laneEnd, f[lanes::slotParam (k, lanes::FStart)] + f[lanes::slotParam (k, lanes::FLength)] + f[lanes::slotParam (k, lanes::FRelease)]);
+            const float lenMs = juce::jlimit (150.f, 4100.f, (lanesMode ? juce::jmax (laneEnd, 100.f) : kickLengthMs (f, 150.0)) + 60.f);
             const double secs = lenMs / 1000.0;
             Render r;
             r.ms = lenMs;
-            auto full = renderKick (f, note, rate, secs, -1, 1.f, b0, 0.0, -1.0, &ot, nullptr, &distData, nullptr, md, spp);
+            auto full = renderKick (f, note, rate, secs, -1, 1.f, b0, 0.0, -1.0, &ot, nullptr, &distData, nullptr, md, spp, nullptr, &laneData);
             const int n = full.getNumSamples();
             r.full.resize ((size_t) n); r.stereoL.resize ((size_t) n); r.stereoR.resize ((size_t) n);
             for (int i = 0; i < n; ++i)
@@ -72,6 +76,7 @@ namespace fge::gui
             }
             for (int p = 0; p < 4 && ! threadShouldExit(); ++p)
             {
+                if (lanesMode) { r.part[(size_t) p].assign ((size_t) n, 0.f); continue; }   // (LANES: no fixed parts to solo)
                 auto b = renderKick (f, note, rate, secs, p, 1.f, b0, 0.0, -1.0, &ot, nullptr, &distData, nullptr, md, spp);
                 auto& v = r.part[(size_t) p];
                 v.resize ((size_t) n);

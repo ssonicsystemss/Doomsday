@@ -179,7 +179,8 @@ public:
     void lanesClear()                     { undo.beginNewTransaction ("Clear lanes"); fge::lanepatch::clear (apvts, &undo); }
     bool laneSet (int slot, const juce::String& id, float v) { return fge::lanepatch::setValue (apvts, slot, id, v, &undo); }
     float laneGet (int slot, const juce::String& id) { return fge::lanepatch::getValue (apvts, slot, id); }
-    const fge::lanes::Data& laneDataNow() const { return laneNow; }     // (offline renders / export: the same lanes as the plugin)
+    const fge::lanes::Data& laneDataNow() const { return laneNow; }
+    uint32_t laneVersion() const { return laneVer; }     // (offline renders / export: the same lanes as the plugin)
     fge::kv::Workspace kvWork;      // KICK VARIATION (owner 2026-11-20): base + versions (message thread)
 
 private:

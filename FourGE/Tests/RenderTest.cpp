@@ -321,9 +321,17 @@ int main (int argc, char** argv)
             for (int v : { 1, 0 })
             {
                 ge->canvas.setMainView (v);
-                for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
+                for (int i = 0; i < 200; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (10); }   // (the waveform renders the lanes)
                 PNGImageFormat png; auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
                 FileOutputStream os (File (argv[1]).getChildFile (v == 1 ? "lanes_timeline.png" : "lanes_console.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
+            }
+            if (auto* lv = ge->canvas.lanePatchView())
+            {
+                ge->canvas.setMainView (1); lv->showAllSettings (true);
+                for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
+                PNGImageFormat png; auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
+                FileOutputStream os (File (argv[1]).getChildFile ("lanes_all_settings.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
+                lv->showAllSettings (false);
             }
         }
         ge->canvas.showPage (0); ge->canvas.selectPart (0);
@@ -5388,10 +5396,16 @@ int main (int argc, char** argv)
                 lv->mouseDown (ev ({ blk2.getRight() - 1, blk2.getCentreY() })); lv->mouseDrag (ev ({ blk2.getRight() - 41, blk2.getCentreY() })); lv->mouseUp (ev ({ blk2.getRight() - 41, blk2.getCentreY() }));
                 const float len = p.apvts.getRawParameterValue ("ln1_length")->load();
                 ok &= len < 390.f;
+                lv->showAllSettings (true);                                                         // ALL SETTINGS: every hc_* of the lane, stored per lane
+                const int nAll = lv->allSettings().count();
+                const bool setOther = lv->allSettings().setByTest ("hc_eq_low_db", 4.f) && std::abs (p.laneGet (0, "hc_eq_low_db") - 4.f) < 0.01f;
+                const bool setQuick = lv->allSettings().setByTest ("hc_drop", 22.f) && std::abs (p.laneGet (0, "hc_drop") - 22.f) < 0.05f;
+                ok &= nAll > 100 && setOther && setQuick;
+                lv->showAllSettings (false);
                 p.lanesClear(); setP (p, "lanes_on", 0.f); cv.setMainView (0); cv.showPage (0);
                 ok &= ! cv.lanePatchShown() && cv.consoleShown();
-                check (ok, "LANES GUI: MAIN = the lane patch, ADD = a track, drag the block = START, its edge = LENGTH, LANES off = the CONSOLE",
-                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms");
+                check (ok, "LANES GUI: lane patch on MAIN, drag START / LENGTH, ALL SETTINGS of the engine, off = CONSOLE",
+                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!"));
             }
             // top bar: STYLE strip and LENGTH strip (one click = one undo)
             cv.showPage (0);

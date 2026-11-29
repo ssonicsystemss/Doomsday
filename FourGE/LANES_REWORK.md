@@ -95,4 +95,4 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   klocku, M / S), CONSOLE (pasek na LANE), INSPECTOR (TYPE / GROUP, 12 gałek LANE, 8 QUICK w jednostkach celu), GROUPS (4 × shape /
   drive / asym / tone / level), + ADD / DUPLICATE / DELETE / CLEAR. Przycisk widoku „Lanes” → „Timeline” (owner: „czemu są 2 zakładki
   lanes”). Preset „INIT - Lanes” (pusty). Eksport WAV i test presetów dostają dane LANES (`Snapshot::lanes`, `renderKick (..., laneData)`).
-  Dalej: podgląd fali kicka z LANES, wszystkie (nie tylko 8 QUICK) parametry silnika LANE w inspektorze.
+  + fala kicka z LANES nad osią czasu (WaveView::setLanes), ALL SETTINGS = wszystkie parametry silnika LANE (LaneParamPanel). Dalej: faza 3.

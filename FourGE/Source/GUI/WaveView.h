@@ -11,6 +11,7 @@
 #include "../DSP/Dist/Distortion.h"
 #include "../DSP/Mod/Mod.h"
 #include "../DSP/Sample/Sample.h"
+#include "../Lanes/LaneTypes.h"
 #include <array>
 #include <atomic>
 #include <mutex>
@@ -31,6 +32,14 @@ namespace fge::gui
         // module 10: the sample slots (kept alive by these copies while the background render reads them)
         using Samples = std::array<std::shared_ptr<const dsp::SampleData>, dsp::numSampleSlots>;
         void setSamples (const Samples& s, uint32_t version);
+        // LANES: the patch's stored lane values (the render plays the lanes in LANE MODE)
+        void setLanes (const lanes::Data& d, uint32_t version)
+        {
+            if (version == lastLanes) return;
+            lastLanes = version;
+            { std::lock_guard<std::mutex> l (lock); pendingLanes = d; lanesChanged = true; wanted = true; }
+            wake.signal();
+        }
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
@@ -64,6 +73,7 @@ namespace fge::gui
         dsp::dist::DistData pendingDist, distData; uint32_t lastDist = 0xffffffffu;   // the waveshaper curves
         dsp::mod::Data pendingMod, modData; uint32_t lastMod = 0xffffffffu; bool hasMod = false;
         Samples pendingSmp, smp; uint32_t lastSmp = 0xffffffffu; bool smpChanged = false;   // module 09: the kick with its macros / modulation
+        lanes::Data pendingLanes, laneData; uint32_t lastLanes = 0xffffffffu; bool lanesChanged = false;
         Render shown;
         std::atomic<bool> ready { false };
         juce::WaitableEvent wake;

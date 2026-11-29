@@ -841,7 +841,8 @@ void GeCanvas::applyOverview()                                                  
     const bool lm = lanesModeShown;
     const bool con = ov && ! lm && uiSet.mainView == 0, ln = ov && ! lm && uiSet.mainView == 1;
     if (lanePg != nullptr) { lanePg->setVisible (ov && lm); lanePg->setConsole (uiSet.mainView == 0); lanePg->setBounds (X0, Y0, CW, CH); }
-    wave.setVisible (! (ov && lm));
+    wave.setVisible (true);
+    if (ov && lm && lanePg != nullptr) { wave.setBounds (lanePg->waveSlot() + lanePg->getPosition()); wave.toFront (false); }   // LANES: the kick above the lanes
     for (auto& st : strips)
     {
         for (auto* c : st.knobs) c->setVisible (con);
@@ -1809,6 +1810,7 @@ void GeCanvas::timerCallback()
         for (int k = 0; k < fge::dsp::numSampleSlots; ++k) ss[(size_t) k] = proc.samples().data (k);
         wave.setSamples (ss, proc.samples().version());
     }
+    wave.setLanes (proc.laneDataNow(), proc.laneVersion());                          // LANES: the preview plays the lanes
     wave.update (proc.frame(), proc.auditionNote, &proc.shapes(), proc.shapesVersion(), &tb, &proc.distData(), proc.distDataVersion(), &proc.modAudioCopy(), proc.modVersion());
     updateModRings();
     auto& e = proc.getEngine();

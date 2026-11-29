@@ -17,6 +17,94 @@
 
 namespace fge::gui
 {
+    // ALL SETTINGS of a lane's engine (every registry parameter of its type, e.g. the ~140 hc_*): the lane's stored values
+    // (QUICK ones = the slot's knobs) through the processor (one undo step per gesture), in a scrolling grid
+    class LaneParamPanel : public juce::Component
+    {
+    public:
+        explicit LaneParamPanel (GeProcessor& p) : proc (p) {}
+        void setLane (int slot, int type)
+        {
+            items.clear(); lane = slot;
+            if (slot < 0 || type == fge::lanes::Empty) { setSize (getWidth(), 10); return; }
+            for (int i = 0; i < P::count; ++i)
+            {
+                const auto& d = def (i);
+                if (! fge::lanes::belongs (type, d.id)) continue;
+                auto it = std::make_unique<Item>(); it->index = i;
+                juce::String nm = d.name;
+                for (auto* pre : { "HC ", "Sine ", "Noise ", "Global Click ", "Click ", "Tok ", "Classic Punch ", "Punch Classic " }) if (nm.startsWith (pre)) nm = nm.substring ((int) std::strlen (pre));
+                it->label.setText (nm.toUpperCase(), juce::dontSendNotification);
+                it->label.setJustificationType (juce::Justification::centred);
+                it->label.setFont (juce::FontOptions (10.f)); it->label.setColour (juce::Label::textColourId, palette().textDim);
+                it->label.setTooltip (fge::tooltip (i));
+                addAndMakeVisible (it->label);
+                if (d.kind == fge::Kind::Float)
+                {
+                    auto& sl = it->slider;
+                    sl.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+                    sl.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 16);
+                    sl.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+                    sl.setRange (fge::lanes::rangeMin (i), fge::lanes::rangeMax (i));
+                    if (d.centre > d.min && d.centre < d.max) sl.setSkewFactorFromMidPoint (d.centre);
+                    sl.textFromValueFunction = [i] (double v) { auto t = fge::formatValue (def (i), (float) v); return t.length() > 9 ? juce::String (v, 2) : t; };
+                    sl.setTooltip (fge::tooltip (i));
+                    sl.onDragStart = [this] { proc.undoManager()->beginNewTransaction ("Lane setting"); };
+                    sl.onValueChange = [this, i, s = &sl] { if (! syncing) proc.laneSet (lane, def (i).id, (float) s->getValue()); };
+                    sl.setDoubleClickReturnValue (true, d.def);
+                    addAndMakeVisible (sl);
+                }
+                else
+                {
+                    auto& cb = it->combo;
+                    if (d.kind == fge::Kind::Bool) cb.addItemList ({ "OFF", "ON" }, 1); else cb.addItemList (d.choices(), 1);
+                    cb.setTooltip (fge::tooltip (i));
+                    cb.onChange = [this, i, c = &cb] { if (! syncing) { proc.undoManager()->beginNewTransaction ("Lane setting"); proc.laneSet (lane, def (i).id, (float) (c->getSelectedItemIndex())); } };
+                    addAndMakeVisible (cb);
+                }
+                items.push_back (std::move (it));
+            }
+            sync();
+            layout (getWidth());
+        }
+        void sync()                                                       // the stored values -> the controls (undo, presets, the QUICK knobs)
+        {
+            syncing = true;
+            for (auto& it : items)
+            {
+                const float v = proc.laneGet (lane, def (it->index).id);
+                if (def (it->index).kind == fge::Kind::Float) { if (std::abs (it->slider.getValue() - v) > 1.0e-6) it->slider.setValue (v, juce::dontSendNotification); }
+                else if (it->combo.getSelectedItemIndex() != (int) std::lround (v)) it->combo.setSelectedItemIndex ((int) std::lround (v), juce::dontSendNotification);
+            }
+            syncing = false;
+        }
+        void layout (int width)
+        {
+            const int cols = juce::jmax (1, width / 82), cw = width / cols, ch = 92;
+            for (size_t k = 0; k < items.size(); ++k)
+            {
+                const int x = (int) (k % (size_t) cols) * cw, y = (int) (k / (size_t) cols) * ch;
+                auto& it = *items[k];
+                if (def (it.index).kind == fge::Kind::Float) it.slider.setBounds (x + 4, y, cw - 8, 66);
+                else it.combo.setBounds (x + 4, y + 22, cw - 8, 22);
+                it.label.setBounds (x, y + 66, cw, 22);
+            }
+            setSize (width, (int) ((items.size() + (size_t) cols - 1) / (size_t) cols) * ch + 8);
+        }
+        int count() const { return (int) items.size(); }
+        bool setByTest (const juce::String& id, float v)                 // (tests: like a user turning that control)
+        {
+            for (auto& it : items) if (id == def (it->index).id) { if (def (it->index).kind == fge::Kind::Float) it->slider.setValue (v, juce::sendNotificationSync); else it->combo.setSelectedItemIndex ((int) v, juce::sendNotificationSync); return true; }
+            return false;
+        }
+    private:
+        struct Item { int index = 0; juce::Slider slider; juce::ComboBox combo; juce::Label label; };
+        GeProcessor& proc;
+        std::vector<std::unique_ptr<Item>> items;
+        int lane = -1;
+        bool syncing = false;
+    };
+
     class LanePatchView : public juce::Component, private juce::Timer
     {
     public:
@@ -32,6 +120,12 @@ namespace fge::gui
             dupBtn.onClick = [this] { if (const int k = proc.laneDuplicate (sel); k >= 0) select (k); };
             delBtn.onClick = [this] { proc.laneRemove (sel); select (firstUsed()); };
             clrBtn.onClick = [this] { proc.lanesClear(); select (-1); };
+            allBtn.setClickingTogglesState (false);
+            allBtn.setTooltip ("Every setting of the lane's engine (not only its 8 main knobs). Click again = back to the main knobs.");
+            allBtn.onClick = [this] { showAll = ! showAll; rebuildInspector(); resized(); repaint(); };
+            addChildComponent (allBtn);
+            allView.setViewedComponent (&allPanel, false); allView.setScrollBarsShown (true, false);
+            addChildComponent (allView);
             typeBox.addItemList (fge::Choices::laneTypes(), 1);
             groupBox.addItemList (fge::Choices::laneGroups(), 1);
             for (auto* c : { &typeBox, &groupBox }) addChildComponent (c);
@@ -49,7 +143,7 @@ namespace fge::gui
             select (firstUsed());
             startTimerHz (15);
         }
-        ~LanePatchView() override { stopTimer(); typeAtt.reset(); groupAtt.reset(); for (auto& a : groupShapeAtt) a.reset(); coreKnobs.clear(); quickKnobs.clear(); stripKnobs.clear(); owned.clear(); }
+        ~LanePatchView() override { stopTimer(); allView.setViewedComponent (nullptr, false); typeAtt.reset(); groupAtt.reset(); for (auto& a : groupShapeAtt) a.reset(); coreKnobs.clear(); quickKnobs.clear(); stripKnobs.clear(); owned.clear(); }
 
         void setConsole (bool c) { if (c != console) { console = c; rebuildStrips(); resized(); repaint(); } }
         bool isConsole() const { return console; }
@@ -60,7 +154,10 @@ namespace fge::gui
             rebuildInspector();
             resized(); repaint();
         }
-        void refresh() { timerCallback(); }                                                   // (tests: what the timer does)
+        juce::Rectangle<int> waveSlot() const { return waveArea; }                         // (the editor puts the kick's waveform here)
+        void refresh() { timerCallback(); }
+        LaneParamPanel& allSettings() { return allPanel; }                                   // (tests)
+        void showAllSettings (bool on) { showAll = on; rebuildInspector(); resized(); }   // (tests)                                                   // (tests: what the timer does)
         juce::Rectangle<int> laneBlock (int row) const { const auto u = usedLanes(); return row < (int) u.size() ? blockRect (row, u[(size_t) row]) : juce::Rectangle<int>(); }   // (tests)
         std::vector<int> usedLanes() const
         {
@@ -99,7 +196,7 @@ namespace fge::gui
             {
                 g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
                 g.drawText ("LANE", inspArea.getX() + 12, inspCoreY - 16, 200, 14, juce::Justification::left);
-                g.drawText (juce::String (fge::lanes::type (typeOf (sel)).name) + " ENGINE", inspArea.getX() + 12, inspQuickY - 16, 260, 14, juce::Justification::left);
+                g.drawText (juce::String (fge::lanes::type (typeOf (sel)).name) + (showAll ? " ENGINE - ALL SETTINGS (" + juce::String (allPanel.count()) + ")" : juce::String (" ENGINE")), inspArea.getX() + 12, inspQuickY - 16, 360, 14, juce::Justification::left);
             }
         }
 
@@ -113,6 +210,8 @@ namespace fge::gui
             r.removeFromRight (12);
             groupArea = r.removeFromBottom (Knob::heightFor (30) + 36);
             r.removeFromBottom (10);
+            waveArea = r.removeFromTop (120);
+            r.removeFromTop (8);
             area = r;
             headW = console ? 0 : 150;
             trackX = area.getX() + headW; trackW = area.getWidth() - headW - 12;
@@ -126,6 +225,9 @@ namespace fge::gui
             inspQuickY = inspCoreY + 2 * (kh + 4) + 26;
             const int qw = ia.getWidth() / 4;
             for (size_t i = 0; i < quickKnobs.size(); ++i) quickKnobs[i]->setBounds (ia.getX() + (int) (i % 4) * qw, inspQuickY + (int) (i / 4) * (kh + 4), qw - 2, kh);
+            allBtn.setBounds (ia.getRight() - 120, ia.getY(), 120, 24);
+            allView.setBounds (ia.getX(), inspQuickY, ia.getWidth(), ia.getBottom() - inspQuickY);
+            allPanel.layout (allView.getMaximumVisibleWidth());
             // groups
             const int gw = (groupArea.getWidth() - 20) / fge::lanes::numGroups;
             for (int g = 0; g < fge::lanes::numGroups; ++g)
@@ -397,9 +499,13 @@ namespace fge::gui
                 for (auto [id, lab] : { std::pair { "start", "START" }, { "length", "LENGTH" }, { "level", "LEVEL" }, { "pan", "PAN" }, { "pitch", "PITCH" }, { "drive", "LANE DRIVE" },
                                         { "attack", "ATTACK" }, { "decay", "DECAY" }, { "sustain", "SUSTAIN" }, { "release", "RELEASE" }, { "lowcut", "LOW CUT" }, { "highcut", "HIGH CUT" } })
                     coreKnobs.push_back (std::unique_ptr<Knob> (makeKnob (pre + id, lab, col, 34, false)));
-                for (int q = 0; q < fge::lanes::numQuick; ++q)
-                    if (fge::lanes::quickTarget (typeOf (sel), q) >= 0) quickKnobs.push_back (std::unique_ptr<Knob> (makeQuick (sel, q, col, 34)));
+                if (! showAll)
+                    for (int q = 0; q < fge::lanes::numQuick; ++q)
+                        if (fge::lanes::quickTarget (typeOf (sel), q) >= 0) quickKnobs.push_back (std::unique_ptr<Knob> (makeQuick (sel, q, col, 34)));
             }
+            allBtn.setVisible (has); allView.setVisible (has && showAll);
+            allBtn.setColour (juce::TextButton::buttonColourId, showAll ? palette().control.brighter (0.25f) : palette().control);
+            allPanel.setLane (has && showAll ? sel : -1, has ? typeOf (sel) : 0);
             rebuildStrips();
         }
 
@@ -431,7 +537,10 @@ namespace fge::gui
         }
 
         GeProcessor& proc;
-        juce::TextButton addBtn, dupBtn, delBtn, clrBtn;
+        juce::TextButton addBtn, dupBtn, delBtn, clrBtn, allBtn { "All settings" };
+        LaneParamPanel allPanel { proc };
+        juce::Viewport allView;
+        bool showAll = false;
         juce::ComboBox typeBox, groupBox;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAtt, groupAtt;
         std::vector<std::unique_ptr<Knob>> owned, coreKnobs, quickKnobs;
@@ -440,7 +549,7 @@ namespace fge::gui
         std::array<std::vector<Knob*>, fge::lanes::numGroups> groupKnobs {};
         std::array<juce::ComboBox, fge::lanes::numGroups> groupShape;
         std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>, fge::lanes::numGroups> groupShapeAtt;
-        juce::Rectangle<int> area, inspArea, groupArea;
+        juce::Rectangle<int> area, inspArea, groupArea, waveArea;
         int headW = 150, trackX = 0, trackW = 1, inspCoreY = 0, inspQuickY = 0, sel = -1;
         bool console = false;
         Drag drag;

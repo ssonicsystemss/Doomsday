@@ -155,7 +155,7 @@ namespace fge::dsp::lanes
                 if (type != l.type) { l.type = type; l.restart = true; }
             }
             for (int q = 0; q < numQuick; ++q)
-                if (const int tgt = quickTarget (type, q); tgt >= 0) l.work[tgt] = quickToValue (tgt, f[slotParam (k, FQ1 + q)]);
+                if (const int tgt = sd.qOv[(size_t) q] >= 0 ? sd.qOv[(size_t) q] : quickTarget (type, q); tgt >= 0) l.work[tgt] = quickToValue (tgt, f[slotParam (k, FQ1 + q)]);
             const auto& w = l.work;
             const float lenMs = f[slotParam (k, FLength)] + f[slotParam (k, FRelease)];
             switch (type)
@@ -196,6 +196,7 @@ namespace fge::dsp::lanes
                     break;
                 case fge::lanes::ZaagPunch: cookZaagPunchFrame (w, l.zpS); l.zpS.on = true; break;
                 case fge::lanes::RawPunch: cookRawPunchFrame (w, l.rpS); l.rpS.on = true; l.rpS.kickMs = lenMs; break;
+                case fge::lanes::Crunch:   cookRawPunchFrame (w, l.rpS); l.rpS.on = true; l.rpS.kickMs = lenMs; l.rpS.crunchOn = true; break;   // (only its crunch is heard)
                 case fge::lanes::SubPunch:
                 {
                     auto& sp = l.spS; sp.on = true; sp.gain = 1.f; sp.startHz = w[P::spkStart]; sp.endHz = w[P::spkEnd]; sp.delayMs = 0.f;
@@ -279,6 +280,7 @@ namespace fge::dsp::lanes
                 case fge::lanes::PvcTail:      l.pt.process (l.ptS, 0.f, ms, hz, x, y); break;
                 case fge::lanes::ZaagPunch:    l.zp.process (l.zpS, ms, hz, x, y); break;
                 case fge::lanes::RawPunch:     x = y = l.rp.process (l.rpS, ms, hz) + l.rp.lastCrunch(); break;
+                case fge::lanes::Crunch:       (void) l.rp.process (l.rpS, ms, hz); x = y = l.rp.lastCrunch(); break;
                 case fge::lanes::SubPunch:     x = y = l.sp.process (l.spS, ms); break;
                 case fge::lanes::Crack:        x = y = l.cr.process (l.crS, ms, 0.f, hz * 8.f, 0.f, hz); break;
                 default:                       x = y = 0.f;

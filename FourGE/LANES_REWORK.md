@@ -111,3 +111,15 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   LAYERS / OSC / generatory części) - ZROBIONE: typ CLASSIC KICK = wewnętrzny `Engine` (`Engine::mixClassic`) gra własne
   klasyczne parametry wtyczki (strony Synthesis / Processing / Modulation), START / LEVEL / PAN / ADSR / MUTE / SOLO LANE, przed masterem;
   gra pierwszy LANE CLASSIC; bez racka FX / grup (ma swoje strony DIST / EQ / DYN). Null vs stary kick -22.5 dB (DC 5 Hz dwa razy).
+- **2026-11-29 (owner: „ma zostać samo lane mode”, „variation nie działa”, „mod w lane nie działa”, „stare presety przekonwertuj”, „lane mode
+  w pełni funkcjonalne”):**
+  - TYLKO LANE MODE: brak przełącznika; `GeProcessor::ensureLaneMode()` (edytor) – INIT = pusty patch, każdy stary preset / projekt =
+    `convertOldKick()`: natywne LANE → jeśli null gorszy niż -20 dB: silniki jako PART LANE → jeśli dalej: jeden CLASSIC KICK. Wszystkie 75
+    presetów fabrycznych < -20 dB (46 jako LANE, 29 jako CLASSIC KICK; test).
+  - LANE CLASSIC (KICK / PUNCH / BODY / TAIL / SUB (CLASSIC) / SCREECH / SAMPLES + LAYERS): wewnętrzne silniki (4), RAW na nadpróbkowanej
+    szynie PRZED wspólnym master clip / global chain / shaper (jak stary kick); SUB i cały CLASSIC KICK za clipem. Typ CRUNCH (sam crunch RAW).
+  - VARIATION w LANE: `kv::mutateLanes` (rola LANE → gen), kandydaci renderowani z LANE.
+  - MOD: zakładka wraca (pasek na żywo), domyślnie LFO 1 50 % na pierwszej płynnej gałce. ASSIGN TO KNOB (prawy klik w ALL SETTINGS):
+    dowolna wartość silnika na K1..K8 (`lanepatch::assignQuick`, stan „q<n>”, `SlotData::qOv`).
+  - Procesor ~1.6 MB: RenderTest sam podnosi stos do 1 GB (re-exec).
+  - Dalej: menu „+ Add lane” po rolach z szablonami, STYLE = szablon LANE, RANDOMIZE + makra na LANE, KICK END / HUMANIZE / LENGTH.

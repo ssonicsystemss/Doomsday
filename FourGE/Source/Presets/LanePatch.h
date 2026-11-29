@@ -7,6 +7,7 @@
 //  setValue / getValue by registry ID (a QUICK target goes to its knob, everything else to the stored values), toData() -> the audio side.
 // =====================================================================
 #include "../Lanes/LaneTypes.h"
+#include "../DSP/Front/FrontProfiles.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace fge::lanepatch
@@ -45,6 +46,14 @@ namespace fge::lanepatch
         for (int k = 0; k < numSlots; ++k) if (typeOf (s, k) == Empty) return k;
         return -1;
     }
+    // ASSIGN TO KNOB (owner 2026-11-29 "spójne i logiczne"): a lane may put ANY of its engine values on one of its 8 knobs (stored "q<n>" = the ID)
+    inline int laneQuickTarget (juce::AudioProcessorValueTreeState& s, int slot, int q)
+    {
+        if (auto t = laneTree (s, slot, false, nullptr); t.isValid())
+            if (const auto ov = t.getProperty ("q" + juce::String (q + 1)).toString(); ov.isNotEmpty()) if (const int i = idIndex (ov); i >= 0) return i;
+        return quickTarget (typeOf (s, slot), q);
+    }
+    inline int laneQuickOf (juce::AudioProcessorValueTreeState& s, int slot, int index) { for (int q = 0; q < numQuick; ++q) if (laneQuickTarget (s, slot, q) == index) return q; return -1; }
     inline int quickOf (int type, int index) { for (int q = 0; q < numQuick; ++q) if (quickTarget (type, q) == index) return q; return -1; }
 
     // the slot's knobs back to the registry defaults + its stored values gone
@@ -89,7 +98,7 @@ namespace fge::lanepatch
         const int type = typeOf (s, slot), index = idIndex (id);
         if (type == Empty || index < 0 || ! belongs (type, def (index).id)) return false;
         v = clampTo (index, v);                                                           // (like the parameter itself)
-        if (const int q = quickOf (type, index); q >= 0) setParam (s, slotParam (slot, FQ1 + q), valueToQuick (index, v));
+        if (const int q = laneQuickOf (s, slot, index); q >= 0) setParam (s, slotParam (slot, FQ1 + q), valueToQuick (index, v));
         else laneTree (s, slot, true, um).setProperty (juce::Identifier (id), v, um);
         return true;
     }
@@ -97,15 +106,91 @@ namespace fge::lanepatch
     {
         const int type = typeOf (s, slot), index = idIndex (id);
         if (index < 0) return 0.f;
-        if (const int q = quickOf (type, index); q >= 0) return quickToValue (index, getParam (s, slotParam (slot, FQ1 + q)));
+        if (const int q = laneQuickOf (s, slot, index); q >= 0) return quickToValue (index, getParam (s, slotParam (slot, FQ1 + q)));
         if (auto t = laneTree (s, slot, false, nullptr); t.isValid() && t.hasProperty (juce::Identifier (id))) return (float) t.getProperty (juce::Identifier (id));
         return def (index).def;
+    }
+
+    // put engine value 'id' on knob q: the knob's old target keeps its current value (stored), the knob moves to the new value
+    inline bool assignQuick (juce::AudioProcessorValueTreeState& s, int slot, int q, const juce::String& id, juce::UndoManager* um)
+    {
+        const int type = typeOf (s, slot), index = idIndex (id);
+        if (type == Empty || index < 0 || ! belongs (type, def (index).id) || q < 0 || q >= numQuick) return false;
+        const float now = getValue (s, slot, id);
+        if (const int old = laneQuickTarget (s, slot, q); old >= 0) laneTree (s, slot, true, um).setProperty (juce::Identifier (def (old).id), getValue (s, slot, def (old).id), um);
+        if (const int other = laneQuickOf (s, slot, index); other >= 0 && other != q)                 // (it was on another knob: that knob goes back to its type's target)
+            laneTree (s, slot, true, um).removeProperty ("q" + juce::String (other + 1), um);
+        laneTree (s, slot, true, um).setProperty ("q" + juce::String (q + 1), id, um);
+        setParam (s, slotParam (slot, FQ1 + q), valueToQuick (index, now));
+        return true;
+    }
+
+    // ---- CONVERT an old fixed-part kick into LANES (owner 2026-11-29 "stare presety przekonwertuj do lane mode"): every engine of the old kick
+    //      becomes its own lane with its values (HARDCORE / RAW / ZAAG / EXP tail, CLASSIC / RAW / ZAAG punch, TOK, CLICK, SUB PUNCH, CRACK),
+    //      the classic generators become PART lanes (PUNCH / BODY / TAIL / SUB (CLASSIC) - they keep their pages), SCREECH and the
+    //      samples / layers their own lanes. Message thread; um = nullptr (a preset load) or the undo manager.
+    inline void convertToLanes (juce::AudioProcessorValueTreeState& s, juce::UndoManager* um, bool partsOnly = false)   // partsOnly: the engines as PART lanes (1:1)
+    {
+        auto get = [&] (int id) { return getParam (s, id); };
+        auto on = [&] (int id) { return get (id) > 0.5f; };
+        auto idx = [&] (int id) { return (int) std::lround (get (id)); };
+        const float kickMs = juce::jlimit (60.f, 2000.f, get (P::coreLength));
+        const int te = idx (P::tailEngine), pm = idx (P::punchMode);
+        const auto& pf = fge::dsp::front::profileFor (pm);
+        clear (s, um);
+        setParam (s, P::lanesOn, 1.f);
+        auto lane = [&] (int type, float levelDb, std::initializer_list<std::pair<int, float>> extra = {}) -> int
+        {
+            const int k = add (s, type, um);
+            if (k < 0) return -1;
+            setParam (s, slotParam (k, FLength), kickMs); setParam (s, slotParam (k, FRelease), 5.f); setParam (s, slotParam (k, FAttack), 0.f);
+            setParam (s, slotParam (k, FLevel), juce::jlimit (-60.f, 12.f, levelDb));
+            for (int i = 0; i < P::count; ++i)                                                  // the engine's own values, as they are now
+                if (belongs (type, def (i).id) && std::abs (get (i) - def (i).def) > 1.0e-6f) setValue (s, k, def (i).id, get (i), um);
+            for (auto& [id, v] : extra) setValue (s, k, def (id).id, v, um);
+            return k;
+        };
+        auto mixDb = [&] (int part) { static const int fad[4] { P::mixPunchLvl, P::mixBodyLvl, P::mixTailLvl, P::mixSubLvl }, lvl[4] { P::punchLevel, P::bodyLevel, P::tailLevel, P::subLevel };
+                                      return get (fad[part]) + get (lvl[part]); };          // (the old CORE MIXER: generator LEVEL x fader)
+        const bool engineTail = te == 5 || te == 3 || te == 2 || te == 4;
+        // the PUNCH
+        if (partsOnly && pm >= 4) lane (PartPunch, 0.f);                                      // (the engine punch with its crack / coupling, exactly)
+        else if (pm == 5) lane (ClassicPunch, mixDb (0));
+        else if (pm == 6) { lane (RawPunch, mixDb (0)); if (on (P::ckOn) && get (P::ckLevel) > -59.9f) lane (Crack, get (P::ckLevel)); }
+        else if (pm == 4) lane (ZaagPunch, mixDb (0));
+        else if (get (P::punchLevel) > -59.9f && ! (te == 5)) lane (PartPunch, 0.f);
+        // BODY / SUB (the classic generators)
+        if (get (P::bodyLevel) > -59.9f && te != 5) lane (PartBody, 0.f);
+        if (get (P::subLevel) > -59.9f && te != 5) lane (PartSub, 0.f);
+        // the TAIL
+        if (partsOnly && te != 0) lane (PartTail, 0.f);                                       // (the engine tail with its send / rise / group FX, exactly)
+        else if (te == 5) lane (Hardcore, mixDb (2));
+        else if (te == 3) lane (RawTail, mixDb (2));
+        else if (te == 2) lane (ZaagTail, mixDb (2));
+        else if (te == 4) lane (ExpTail, mixDb (2));
+        else if (get (P::tailLevel) > -59.9f) lane (PartTail, 0.f);                            // (CLASSIC / PVC: the PVC tail needs the classic BODY bus)
+        // the FRONT (AUTO = on when the style wanted it and the punch type takes the global layers)
+        auto frontOn = [&] (int mode, int autoOn, bool wants) { const int m = idx (mode); return m == 1 || (m == 0 && on (autoOn) && wants); };
+        if (frontOn (P::tkMode, P::tkAuto, true) && get (P::tkLevel) > -59.9f) lane (Tok, get (P::tkLevel));
+        if (frontOn (P::clkMode, P::clkAuto, pf.globalInAuto) && get (P::clkLevel) > -59.9f)
+            lane (Click, get (P::clkLevel) + pf.clickDb, { { P::clkLength, get (P::clkLength) * pf.clickLenMul }, { P::clkTone, juce::jlimit (0.f, 1.f, get (P::clkTone) + pf.clickTone) },
+                                                          { P::clkDrive, juce::jlimit (0.f, 1.f, get (P::clkDrive) + pf.clickDrive) } });
+        if (frontOn (P::spkMode, P::spkAuto, pf.subInAuto) && get (P::spkLevel) > -59.9f)
+            if (const int k = lane (SubPunch, get (P::spkLevel) + pf.subDb, { { P::spkLength, get (P::spkLength) * pf.subLenMul }, { P::spkDrive, juce::jlimit (0.f, 1.f, get (P::spkDrive) + pf.subDrive) },
+                                                                               { P::spkTone, juce::jlimit (0.f, 1.f, get (P::spkTone) + pf.subTone) } }); k >= 0)
+                setParam (s, slotParam (k, FStart), get (P::spkDelay));
+        // SCREECH, the SAMPLES / LAYERS
+        if (on (P::scrOn)) lane (Screech, 0.f);
+        bool layers = false;
+        for (int n = 0; n < 8; ++n) layers |= on (idIndex ("layer" + juce::String (n + 1) + "_on")) || on (idIndex ("smp" + juce::String (n + 1) + "_on"));
+        if (layers) lane (Samples, 0.f);
+        juce::ignoreUnused (engineTail);
     }
 
     // the state -> the audio side's sparse values (the version changes with every rebuild)
     inline void toData (const juce::ValueTree& lanesTree, Data& out, uint32_t version)
     {
-        for (auto& sd : out.slot) { sd.n = 0; sd.version = version; }
+        for (auto& sd : out.slot) { sd.n = 0; sd.version = version; sd.qOv.fill (-1); }
         if (! lanesTree.isValid()) return;
         for (auto c : lanesTree)
         {
@@ -117,6 +202,8 @@ namespace fge::lanepatch
             {
                 const auto nm = c.getPropertyName (i).toString();
                 if (nm == "slot" || nm == "name") continue;
+                if (nm.length() == 2 && nm[0] == 'q' && juce::CharacterFunctions::isDigit (nm[1]))      // ASSIGN TO KNOB
+                { const int q = nm.substring (1).getIntValue() - 1; if (q >= 0 && q < numQuick) sd.qOv[(size_t) q] = idIndex (c.getProperty (c.getPropertyName (i)).toString()); continue; }
                 if (const int index = idIndex (nm); index >= 0) sd.v[(size_t) sd.n++] = { index, (float) c.getProperty (c.getPropertyName (i)) };
             }
         }

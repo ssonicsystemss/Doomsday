@@ -82,7 +82,7 @@ void GeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     engine.setDistData (&distX.front());
     engine.setOffline (isNonRealtime());
     engine.setModData (&modX.front());
-    engine.setLaneData (&laneX.front());                                 // LANES
+    engine.setLaneData (&laneX->front());                                 // LANES
     {
         double ppq = 0.0; bool playing = false; int bar = 4;                 // module 09: LFO / sequencer HOST SYNC and ON BAR
         if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition())
@@ -311,9 +311,9 @@ void GeProcessor::serviceMidi()
 }
 void GeProcessor::rebuildLaneData()
 {
-    fge::lanepatch::toData (apvts.state.getChildWithName (fge::lanepatch::tag), laneNow, ++laneVer);
-    laneX.back() = laneNow;
-    laneX.publish();
+    fge::lanepatch::toData (apvts.state.getChildWithName (fge::lanepatch::tag), *laneNow, ++laneVer);
+    laneX->back() = *laneNow;
+    laneX->publish();
 }
 
 void GeProcessor::rebuildModData()
@@ -568,7 +568,7 @@ fge::dsp::xport::Snapshot GeProcessor::exportSnapshot() const
     *s.shapes = shapes();
     *s.dist = distData();
     *s.osc = oscData();
-    *s.lanes = laneNow;                                                   // LANES
+    *s.lanes = *laneNow;                                                   // LANES
     if (modResolved.active > 0) s.mod = std::make_shared<fge::dsp::mod::Data> (modResolved);
     for (int k = 0; k < fge::dsp::numSampleSlots; ++k) s.samples[(size_t) k] = samplePool.data (k);
     s.presetName = presetName;

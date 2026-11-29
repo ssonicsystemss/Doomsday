@@ -740,6 +740,8 @@ GeCanvas::GeCanvas (GeProcessor& p) : proc (p), presetBar (p, true)
     lanePg = std::make_unique<fge::gui::LanePatchView> (proc);                       // LANES mode (LANES_REWORK.md)
     addChildComponent (*lanePg);
     lanesModeBtn = toggle ("lanes_on", "LANE MODE", Toggle::Chip, palette().red);
+    lanesModeBtn->setVisible (false);
+    proc.ensureLaneMode();                                                             // ONLY LANE MODE: open on the lanes
     addChildComponent (*varPg);
     presetBar.onBrowse = [this] { if (pageIdx != 12) pageBeforePresets = pageIdx; showPage (pageIdx == 12 ? pageBeforePresets : 12); };
     wave.onScreechStart = [this] (float ms, bool first) { if (first) proc.undo.beginNewTransaction ("Screech start"); proc.setParamInUndoStep ("scr_start", ms); };
@@ -976,7 +978,7 @@ void GeCanvas::resized()
     if (help != nullptr) help->setBounds (getLocalBounds());
     viewConsole.setBounds (nav.getX() + 330, 58, 82, 24);
     viewLanes.setBounds (nav.getX() + 414, 58, 82, 24);
-    if (lanesModeBtn != nullptr) lanesModeBtn->setBounds (nav.getX() + 504, 58, 100, 24);
+    if (lanesModeBtn != nullptr) { lanesModeBtn->setBounds (0, 0, 0, 0); lanesModeBtn->setVisible (false); }   // (only LANE MODE: no switch)
     infoArea = { 0, H - 26, W, 26 };
     // bottom: MACROS + GLOBAL (always visible)
     macroArea = { X0, H - 26 - 8 - 100, 900, 100 };
@@ -1777,6 +1779,7 @@ void GeCanvas::timerCallback()
 {
     {   // the TYPE changed (a click, undo, a preset): show its tabs
         const int pm = (int) raw (proc, P::punchMode), te = (int) raw (proc, P::tailEngine), zv = (int) raw (proc, P::zgVariant) + 10 * (int) raw (proc, P::rpType) + 100 * (int) raw (proc, P::ckPitchMode) + 1000 * (int) raw (proc, P::ckModel);
+        proc.ensureLaneMode();                                                                     // ONLY LANE MODE (owner 2026-11-29)
         if ((raw (proc, P::lanesOn) > 0.5f) != lanesModeShown) { applyOverview(); repaint(); }       // LANES mode switched (button, preset, undo)
         if (pm != shownPunchType || te != shownTailType || zv != shownZgVariant)
         { shownPunchType = pm; shownTailType = te; shownZgVariant = zv; layoutDetail(); applyOverview(); repaint(); }

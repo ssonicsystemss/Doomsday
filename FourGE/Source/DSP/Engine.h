@@ -450,11 +450,13 @@ namespace fge
             os->initProcessing ((size_t) maxBlockSize);
             bus.setSize (numBusCh, maxBlockSize * osFactor);
             lanesE.prepare (sampleRate * osFactor, maxBlockSize * osFactor);
-            if (! innerEngine)                                                // LANES: the CLASSIC KICK lane = the old fixed-part kick, one inner engine
+            for (auto& ch : rawOut) ch.assign ((size_t) (maxBlockSize * osFactor) + 8, 0.f);
+            rawDummy.setSize (2, maxBlockSize, false, true, true);
+            if (! innerEngine)                                                // LANES: the CLASSIC lanes (the old kick / one of its parts) = inner engines
             {
-                if (classicE == nullptr) { classicE = std::make_unique<Engine>(); classicE->innerEngine = true; }
-                classicE->prepare (sampleRate, maxBlockSize);
+                for (auto& ce : classicE) { if (ce == nullptr) { ce = std::make_unique<Engine>(); ce->innerEngine = true; } ce->prepare (sampleRate, maxBlockSize); }
                 classicBuf.setSize (2, maxBlockSize, false, true, true);
+                for (auto* v : { &clsPre, &clsPost, &clsTmp }) for (auto& ch : *v) ch.assign ((size_t) (maxBlockSize * osFactor) + 8, 0.f);
             }
             shaper.prepare (sampleRate * osFactor);
             distTables.allocate();
@@ -501,56 +503,106 @@ namespace fge
         void setSeed (uint32_t s) { cfg.seedSalt = s; modEng.salt = s; }
         uint32_t seed() const { return cfg.seedSalt; }
         void setLaneData (const lanes::Data* d) { laneData = d; }
-        // the CLASSIC KICK lane (LANES_REWORK.md): the old fixed-part kick = this engine's own parameters (the classic pages edit it),
-        // rendered by an inner engine from the lane's START, with the lane's LEVEL / PAN / ADSR / MUTE / SOLO (the first CLASSIC lane plays)
-        void mixClassic (int n)
+        // the CLASSIC lanes (LANES_REWORK.md): the old fixed-part kick = this engine's own parameters (the classic pages edit it) - the whole kick
+        // (CLASSIC KICK) or one part of it (PUNCH / BODY / TAIL / SUB (CLASSIC), SCREECH, SAMPLES + LAYERS), each rendered by an inner engine
+        // from the lane's START with the lane's LEVEL / PAN / ADSR / PITCH / MUTE / SOLO (up to numClassic such lanes, in slot order)
+        static bool isClassicType (int t) { return t == lanes::ClassicKick || (t >= lanes::PartPunch && t <= lanes::Samples); }
+        static void classicFrame (ParamFrame& f, int type)
         {
-            if (classicE == nullptr || n > classicBuf.getNumSamples()) return;
-            int k = -1; bool anySolo = false;
+            f[P::lanesOn] = 0.f; f[P::coreMaster] = 0.f; f[P::masterSafeClip] = 0.f;
+            if (type == lanes::ClassicKick) return;
+            f[P::clipDrive] = 0.f; f[P::shOn] = 0.f;                             // (the parts share the OUTER master clip / shaper / global chain, like the old kick)
+            for (int n = 0; n < dsp::dist::numStages; ++n)
+            {
+                const int base = P::dist1On + n * (P::dist2On - P::dist1On);
+                if ((int) std::lround (f[base + (P::dist1Loc - P::dist1On)]) == dsp::dist::LocGlobal) f[base] = 0.f;
+            }
+            f[P::tkMode] = f[P::clkMode] = f[P::spkMode] = 2.f;               // (the FRONT layers have their own lanes: TOK / CLICK / SUB PUNCH)
+            f[P::ckOn] = 0.f;
+            const int mute[4] { P::mixPunchMute, P::mixBodyMute, P::mixTailMute, P::mixSubMute };
+            auto only = [&] (int part) { for (int p = 0; p < 4; ++p) f[mute[p]] = p == part ? 0.f : 1.f; f[P::scrOn] = 0.f; };
+            switch (type)
+            {
+                case lanes::PartPunch: only (0); break;
+                case lanes::PartBody:  only (1); break;
+                case lanes::PartTail:  only (2); break;
+                case lanes::PartSub:   only (3); break;
+                case lanes::Screech:   for (int p = 0; p < 4; ++p) f[mute[p]] = 1.f; f[P::scrOn] = 1.f; f[P::scrOutput] = 2.f; break;   // (out on the MASTER bus)
+                case lanes::Samples:                                                                                                  // the layers / samples alone
+                    f[P::punchLevel] = f[P::bodyLevel] = f[P::tailLevel] = f[P::subLevel] = -60.f;
+                    f[P::tailEngine] = 0.f; f[P::punchMode] = 0.f; f[P::scrOn] = 0.f; break;
+                default: break;
+            }
+        }
+        // the CLASSIC lanes at the OVERSAMPLED rate, before the kick's master stage (the old kick had ONE master clip / global chain / shaper
+        // for all its parts): the inner engine renders its part RAW (no clip / global / shaper of its own - the outer ones run on the sum);
+        // PUNCH / BODY / TAIL / SCREECH / SAMPLES -> before the clip, SUB (CLASSIC) and the whole CLASSIC KICK (its own master stage) -> after it
+        void renderClassic (int n)
+        {
+            const int on = n * osFactor;
+            std::fill (clsPre[0].begin(), clsPre[0].begin() + on, 0.f); std::fill (clsPre[1].begin(), clsPre[1].begin() + on, 0.f);
+            std::fill (clsPost[0].begin(), clsPost[0].begin() + on, 0.f); std::fill (clsPost[1].begin(), clsPost[1].begin() + on, 0.f);
+            if (classicE[0] == nullptr) return;
+            bool anySolo = false;
             for (int i = 0; i < lanes::numSlots; ++i)
-            {
-                const int ty = frame.idx (lanes::slotParam (i, lanes::FType));
-                if (ty != lanes::Empty && frame.on (lanes::slotParam (i, lanes::FSolo))) anySolo = true;
-                if (ty == lanes::ClassicKick && k < 0) k = i;
-            }
-            if (k < 0) { classicOn = false; return; }
-            const float startMs = frame[lanes::slotParam (k, lanes::FStart)], lenMs = frame[lanes::slotParam (k, lanes::FLength)];
-            const float relMs = juce::jmax (1.f, frame[lanes::slotParam (k, lanes::FRelease)]);
-            const float aMs = frame[lanes::slotParam (k, lanes::FAttack)], dMs = juce::jmax (1.f, frame[lanes::slotParam (k, lanes::FDecay)]), sus = frame[lanes::slotParam (k, lanes::FSustain)];
-            ParamFrame inner = frame;
-            inner[P::lanesOn] = 0.f; inner[P::coreMaster] = 0.f; inner[P::masterSafeClip] = 0.f;
-            classicE->setBank (bank); classicE->setTables (tables); classicE->setDistData (distData); classicE->setSamples (samplePtrs);
-            classicE->setHostBpm (hostBpm); classicE->setOffline (offline);
-            classicE->cookOnly (inner);
-            classicBuf.clear (0, n);
+                if (frame.idx (lanes::slotParam (i, lanes::FType)) != lanes::Empty && frame.on (lanes::slotParam (i, lanes::FSolo))) anySolo = true;
             const double ms0 = classicMs;
-            int at = -1;
-            if (classicPending && ms0 + 1000.0 * n / sr >= startMs) at = juce::jlimit (0, n - 1, (int) std::ceil ((startMs - ms0) * sr / 1000.0));
-            if (at > 0 && classicOn) classicE->render (classicBuf, 0, at);
-            if (at >= 0)
-            {
-                classicE->trigger (classicNote, 1.f); classicPending = false; classicOn = true; classicT0 = ms0 + 1000.0 * at / sr;
-                classicEnvLast = 0.f; classicRelFrom = -1.f;
-                classicE->render (classicBuf, at, n - at);
-            }
-            else if (classicOn) classicE->render (classicBuf, 0, n);
             classicMs += 1000.0 * n / sr;
-            if (! classicOn) return;
-            const bool silent = frame.on (lanes::slotParam (k, lanes::FMute)) || (anySolo && ! frame.on (lanes::slotParam (k, lanes::FSolo)));
-            const float lv = frame[lanes::slotParam (k, lanes::FLevel)], pan = frame[lanes::slotParam (k, lanes::FPan)];
-            const float g = (silent || lv <= -59.9f) ? 0.f : std::pow (10.f, lv / 20.f) * classicVel;
-            const float gL = std::sqrt (0.5f * (1.f - pan)) * 1.41421356f, gR = std::sqrt (0.5f * (1.f + pan)) * 1.41421356f;
-            for (int i = 0; i < n; ++i)
+            int used = 0;
+            for (int k = 0; k < lanes::numSlots && used < numClassic; ++k)
             {
-                const float ms = (float) (ms0 + 1000.0 * i / sr - classicT0);
-                if (ms < 0.f) continue;
-                float e;
-                if (ms < lenMs) { e = ms < aMs ? ms / juce::jmax (0.001f, aMs) : sus + (1.f - sus) * std::exp (-(ms - aMs) * 4.6f / dMs); classicEnvLast = e; classicRelFrom = -1.f; }
-                else { if (classicRelFrom < 0.f) classicRelFrom = classicEnvLast; e = classicRelFrom * std::exp (-(ms - lenMs) * 4.6f / relMs); }
-                stereo.addSample (0, i, classicBuf.getSample (0, i) * e * g * gL);
-                stereo.addSample (1, i, classicBuf.getSample (1, i) * e * g * gR);
+                const int type = frame.idx (lanes::slotParam (k, lanes::FType));
+                if (! isClassicType (type)) continue;
+                const int c = used++;
+                auto& ce = *classicE[(size_t) c]; auto& st = cls[(size_t) c];
+                if (st.type != type) { const bool pend = st.pending; st = {}; st.type = type; st.pending = pend; }
+                const float startMs = frame[lanes::slotParam (k, lanes::FStart)], lenMs = frame[lanes::slotParam (k, lanes::FLength)];
+                const float relMs = juce::jmax (1.f, frame[lanes::slotParam (k, lanes::FRelease)]);
+                const float aMs = frame[lanes::slotParam (k, lanes::FAttack)], dMs = juce::jmax (1.f, frame[lanes::slotParam (k, lanes::FDecay)]), sus = frame[lanes::slotParam (k, lanes::FSustain)];
+                ParamFrame inner = frame;
+                classicFrame (inner, type);
+                ce.setBank (bank); ce.setTables (tables); ce.setDistData (distData); ce.setSamples (samplePtrs);
+                ce.setHostBpm (hostBpm); ce.setOffline (offline);
+                ce.cookOnly (inner);
+                std::fill (clsTmp[0].begin(), clsTmp[0].begin() + on, 0.f); std::fill (clsTmp[1].begin(), clsTmp[1].begin() + on, 0.f);
+                int at = -1;
+                if (st.pending && ms0 + 1000.0 * n / sr >= startMs) at = juce::jlimit (0, n - 1, (int) std::ceil ((startMs - ms0) * sr / 1000.0));
+                auto raw = [&] (int from, int len) { if (len <= 0) return; ce.renderRaw (len); for (int ch = 0; ch < 2; ++ch) std::copy (ce.rawOut[(size_t) ch].begin(), ce.rawOut[(size_t) ch].begin() + len * osFactor, clsTmp[(size_t) ch].begin() + from * osFactor); };
+                if (at > 0 && st.on) raw (0, at);
+                if (at >= 0)
+                {
+                    const int nt = juce::jlimit (0, 127, classicNote + (int) std::lround (frame[lanes::slotParam (k, lanes::FPitch)]));   // (the lane's PITCH in semitones)
+                    ce.trigger (nt, 1.f); st.pending = false; st.on = true; st.t0 = ms0 + 1000.0 * at / sr; st.envLast = 0.f; st.relFrom = -1.f;
+                    raw (at, n - at);
+                }
+                else if (st.on) raw (0, n);
+                if (! st.on) continue;
+                const bool silent = frame.on (lanes::slotParam (k, lanes::FMute)) || (anySolo && ! frame.on (lanes::slotParam (k, lanes::FSolo)));
+                const float lv = frame[lanes::slotParam (k, lanes::FLevel)], pan = frame[lanes::slotParam (k, lanes::FPan)];
+                const float g = (silent || lv <= -59.9f) ? 0.f : std::pow (10.f, lv / 20.f) * classicVel;
+                const float gL = std::sqrt (0.5f * (1.f - pan)) * 1.41421356f, gR = std::sqrt (0.5f * (1.f + pan)) * 1.41421356f;
+                auto& dst = (type == lanes::PartSub || type == lanes::ClassicKick) ? clsPost : clsPre;
+                const double msPer = 1000.0 / (sr * osFactor);
+                for (int i = 0; i < on; ++i)
+                {
+                    const float ms = (float) (ms0 + msPer * i - st.t0);
+                    if (ms < 0.f) continue;
+                    float e;
+                    if (ms < lenMs) { e = ms < aMs ? ms / juce::jmax (0.001f, aMs) : sus + (1.f - sus) * std::exp (-(ms - aMs) * 4.6f / dMs); st.envLast = e; st.relFrom = -1.f; }
+                    else { if (st.relFrom < 0.f) st.relFrom = st.envLast; e = st.relFrom * std::exp (-(ms - lenMs) * 4.6f / relMs); }
+                    dst[0][(size_t) i] += clsTmp[0][(size_t) i] * e * g * gL;
+                    dst[1][(size_t) i] += clsTmp[1][(size_t) i] * e * g * gR;
+                }
             }
-        }          // LANES: the patch's stored lane values (processor state child LANES)
+            for (int c = used; c < numClassic; ++c) cls[(size_t) c] = {};
+        }
+        // (an inner engine) one block, RAW: the parts + layers + screech at the oversampled rate, before the down-sampling / master output
+        void renderRaw (int n)
+        {
+            rawMode = true;
+            renderChunk (rawDummy, 0, n);
+            rawMode = false;
+        }
         void setExportKeep (uint32_t core, uint32_t buses) { keepCore = core; keepBus = buses; }
         std::atomic<bool> safetyActive { false };                            // (GUI: the safety limiter is reducing)
         using SamplePtrs = std::array<std::atomic<const dsp::SampleData*>, dsp::numSampleSlots>;
@@ -602,7 +654,7 @@ namespace fge
         void trigger (int note, float velocity)
         {
             if (frame.on (P::lanesOn)) lanesE.trigger (440.f * std::exp2 ((float) (note - 69) / 12.f) * std::exp2 (frame[P::peFine] / 1200.f), 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)), note, (uint32_t) ++laneHits);
-            if (frame.on (P::lanesOn)) { classicPending = true; classicMs = 0.0; classicNote = note; classicVel = 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)); }
+            if (frame.on (P::lanesOn)) { for (auto& c : cls) c.pending = true; classicMs = 0.0; classicNote = note; classicVel = 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)); }
             const bool poly = frame.idx (P::coreVoice) == 1;
             float ph[dsp::NumParts];
             KickVoice* newest = nullptr;
@@ -1266,6 +1318,7 @@ namespace fge
             auto up = os->processSamplesUp (blk);
             float* L = up.getChannelPointer (0);
             float* R = up.getChannelPointer (1);
+            if (lanesMode) renderClassic (n);                                // LANES: the CLASSIC lanes (inner engines, raw) for this block
             const float inv = 1.f / (float) on;
             std::array<float, dsp::NumParts> pk {};
             // order: PUNCH, BODY, TAIL (-> MASTER CLIP on these three), then the SUB around the clip
@@ -1298,7 +1351,11 @@ namespace fge
                             L[i] += tl + cl;
                             R[i] += tr + cr;
                         }
-                    if (lanesMode) { lanesE.setData (laneData); lanesE.process (frame, L, R, on); }      // LANES: the LANE MIXER into the kick's processing
+                    if (lanesMode)                                                   // LANES: the LANE MIXER (+ the CLASSIC parts) into the kick's processing
+                    {
+                        lanesE.setData (laneData); lanesE.process (frame, L, R, on);
+                        for (int i = 0; i < on; ++i) { L[i] += clsPre[0][(size_t) i]; R[i] += clsPre[1][(size_t) i]; }
+                    }
                     if (cfg.dist.globalPos == 0) globalChain (L, R, on);                                  // GLOBAL, before the clip (sub clean)
                     shaper.process (cfg.lb.shaper, L, R, on);
                 }
@@ -1306,6 +1363,7 @@ namespace fge
                 {
                     for (int i = 0; i < on; ++i) { L[i] = doomsday::kick::masterClip (L[i], cfg.clipG, cfg.clipSoft); R[i] = doomsday::kick::masterClip (R[i], cfg.clipG, cfg.clipSoft); }
                 }
+                if (c == 3 && lanesMode) for (int i = 0; i < on; ++i) { L[i] += clsPost[0][(size_t) i]; R[i] += clsPost[1][(size_t) i]; }   // (SUB / the whole CLASSIC KICK: after the clip)
                 if (c == 3 && (cfg.crack.on || atkCrunch))                            // the RAW ATTACK BUS: after the master clip (the kick's DRIVE never touches the crack / crunch)
                     for (int i = 0; i < on; ++i) { L[i] += atkBuf[(size_t) i]; R[i] += atkBuf[(size_t) i]; atkBuf[(size_t) i] = 0.f; }
                 const auto g0 = gainNow[(size_t) c], g1 = gainTarget[(size_t) c];
@@ -1413,13 +1471,18 @@ namespace fge
             if (cfg.dist.globalPos == 1) globalChain (L, R, on);                                       // GLOBAL, after the clip (with the sub)
             if (busAny)                                                      // the MASTER bus: after the clip
                 for (int i = 0; i < on; ++i) { L[i] += b[6 + 2 * dsp::BusMaster][i]; R[i] += b[7 + 2 * dsp::BusMaster][i]; }
+            if (rawMode)                                                     // (an inner engine of a CLASSIC lane: the raw block, the master output is the outer one's)
+            {
+                std::copy (L, L + on, rawOut[0].begin()); std::copy (R, R + on, rawOut[1].begin());
+                sinceHitOs += on; sinceHitMs = msAt (0);
+                return;
+            }
             if (cfg.spc.t[dsp::spatial::TMaster].on && ! cfg.masterBypass)    // module 11: MASTER STEREO (before the output dynamics)
                 for (int i = 0; i < on; ++i) (*spcUnits)[dsp::spatial::TMaster].process (cfg.spc.t[dsp::spatial::TMaster], L[i], R[i]);
             if (cfg.crackSolo || cfg.crunchSolo)                              // SOLO CRACK / SOLO CRUNCH: the crack alone (no TOK / PUNCH / BODY / TAIL / SUB / crunch)
                 for (int i = 0; i < on; ++i) { L[i] = R[i] = crkBuf[(size_t) i]; crkBuf[(size_t) i] = 0.f; }
             sinceHitOs += on; sinceHitMs = msAt (0);          // (a sample counter: the same at any block size)
             os->processSamplesDown (blk);
-            if (lanesMode) mixClassic (n);                                   // LANES: the CLASSIC KICK lane (the old kick, at the host rate, before the master)
             const float m0 = masterNow, m1 = masterTarget, invN = 1.f / (float) n;
             const float r = (float) std::exp (-juce::MathConstants<double>::twoPi * 5.0 / sr);
             float opk = 0.f;
@@ -1587,8 +1650,12 @@ namespace fge
         dsp::rawpunch::Unit rpU;
         dsp::rise::Unit riseU;
         dsp::lanes::LaneEngine lanesE; const lanes::Data* laneData = nullptr; uint32_t laneHits = 0;
-        std::unique_ptr<Engine> classicE; juce::AudioBuffer<float> classicBuf; bool innerEngine = false, classicPending = false, classicOn = false;
-        int classicNote = 33; float classicVel = 1.f, classicEnvLast = 0.f, classicRelFrom = -1.f; double classicMs = 0.0, classicT0 = 0.0;
+        static constexpr int numClassic = 4;
+        std::array<std::unique_ptr<Engine>, numClassic> classicE {}; juce::AudioBuffer<float> classicBuf; bool innerEngine = false;
+        struct ClassicState { int type = -1; bool pending = false, on = false; double t0 = 0.0; float envLast = 0.f, relFrom = -1.f; };
+        std::array<ClassicState, numClassic> cls {};
+        std::array<std::vector<float>, 2> clsPre, clsPost, clsTmp, rawOut; juce::AudioBuffer<float> rawDummy; bool rawMode = false;
+        int classicNote = 33; float classicVel = 1.f; double classicMs = 0.0;
         dsp::front::ClickUnit clkU; dsp::front::TokUnit tokU; dsp::front::SubPunchUnit spkU; dsp::front::CrackUnit crU;
         std::vector<float> atkBuf, crkBuf;                                          // RAW CRACK ENGINE: the RAW ATTACK BUS of this block
         std::vector<float> sendBuf;                                         // ZAAG SEND: TOK + PUNCH of this block -> the ZAAG cascade
@@ -1689,7 +1756,8 @@ namespace fge
         engine->setOffline (true);                       // renderKick = the export path (OFFLINE QUALITY applies)
         engine->setModData (modData);
         engine->setLayerTap (layerTap);
-        engine->setLaneData (laneData);                  // LANES: the patch's lanes                  // LAYER ENERGY (offline)
+        engine->setLaneData (laneData);                  // LANES: the patch's lanes
+        if (laneData == nullptr) f[P::lanesOn] = 0.f;    // (no lanes given: the CLASSIC kick - the page displays show what their page edits)                  // LAYER ENERGY (offline)
         engine->setSamples (samples);                    // module 10: the sample slots                    // module 09: the same modulation as the plugin (not playing: the engine clock at 'bpm')
         engine->cookOnly (f);
         engine->dynState().probe = probe;                      // (GUI analysis: one module 08 processor's gain history)

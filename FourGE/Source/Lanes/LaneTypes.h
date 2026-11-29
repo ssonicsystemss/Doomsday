@@ -11,7 +11,7 @@
 
 namespace fge::lanes
 {
-    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, RawTail, ZaagTail, ExpTail, PvcTail, ZaagPunch, RawPunch, SubPunch, Crack, ClassicKick, NumTypes };
+    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, RawTail, ZaagTail, ExpTail, PvcTail, ZaagPunch, RawPunch, SubPunch, Crack, ClassicKick, Crunch, PartPunch, PartBody, PartTail, PartSub, Screech, Samples, NumTypes };
     inline constexpr int numSlots = 16, numQuick = 8, numGroups = 4;
 
     struct TypeDesc
@@ -44,6 +44,14 @@ namespace fge::lanes
             // the whole old fixed-part kick (TOK / PUNCH / BODY / TAIL / SUB + SCREECH / SAMPLES / LAYERS / OSC / DIST / EQ / DYN pages) as ONE lane:
             // it plays the plugin's own classic parameters (edit it on those pages); no stored values, no QUICK knobs
             { "CLASSIC KICK",  { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
+            { "CRUNCH",        { "cn_", "rp_", "rc_", nullptr }, { "cn_crunch", "cn_grit", "cn_tone", "cn_follow", "cn_offset", "cn_tube", "cn_attack", "cn_decay" }, 150.f },   // (the RAW crunch alone)
+            // one part of the old kick each (the classic pages edit it): the old generators, SCREECH, the SAMPLE slots + LAYERS
+            { "PUNCH (CLASSIC)", { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 150.f },
+            { "BODY (CLASSIC)",  { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 250.f },
+            { "TAIL (CLASSIC)",  { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
+            { "SUB (CLASSIC)",   { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
+            { "SCREECH",         { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
+            { "SAMPLES + LAYERS",{ nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
         }};
         return t;
     }
@@ -108,6 +116,7 @@ namespace fge::lanes
         uint32_t version = 0;
         int n = 0;
         std::array<std::pair<int, float>, 256> v {};
+        std::array<int, numQuick> qOv { -1, -1, -1, -1, -1, -1, -1, -1 };      // ASSIGN TO KNOB: this lane's own target of a QUICK knob (-1 = the type's)
     };
     struct Data { std::array<SlotData, numSlots> slot {}; };
 }

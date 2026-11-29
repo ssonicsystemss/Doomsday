@@ -1,6 +1,10 @@
 // 4GE offline checks (rebuild, module 01 Core Kick Engine - its acceptance list 14.1-14.12 + the registry / GUI)
 //   RenderTest <outdir>                                   tests, renders of the factory presets, GUI snapshot
 //   RenderTest <outdir> --render <settings.txt> <out.wav> one kick: lines "note N", "seconds S", "<param id> <value>"
+#if JUCE_LINUX || defined (__linux__)
+ #include <sys/resource.h>
+ #include <unistd.h>
+#endif
 #include "../Source/Presets/PunchSubtypes.h"
 #include "../Source/PluginProcessor.h"
 #include "../Source/GUI/PluginEditor.h"
@@ -165,6 +169,18 @@ static double cpuTime (GeProcessor& pp, double seconds)
 
 int main (int argc, char** argv)
 {
+   #if JUCE_LINUX
+    {   // (the processor is ~1.6 MB and many tests hold several on the stack: run with a 1 GB stack - re-exec once with the raised limit)
+        struct rlimit rl {};
+        if (getrlimit (RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < (rlim_t) 1 << 30 && std::getenv ("FGE_BIGSTACK") == nullptr)
+        {
+            rl.rlim_cur = rl.rlim_max == RLIM_INFINITY ? (rlim_t) 1 << 30 : std::min ((rlim_t) 1 << 30, rl.rlim_max);
+            if (setrlimit (RLIMIT_STACK, &rl) == 0) { setenv ("FGE_BIGSTACK", "1", 1); execv ("/proc/self/exe", argv); }
+        }
+    }
+   #endif
+    if (std::getenv ("FGE_SIZES")) { printf ("sizeof GeProcessor %d, Engine %d, ParamFrame %d\n", (int) sizeof (GeProcessor), (int) sizeof (fge::Engine), (int) sizeof (ParamFrame)); return 0; }
+    GeProcessor::autoLaneMode = false;                                       // (the classic pages are tested on the classic kick; ONLY LANE MODE has its own test)
     ScopedJuceInitialiser_GUI init;
     const File outDir (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File::getCurrentWorkingDirectory().getChildFile ("4ge_out"));
     outDir.createDirectory();
@@ -336,9 +352,6 @@ int main (int argc, char** argv)
                 lv->showTab (1);
                 for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
                 { PNGImageFormat png2; auto im = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds()); FileOutputStream o2 (File (argv[1]).getChildFile ("lanes_fx.png")); if (o2.openedOk()) { o2.setPosition (0); o2.truncate(); png2.writeImageToStream (im, o2); } }
-                lv->showTab (2); lv->addModulationForTest();
-                for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
-                { PNGImageFormat png2; auto im = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds()); FileOutputStream o2 (File (argv[1]).getChildFile ("lanes_mod.png")); if (o2.openedOk()) { o2.setPosition (0); o2.truncate(); png2.writeImageToStream (im, o2); } }
                 lv->showTab (0);
             }
         }
@@ -726,6 +739,7 @@ int main (int argc, char** argv)
             bool all = true; String quiet;
             for (int ty = 1; ty < fge::lanes::NumTypes; ++ty)
             {
+                if (ty == fge::lanes::Samples) continue;                          // (no sample / layer loaded by default: silent by design)
                 GeProcessor q; fresh (q); q.laneAdd (ty);
                 const auto o = hitProc (q, hit, 0.4);
                 if (peak (o) < 0.01f || ! std::isfinite (peak (o))) { all = false; quiet << fge::lanes::type (ty).name << " "; }
@@ -788,9 +802,21 @@ int main (int argc, char** argv)
             int freeSlot = 0; for (int i = 0; i < fge::dsp::mod::numSlots; ++i) if (m.modDesc().slot[(size_t) i].empty()) { freeSlot = i; break; }
             m.setModSlot (freeSlot, sd);
             const auto moved = hitProc (m, hit, 0.4);
-            const bool mod = rel (moved, still) > -30.0;
+            bool mod = rel (moved, still) > -30.0;
+            String modInfo;
+            for (auto [dst, src] : { std::pair<const char*, int> { "ln1_q2", fge::dsp::mod::SLfo1 }, { "ln1_fx1_a", fge::dsp::mod::SLfo1 }, { "ln1_pitch", fge::dsp::mod::SLfo1 } })
+            {   // (the lane's engine knob, its FX knob, its pitch - through the plugin's own processBlock)
+                GeProcessor h; fresh (h); h.laneAdd (fge::lanes::Hardcore); setP (h, "core_master", -12.f); setP (h, "ln1_fx1_type", (float) fge::dsp::lanes::FxLowPass);
+                const auto a0 = hitProc (h, hit, 0.4);
+                int fs2 = 0; for (int i = 0; i < fge::dsp::mod::numSlots; ++i) if (h.modDesc().slot[(size_t) i].empty()) { fs2 = i; break; }
+                fge::modstate::SlotDesc d2; d2.on = true; d2.src = src; d2.dst = dst; d2.depth = 0.8f; h.setModSlot (fs2, d2);
+                const auto a1 = hitProc (h, hit, 0.4);
+                const double r = rel (a1, a0);
+                modInfo << dst << " " << String (r, 1) << " ";
+                mod &= r > -30.0 && h.modUnknownTargets() == 0;
+            }
             check (all && order && mod, "LANES FX RACK: every FX type changes the lane, the slot ORDER matters, MOD moves a lane's knob",
-                   dead + (order ? "" : "ORDER! ") + (mod ? "" : "MOD! ") + "order " + String (rel (ab, ba), 1) + " dB, mod " + String (rel (moved, still), 1) + " dB");
+                   dead + (order ? "" : "ORDER! ") + (mod ? "" : "MOD! ") + "order " + String (rel (ab, ba), 1) + " dB, mod " + String (rel (moved, still), 1) + " dB, " + modInfo);
         }
         {   // CLASSIC KICK lane: the whole old kick (its own parameters, the classic pages) inside LANE MODE = the old kick (null), START delays it
             GeProcessor o; setP (o, "core_master", -6.f);
@@ -803,6 +829,53 @@ int main (int argc, char** argv)
             const bool delayed = rms (late, 0, (int) (0.045 * 44100)) < 1.0e-4 && peak (late) > 0.05f;
             check (rel (lane, old) < -20.0 && delayed, "LANES: a CLASSIC KICK lane = the old kick (all its pages), START delays it",   // (the 5 Hz DC blocker runs twice: inner + master)
                    String (rel (lane, old), 1) + " dB" + (delayed ? "" : " START!"));
+        }
+        {   // KICK VARIATION in LANE MODE (owner 2026-11-29 "variation nie działa na lane mode"): the versions move the lanes' knobs and sound different
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneAdd (fge::lanes::Sine); setP (q, "core_master", -12.f);
+            fge::kv::Settings ks; ks.variation = 0.7f;
+            const auto base = q.frame();
+            int moved = 0; double far = -200.0;
+            const auto b0 = renderKick (base, 33, 44100.0, 0.4, -1, 1.f, nullptr, 0.0, -1.0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &q.laneDataNow());
+            for (uint32_t sd = 1; sd <= 3; ++sd)
+            {
+                const auto v = fge::kv::mutateOne (base, ks, 0, sd);
+                for (int i = P::ln1Type; i < P::lg4Level + 1; ++i) if (std::abs (v[i] - base[i]) > 1.0e-5f) { ++moved; }
+                const auto b1 = renderKick (v, 33, 44100.0, 0.4, -1, 1.f, nullptr, 0.0, -1.0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &q.laneDataNow());
+                far = jmax (far, rel (b1, b0));
+            }
+            check (moved > 6 && far > -20.0, "LANES: KICK VARIATION moves the lanes' knobs (the versions sound different)", String (moved) + " knobs moved, " + String (far, 1) + " dB");
+        }
+        {   // OLD PRESETS -> LANES (owner 2026-11-29): every factory preset converted to its lanes sounds like the old kick
+            GeProcessor q; StringArray bad; int good = 0, n = 0, asLanes = 0, asClassic = 0; String worst;
+            double worstDb = -300.0;
+            for (int i = 0; i < q.getNumPrograms(); ++i)
+            {
+                q.setCurrentProgram (i);
+                if (q.apvts.getRawParameterValue ("lanes_on")->load() > 0.5f) continue;                // (already a lane patch)
+                const auto old = renderKick (q.frame(), 31, 44100.0, 0.6, -1, 1.f, &q.shapes(), 0.0, -1.0, nullptr, &q.oscData(), &q.distData());
+                q.convertOldKick();
+                const auto lane = renderKick (q.frame(), 31, 44100.0, 0.6, -1, 1.f, &q.shapes(), 0.0, -1.0, nullptr, &q.oscData(), &q.distData(), nullptr, nullptr, nullptr, nullptr, &q.laneDataNow());
+                int lanesN = 0; bool classicOnly = false;
+                for (int k = 0; k < fge::lanes::numSlots; ++k) { const int ty = (int) std::lround (q.apvts.getRawParameterValue (def (fge::lanes::slotParam (k, fge::lanes::FType)).id)->load()); if (ty != 0) ++lanesN; if (ty == fge::lanes::ClassicKick) classicOnly = true; }
+                if (classicOnly) ++asClassic; else ++asLanes;
+                const double r = rel (lane, old);
+                ++n; if (r < -20.0) ++good; else bad.add (q.getProgramName (i) + " " + String (r, 1));
+                if (r > worstDb) { worstDb = r; worst = q.getProgramName (i); }
+                if (std::getenv ("FGE_CONV")) printf ("   %-36s %6.1f dB  %d lanes%s\n", q.getProgramName (i).toRawUTF8(), r, lanesN, classicOnly ? " (CLASSIC KICK)" : "");
+            }
+            check (good == n, "LANES: every old factory preset converted to lanes sounds like the old kick (null < -20 dB)",
+                   String (good) + " / " + String (n) + ", " + String (asLanes) + " as lanes, " + String (asClassic) + " as one CLASSIC KICK lane" + (bad.isEmpty() ? "" : ", off: " + bad.joinIntoString (", ").substring (0, 400)));
+        }
+        {   // ASSIGN TO KNOB: any engine value of a lane onto one of its 8 knobs - then the knob (automatable / modulatable) moves it
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); setP (q, "core_master", -12.f); q.laneSet (0, "hc_eq_low_db", 3.f);
+            const bool ok1 = fge::lanepatch::assignQuick (q.apvts, 0, 0, "hc_eq_low_db", nullptr);
+            const bool kept = std::abs (q.laneGet (0, "hc_eq_low_db") - 3.f) < 0.05f && fge::lanepatch::laneQuickTarget (q.apvts, 0, 0) == fge::lanes::idIndex ("hc_eq_low_db");
+            const auto a0 = hitProc (q, hit, 0.4);
+            setP (q, "ln1_q1", 1.f);                                                                 // the knob -> +12 dB
+            const auto a1 = hitProc (q, hit, 0.4);
+            const bool moves = rel (a1, a0) > -30.0 && std::abs (q.laneGet (0, "hc_eq_low_db") - 12.f) < 0.05f;
+            check (ok1 && kept && moves, "LANES: ASSIGN TO KNOB puts any engine value on a lane knob (kept value, the knob moves the sound)",
+                   String (rel (a1, a0), 1) + " dB" + (kept ? "" : " KEPT!") + (moves ? "" : " MOVE!"));
         }
         {   // the patch is saved: state round trip + undo of ADD
             GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);
@@ -5408,26 +5481,16 @@ int main (int argc, char** argv)
                 ok &= ! cv.helpPanel()->isVisible();
                 check (ok, "HELP: the ? button opens the help (TEST BUILD notice + 7 sections), Esc closes it");
             }
-            {   // GUI v2 (owner 2026-11-19): MAIN = CONSOLE - 7 strips, a fader moves its level, the name opens the part
-                cv.showPage (0);
-                bool ok = cv.consoleShown();
-                auto* f = dynamic_cast<Slider*> (cv.findControl ("mix_tail_level"));
-                ok &= f != nullptr && f->isVisible() && f->getSliderStyle() == Slider::LinearVertical;
-                const float before = p.apvts.getRawParameterValue ("mix_tail_level")->load();
-                if (f != nullptr) f->setValue (f->getMinimum() + (f->getMaximum() - f->getMinimum()) * 0.25, sendNotificationSync);
-                const float after = p.apvts.getRawParameterValue ("mix_tail_level")->load();
-                ok &= std::abs (after - before) > 1.f;
-                if (f != nullptr) f->setValue (before, sendNotificationSync);
-                for (auto* id : { "tk_level", "clk_level", "mix_punch_level", "mix_body_level", "mix_sub_level", "scr_level", "punch_drive", "tail_tone", "pe_start" })
-                    ok &= cv.findControl (id) != nullptr && cv.findControl (id)->isVisible();
-                MouseEvent me (Desktop::getInstance().getMainMouseSource(), cv.stripNameArea (4).getCentre().toFloat(), ModifierKeys(), 0.f, 0.f, 0.f, 0.f, 0.f,
-                               &cv, &cv, Time::getCurrentTime(), cv.stripNameArea (4).getCentre().toFloat(), Time::getCurrentTime(), 1, false);
-                cv.mouseDown (me);
-                ok &= ! cv.consoleShown() && cv.selectedPart() == 2;
-                cv.navigation().onSelect (0);
-                ok &= cv.consoleShown();
-                check (ok, "GUI v2 CONSOLE: MAIN shows 7 strips (TOK .. SCREECH), a fader moves its level, the strip name opens all parameters",
-                       String (before, 1) + " -> " + String (after, 1) + " dB");
+            {   // ONLY LANE MODE (owner 2026-11-29): the editor opens INIT as an empty lane patch, an old-model preset as a CLASSIC KICK lane
+                bool ok = true;
+                GeProcessor::autoLaneMode = true;
+                GeProcessor q; q.setCurrentProgram (progIdx (q, "EARLY - Classic Boom"));
+                q.ensureLaneMode();
+                GeProcessor e0; e0.ensureLaneMode();                                                // INIT -> the empty patch
+                ok &= e0.apvts.getRawParameterValue ("lanes_on")->load() > 0.5f && e0.apvts.getRawParameterValue ("ln1_type")->load() < 0.5f;
+                GeProcessor::autoLaneMode = false;
+                ok &= q.apvts.getRawParameterValue ("lanes_on")->load() > 0.5f && (int) std::lround (q.apvts.getRawParameterValue ("ln1_type")->load()) != fge::lanes::Empty;
+                check (ok, "ONLY LANE MODE: INIT opens as an empty lane patch, an old preset opens converted to its lanes");
             }
             {   // LANES mode (LANES_REWORK.md): MAIN = the lane patch; ADD shows a track, dragging its block moves START, the switch back = the CONSOLE
                 setP (p, "lanes_on", 1.f); p.lanesClear(); cv.showPage (0); cv.setMainView (1);          // (TIMELINE: the blocks to drag)
@@ -5451,13 +5514,11 @@ int main (int argc, char** argv)
                 ok &= nAll > 100 && setOther && setQuick;
                 lv->showAllSettings (false);
                 lv->showTab (1); const int fxRows = lv->fxRowCount();                              // FX / MOD tabs of the lane
-                lv->showTab (2); const int mod0 = lv->modRowCount(); lv->addModulationForTest(); const int mod1 = lv->modRowCount();
                 lv->showTab (0);
-                ok &= fxRows == 6 && mod1 == mod0 + 1;
-                p.lanesClear(); setP (p, "lanes_on", 0.f); cv.setMainView (0); cv.showPage (0);
-                ok &= ! cv.lanePatchShown() && cv.consoleShown();
-                check (ok, "LANES GUI: lane patch on MAIN, drag START / LENGTH, ALL SETTINGS of the engine, off = CONSOLE",
-                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!") + ", FX rows " + String (fxRows) + ", MOD rows " + String (mod0) + " -> " + String (mod1));
+                ok &= fxRows == 6;
+                p.lanesClear(); setP (p, "lanes_on", 0.f); cv.setMainView (0); cv.showPage (0);   // (the later page tests use the classic kick)
+                check (ok, "LANES GUI: lane patch on MAIN, drag START / LENGTH, ALL SETTINGS of the engine, FX tab",
+                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!") + ", FX rows " + String (fxRows));
             }
             // top bar: STYLE strip and LENGTH strip (one click = one undo)
             cv.showPage (0);

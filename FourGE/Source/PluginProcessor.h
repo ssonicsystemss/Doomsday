@@ -179,7 +179,46 @@ public:
     void lanesClear()                     { undo.beginNewTransaction ("Clear lanes"); fge::lanepatch::clear (apvts, &undo); }
     bool laneSet (int slot, const juce::String& id, float v) { return fge::lanepatch::setValue (apvts, slot, id, v, &undo); }
     float laneGet (int slot, const juce::String& id) { return fge::lanepatch::getValue (apvts, slot, id); }
-    const fge::lanes::Data& laneDataNow() const { return laneNow; }
+    // ONLY LANE MODE (owner 2026-11-29 "ma zostać samo lane mode"): a project / preset of the old fixed-part model opens as a CLASSIC KICK lane
+    // (the same sound), INIT as an empty patch. Called by the editor (message thread); not an undo step.
+    // CONVERT the old kick to lanes and CHECK it (owner 2026-11-29): native lanes first; if that does not sound like the old kick (null worse
+    // than -20 dB), the engines as PART lanes (1:1); if still not, one CLASSIC KICK lane (the old kick exactly). Message thread.
+    void convertOldKick()
+    {
+        const auto before = frame();
+        auto render = [&] (const fge::ParamFrame& f, const fge::lanes::Data* ld)
+        { return fge::renderKick (f, 31, 44100.0, 0.6, -1, 1.f, &shapes(), 0.0, -1.0, nullptr, &oscData(), &distData(), nullptr, nullptr, &samplePool.ptrs, nullptr, ld); };
+        const auto old = render (before, nullptr);
+        auto rel = [&] (const juce::AudioBuffer<float>& a)
+        {
+            double e = 0.0, d = 0.0;
+            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < juce::jmin (a.getNumSamples(), old.getNumSamples()); ++i)
+            { const double x = old.getSample (ch, i), y = a.getSample (ch, i); e += x * x; d += (x - y) * (x - y); }
+            return 10.0 * std::log10 ((d + 1.0e-20) / (e + 1.0e-20));
+        };
+        for (bool parts : { false, true })
+        {
+            fge::lanepatch::convertToLanes (apvts, nullptr, parts);
+            if (rel (render (frame(), laneNow.get())) < -20.0) return;
+        }
+        fge::lanepatch::clear (apvts, nullptr);
+        fge::lanepatch::setParam (apvts, fge::P::lanesOn, 1.f);
+        if (const int k = fge::lanepatch::add (apvts, fge::lanes::ClassicKick, nullptr); k >= 0)
+        {
+            fge::lanepatch::setParam (apvts, fge::lanes::slotParam (k, fge::lanes::FLength), 2000.f);
+            fge::lanepatch::setParam (apvts, fge::lanes::slotParam (k, fge::lanes::FAttack), 0.f);
+        }
+    }
+    inline static bool autoLaneMode = true;                              // (tests of the classic pages switch it off)
+    void ensureLaneMode()
+    {
+        if (! autoLaneMode || apvts.getRawParameterValue ("lanes_on")->load() > 0.5f) return;
+        const bool init = getProgramName (getCurrentProgram()) == "INIT" && presetName == "INIT";
+        if (init) { fge::lanepatch::clear (apvts, nullptr); fge::lanepatch::setParam (apvts, fge::P::lanesOn, 1.f); }
+        else convertOldKick();                                               // the old kick -> its lanes (checked by ear: rendered + compared)
+        undo.clearUndoHistory();
+    }
+    const fge::lanes::Data& laneDataNow() const { return *laneNow; }
     uint32_t laneVersion() const { return laneVer; }     // (offline renders / export: the same lanes as the plugin)
     fge::kv::Workspace kvWork;      // KICK VARIATION (owner 2026-11-20): base + versions (message thread)
 
@@ -222,9 +261,9 @@ private:
     int modUnknown = 0;
     fge::dsp::Exchange<fge::dsp::mod::Data> modX;
     void rebuildLaneData();
-    fge::lanes::Data laneNow;
+    std::unique_ptr<fge::lanes::Data> laneNow = std::make_unique<fge::lanes::Data>();   // (on the heap: the processor stays small)
     uint32_t laneVer = 1;
-    fge::dsp::Exchange<fge::lanes::Data> laneX;
+    std::unique_ptr<fge::dsp::Exchange<fge::lanes::Data>> laneX = std::make_unique<fge::dsp::Exchange<fge::lanes::Data>>();
     std::atomic<int> learnTarget { -1 }, learnedCc { -1 };
     fge::smp::Pool samplePool;
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);

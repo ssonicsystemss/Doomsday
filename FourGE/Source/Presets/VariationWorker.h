@@ -115,6 +115,7 @@ namespace fge::kv
             Dna dna {}; float variation = 0.5f; bool fresh = false;
             bool hasStyleRef = false; ParamFrame styleRef;
             env::Bank bank; Tables tables; dsp::dist::DistData dist;
+            fge::lanes::Data lanes;                                          // LANES: the patch's stored lane values (the versions vary the lanes' knobs)
             int note = 31; double seconds = 0.5;
         };
         struct Result
@@ -136,7 +137,7 @@ namespace fge::kv
         {
             Result out; out.tag = q.tag;
             dsp::OscTables ot; for (size_t i = 0; i < q.tables.size(); ++i) ot.t[i] = q.tables[i].get();
-            auto render = [&] (const ParamFrame& f) { return renderKick (f, q.note, 44100.0, q.seconds, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist); };
+            auto render = [&] (const ParamFrame& f) { return renderKick (f, q.note, 44100.0, q.seconds, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, nullptr, nullptr, nullptr, nullptr, &q.lanes); };
             auto probe = [] (const juce::AudioBuffer<float>& x)
             {
                 Probe p; p.r = ka::analyse (x, 44100.0);
@@ -320,6 +321,7 @@ namespace fge::kv
             q->signs.push_back (sg);
         }
         q->bank = p.shapes(); q->tables = p.currentTables(); q->dist = p.distData(); q->note = p.auditionNote;
+        q->lanes = p.laneDataNow();
         q->seconds = juce::jlimit (0.25, 1.5, (fge::kickLengthMs (w.base, 150.0) + 60.0) / 1000.0);
         w.fresh = fresh; w.selected = -1; w.morphB = -1; w.morph = 0.f;
         return q;

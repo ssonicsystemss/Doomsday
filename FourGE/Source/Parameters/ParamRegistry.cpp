@@ -121,7 +121,7 @@ namespace fge
         const juce::StringArray& hcBursts()       { static const juce::StringArray a { "OFF", "SHORT", "PITCHED", "HEAVY", "BY VELOCITY" }; return a; }
         const juce::StringArray& hcFdModes()      { static const juce::StringArray a { "A (DENSE)", "B (HARD)" }; return a; }
         const juce::StringArray& hcRvSrcs()       { static const juce::StringArray a { "NOISE", "PUNCH", "ALL" }; return a; }
-        const juce::StringArray& laneTypes()      { static const juce::StringArray a { "EMPTY", "SINE", "NOISE", "CLICK", "TOK", "HARDCORE", "CLASSIC PUNCH", "RAW TAIL", "ZAAG TAIL", "EXP TAIL", "PVC TAIL", "ZAAG PUNCH", "RAW PUNCH", "SUB PUNCH", "CRACK", "CLASSIC KICK" }; return a; }   // APPEND ONLY (saved by index)
+        const juce::StringArray& laneTypes()      { static const juce::StringArray a { "EMPTY", "SINE", "NOISE", "CLICK", "TOK", "HARDCORE", "CLASSIC PUNCH", "RAW TAIL", "ZAAG TAIL", "EXP TAIL", "PVC TAIL", "ZAAG PUNCH", "RAW PUNCH", "SUB PUNCH", "CRACK", "CLASSIC KICK", "CRUNCH", "PUNCH (CLASSIC)", "BODY (CLASSIC)", "TAIL (CLASSIC)", "SUB (CLASSIC)", "SCREECH", "SAMPLES + LAYERS" }; return a; }   // APPEND ONLY (saved by index)
         const juce::StringArray& laneGroups()     { static const juce::StringArray a { "DIRECT", "GROUP 1", "GROUP 2", "GROUP 3", "GROUP 4" }; return a; }
         const juce::StringArray& lgShapes()       { static const juce::StringArray a { "SOFT", "HARD", "TUBE", "FOLD" }; return a; }
         const juce::StringArray& lsWaves()        { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }

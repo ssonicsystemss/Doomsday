@@ -87,6 +87,66 @@ namespace fge::kv
     inline void setStyle (GeProcessor& p, int st) { p.apvts.state.setProperty ("vrStyle", juce::jlimit (0, fge::variant::NumStyles - 1, st), nullptr); }
 
 
+    // ---- LANES (owner 2026-11-29 "variation nie działa na lane mode"): the versions vary the LANES' knobs - each lane by its ROLE (PUNCH /
+    //      BODY / TAIL / WEIGHT / SCREECH) under that part's KEEP / EVOLVE / FREE; DIRT = every lane / FX / group drive, LENGTH = lengths and
+    //      releases, SPACE = pans and the reverb FX, PITCH = the lanes' pitch. The lanes' TYPES and order never change (the patch stays).
+    inline int laneGene (int type)
+    {
+        using namespace fge::lanes;
+        switch (type)
+        {
+            case ClassicPunch: case ZaagPunch: case RawPunch: case Tok: case Click: case Crack: case PartPunch: return GPunch;
+            case Crunch: case PartBody: case Noise: return GBody;
+            case Hardcore: case RawTail: case ZaagTail: case ExpTail: case PvcTail: case PartTail: return GTail;
+            case Sine: case SubPunch: case PartSub: return GWeight;
+            case Screech: return GScreech;
+            default: return -1;                                                   // (CLASSIC KICK / SAMPLES: the classic genes above move them)
+        }
+    }
+    inline void mutateLanes (ParamFrame& f, const Settings& s, juce::Random& r)
+    {
+        using namespace fge::lanes;
+        auto amtOf = [&] (int g) { const int m = s.mode[(size_t) juce::jlimit (0, (int) NumGenes - 1, g)]; return m == Keep ? 0.f : s.variation * (m == Evolve ? evolveShare : 1.f); };
+        auto nudge = [&] (int id, float amt, float spanFrac)                     // a step of up to spanFrac of the knob's range (x amount)
+        {
+            const float u = r.nextFloat();
+            if (amt <= 0.f) return;
+            const auto& d = def (id);
+            const float lo = rangeMin (id), hi = rangeMax (id);
+            float v = f[id] + (u * 2.f - 1.f) * (hi - lo) * spanFrac * amt;
+            f[id] = clampTo (id, juce::jlimit (lo, hi, d.kind == Kind::Float ? v : std::round (v)));
+        };
+        for (int k = 0; k < numSlots; ++k)
+        {
+            const int type = f.idx (slotParam (k, FType));
+            if (type == Empty) continue;
+            const int g = laneGene (type);
+            const float own = g >= 0 ? amtOf (g) : 0.f;
+            nudge (slotParam (k, FLevel), own, 0.06f);
+            for (int q = 0; q < numQuick; ++q)
+            {
+                const int t = quickTarget (type, q);
+                if (t < 0) continue;
+                const bool choice = def (t).kind != Kind::Float;
+                if (choice && s.mode[(size_t) juce::jmax (0, g)] != Free) { (void) r.nextFloat(); continue; }   // (a type switch only when FREE)
+                nudge (slotParam (k, FQ1 + q), own, choice ? 1.f : 0.35f);
+            }
+            nudge (slotParam (k, FPitch), amtOf (GPitch), 0.03f);
+            nudge (slotParam (k, FDrive), amtOf (GDirt), 0.15f);
+            nudge (slotParam (k, FLength), amtOf (GLength), 0.06f);
+            nudge (slotParam (k, FRelease), amtOf (GLength), 0.05f);
+            nudge (slotParam (k, FPan), amtOf (GSpace), 0.15f);
+            for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl)
+            {
+                const int base = fxParam (k, sl), fx = f.idx (base);
+                if (fx == fge::dsp::lanes::FxOff) continue;
+                const int fg = fx == fge::dsp::lanes::FxReverb ? GSpace : (fx == fge::dsp::lanes::FxLowPass || fx == fge::dsp::lanes::FxHighPass || fx == fge::dsp::lanes::FxBandPass || fx == fge::dsp::lanes::FxBell) ? g : GDirt;
+                for (int a = 1; a <= 4; ++a) nudge (base + a, amtOf (fg), 0.25f);
+            }
+        }
+        for (int gi = 0; gi < numGroups; ++gi) { nudge (groupParam (gi, 0), amtOf (GDirt), 0.15f); nudge (groupParam (gi, 2), amtOf (GDirt), 0.2f); }
+    }
+
     // ---- one version of the base (pure: the same base + settings + seed = the same version)
     inline ParamFrame mutateOne (const ParamFrame& base, const Settings& s, int style, uint32_t seed)
     {
@@ -121,6 +181,7 @@ namespace fge::kv
                 f[k] = juce::jlimit (d.min, d.max, v);
             }
         }
+        if (f.on (P::lanesOn)) mutateLanes (f, s, r);                            // LANES: the lanes' knobs too
         return f;
     }
     // NEW KICK IN STYLE: built from scratch within the STYLE - its template (generators, pitch drop, distortion chain ...) + a roll of its

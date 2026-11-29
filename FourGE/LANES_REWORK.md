@@ -96,3 +96,10 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   drive / asym / tone / level), + ADD / DUPLICATE / DELETE / CLEAR. Przycisk widoku „Lanes” → „Timeline” (owner: „czemu są 2 zakładki
   lanes”). Preset „INIT - Lanes” (pusty). Eksport WAV i test presetów dostają dane LANES (`Snapshot::lanes`, `renderKick (..., laneData)`).
   + fala kicka z LANES nad osią czasu (WaveView::setLanes), ALL SETTINGS = wszystkie parametry silnika LANE (LaneParamPanel). Dalej: faza 3.
+
+## DECYZJA WŁAŚCICIELA (2026-11-29): odchodzimy od starego modelu kicka, skupiamy się na LANES
+- Nowe funkcje tylko dla LANES; stary model (stałe części TOK / PUNCH / BODY / TAIL / SUB + style-routing) nie jest dalej rozwijany.
+- **FX i MOD per LANE** (owner: „łatwo przeskoczyć do okna modulacji i efektów danego lane”): w panelu LANE zakładki **LANE | FX | MOD**
+  + przyciski FX / MOD na ścieżce. FX = własny rack każdego LANE: 6 slotów, typ w slocie (DRIVE / HARD CLIP / TUBE / FOLD / BITCRUSH /
+  LOW-PASS / HIGH-PASS / BAND-PASS / EQ BELL / COMPRESSOR / REVERB / FAST DIST), 3 gałki + MIX, kolejność = slot (przenoszenie ↑ ↓).
+  Parametry `ln<k>_fx<s>_type / _a / _b / _c / _mix` (automatyzowalne). MOD = sloty mod matrix z celem w tym LANE + dodawanie.

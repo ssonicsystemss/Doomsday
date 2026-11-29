@@ -332,6 +332,14 @@ int main (int argc, char** argv)
                 PNGImageFormat png; auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
                 FileOutputStream os (File (argv[1]).getChildFile ("lanes_all_settings.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
                 lv->showAllSettings (false);
+                setP (p, "ln1_fx1_type", 1.f); setP (p, "ln1_fx2_type", 6.f); setP (p, "ln1_fx2_a", 0.75f); setP (p, "ln1_fx3_type", 11.f); setP (p, "ln1_fx3_mix", 0.3f);
+                lv->showTab (1);
+                for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
+                { PNGImageFormat png2; auto im = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds()); FileOutputStream o2 (File (argv[1]).getChildFile ("lanes_fx.png")); if (o2.openedOk()) { o2.setPosition (0); o2.truncate(); png2.writeImageToStream (im, o2); } }
+                lv->showTab (2); lv->addModulationForTest();
+                for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
+                { PNGImageFormat png2; auto im = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds()); FileOutputStream o2 (File (argv[1]).getChildFile ("lanes_mod.png")); if (o2.openedOk()) { o2.setPosition (0); o2.truncate(); png2.writeImageToStream (im, o2); } }
+                lv->showTab (0);
             }
         }
         ge->canvas.showPage (0); ge->canvas.selectPart (0);
@@ -755,6 +763,34 @@ int main (int argc, char** argv)
             for (auto& [id, v] : hcv) q.laneSet (0, id, v);
             const auto lane = hitProc (q, hit, 0.3);
             check (rel (lane, old) < -28.0, "LANES: a HARDCORE lane = the TAIL TYPE HARDCORE engine (null)", String (rel (lane, old), 1) + " dB");
+        }
+        {   // LANE FX RACK (owner 2026-11-29): every FX type changes the lane, stays finite; the slot order matters; MOD moves a lane knob
+            bool all = true; String dead;
+            GeProcessor q0; fresh (q0); q0.laneAdd (fge::lanes::Hardcore); setP (q0, "core_master", -12.f);
+            const auto dry = hitProc (q0, hit, 0.4);
+            for (int t = 1; t < fge::dsp::lanes::NumFxTypes; ++t)
+            {
+                GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); setP (q, "core_master", -12.f);
+                setP (q, "ln1_fx1_type", (float) t); setP (q, "ln1_fx1_a", 0.6f); setP (q, "ln1_fx1_b", 0.9f); setP (q, "ln1_fx1_c", 0.7f);
+                const auto w = hitProc (q, hit, 0.4);
+                const bool good = std::isfinite (peak (w)) && rel (w, dry) > -30.0;
+                if (! good) { all = false; dead << fge::Choices::lfxTypes()[t] << " "; }
+            }
+            GeProcessor o1; fresh (o1); o1.laneAdd (fge::lanes::Hardcore); setP (o1, "core_master", -12.f);
+            setP (o1, "ln1_fx1_type", (float) fge::dsp::lanes::FxDrive); setP (o1, "ln1_fx1_a", 0.9f); setP (o1, "ln1_fx2_type", (float) fge::dsp::lanes::FxLowPass); setP (o1, "ln1_fx2_a", 0.35f);
+            const auto ab = hitProc (o1, hit, 0.4);
+            setP (o1, "ln1_fx1_type", (float) fge::dsp::lanes::FxLowPass); setP (o1, "ln1_fx1_a", 0.35f); setP (o1, "ln1_fx2_type", (float) fge::dsp::lanes::FxDrive); setP (o1, "ln1_fx2_a", 0.9f);
+            const auto ba = hitProc (o1, hit, 0.4);
+            const bool order = rel (ab, ba) > -30.0;
+            GeProcessor m; fresh (m); m.laneAdd (fge::lanes::Sine); setP (m, "core_master", -12.f);
+            const auto still = hitProc (m, hit, 0.4);
+            fge::modstate::SlotDesc sd; sd.on = true; sd.src = fge::dsp::mod::SLfo1; sd.dst = "ln1_level"; sd.depth = -1.f;
+            int freeSlot = 0; for (int i = 0; i < fge::dsp::mod::numSlots; ++i) if (m.modDesc().slot[(size_t) i].empty()) { freeSlot = i; break; }
+            m.setModSlot (freeSlot, sd);
+            const auto moved = hitProc (m, hit, 0.4);
+            const bool mod = rel (moved, still) > -30.0;
+            check (all && order && mod, "LANES FX RACK: every FX type changes the lane, the slot ORDER matters, MOD moves a lane's knob",
+                   dead + (order ? "" : "ORDER! ") + (mod ? "" : "MOD! ") + "order " + String (rel (ab, ba), 1) + " dB, mod " + String (rel (moved, still), 1) + " dB");
         }
         {   // the patch is saved: state round trip + undo of ADD
             GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);
@@ -5402,10 +5438,14 @@ int main (int argc, char** argv)
                 const bool setQuick = lv->allSettings().setByTest ("hc_drop", 22.f) && std::abs (p.laneGet (0, "hc_drop") - 22.f) < 0.05f;
                 ok &= nAll > 100 && setOther && setQuick;
                 lv->showAllSettings (false);
+                lv->showTab (1); const int fxRows = lv->fxRowCount();                              // FX / MOD tabs of the lane
+                lv->showTab (2); const int mod0 = lv->modRowCount(); lv->addModulationForTest(); const int mod1 = lv->modRowCount();
+                lv->showTab (0);
+                ok &= fxRows == 6 && mod1 == mod0 + 1;
                 p.lanesClear(); setP (p, "lanes_on", 0.f); cv.setMainView (0); cv.showPage (0);
                 ok &= ! cv.lanePatchShown() && cv.consoleShown();
                 check (ok, "LANES GUI: lane patch on MAIN, drag START / LENGTH, ALL SETTINGS of the engine, off = CONSOLE",
-                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!"));
+                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!") + ", FX rows " + String (fxRows) + ", MOD rows " + String (mod0) + " -> " + String (mod1));
             }
             // top bar: STYLE strip and LENGTH strip (one click = one undo)
             cv.showPage (0);

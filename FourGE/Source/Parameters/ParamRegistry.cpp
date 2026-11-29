@@ -126,6 +126,7 @@ namespace fge
         const juce::StringArray& lgShapes()       { static const juce::StringArray a { "SOFT", "HARD", "TUBE", "FOLD" }; return a; }
         const juce::StringArray& lsWaves()        { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }
         const juce::StringArray& lzTypes()        { static const juce::StringArray a { "WHITE", "PINK", "CRUSHED" }; return a; }
+        const juce::StringArray& lfxTypes()       { static const juce::StringArray a { "OFF", "DRIVE", "HARD CLIP", "TUBE", "FOLD", "BITCRUSH", "LOW-PASS", "HIGH-PASS", "BAND-PASS", "EQ BELL", "COMPRESSOR", "REVERB", "FAST DIST" }; return a; }   // APPEND ONLY
         const juce::StringArray& hcHarmNs()       { static const juce::StringArray a { "1x NOTE", "2x NOTE", "3x NOTE", "4x NOTE" }; return a; }
         const juce::StringArray& hcMsTracks()     { static const juce::StringArray a { "FIXED HZ", "HARMONIC OF THE NOTE", "FOLLOW PITCH" }; return a; }
         const juce::StringArray& hcMsWaves()      { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }

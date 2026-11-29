@@ -16,6 +16,7 @@
 #include "../Front/Click.h"
 #include "../Core/ClassicPunch.h"
 #include "LaneGen.h"
+#include "LaneFx.h"
 #include <vector>
 #include <memory>
 
@@ -33,6 +34,7 @@ namespace fge::dsp::lanes
             {
                 if (l == nullptr) l = std::make_unique<Lane>();
                 l->work = ParamFrame::defaults();
+                l->fx.prepare (fs);
                 l->hc.prepare (fs); l->tok.prepare (fs); l->clk.prepare (fs); l->cp.prepare (fs); l->sine.prepare (fs); l->noise.prepare (fs);
                 l->version = ~0u;
             }
@@ -67,7 +69,7 @@ namespace fge::dsp::lanes
                 const bool silent = f.on (slotParam (k, FMute)) || (anySolo && ! f.on (slotParam (k, FSolo)));
                 const float startMs = f[slotParam (k, FStart)], lenMs = f[slotParam (k, FLength)];
                 const float relMs = std::max (1.f, f[slotParam (k, FRelease)]);
-                if ((float) (t * 1000.0) > startMs + lenMs + relMs * 5.f) continue;   // (this lane is over)
+                if ((float) (t * 1000.0) > startMs + lenMs + relMs * 5.f + l.fxTailMs) continue;   // (this lane is over - its FX tail too)
                 anyPlaying = true;
                 const int g = f.idx (slotParam (k, FGroup));
                 const float pan = f[slotParam (k, FPan)];
@@ -81,13 +83,19 @@ namespace fge::dsp::lanes
                     if (ms < 0.f) continue;
                     if (l.restart) { restartUnits (l); l.restart = false; }
                     const float e = env (l, ms, lenMs, relMs, aMs, dMs, sus);
-                    if (e <= 0.f && ms > lenMs) continue;
-                    float x = render (l, ms, hz);
-                    if (l.drive > 1.0001f) x = std::tanh (x * l.drive) / std::tanh (std::min (l.drive, 3.f));
-                    if (l.lowOn) x = l.hp2.tick (l.hp1.tick (x));
-                    if (l.highOn) x = l.lp2.tick (l.lp1.tick (x));
+                    float x = 0.f;
+                    if (e > 0.f || ms <= lenMs)
+                    {
+                        x = render (l, ms, hz);
+                        if (l.drive > 1.0001f) x = std::tanh (x * l.drive) / std::tanh (std::min (l.drive, 3.f));
+                        if (l.lowOn) x = l.hp2.tick (l.hp1.tick (x));
+                        if (l.highOn) x = l.lp2.tick (l.lp1.tick (x));
+                        x *= e;
+                    }
+                    else if (l.fxTailMs <= 0.f) continue;
+                    x = l.fx.process (x);                                         // the lane's FX RACK (after its envelope: a reverb rings on)
                     l.level += (l.levelTarget - l.level) * 0.002f;
-                    x *= e * l.level * vel;
+                    x *= l.level * vel;
                     if (silent || ! std::isfinite (x)) continue;
                     if (gbus != nullptr) gbus[i] += x;
                     else { L[i] += x * gL; R[i] += x * gR; }
@@ -115,6 +123,7 @@ namespace fge::dsp::lanes
             bool lowOn = false, highOn = false;
             bq::Biquad hp1, hp2, lp1, lp2;
             float envLast = 0.f, relFrom = -1.f;
+            FxRack fx; float fxTailMs = 0.f;
         };
 
         // the lane's frame (stored values + QUICK knobs) -> its engine settings + its chain (per block)
@@ -166,6 +175,18 @@ namespace fge::dsp::lanes
                 case fge::lanes::Noise: l.nzS = { w.idx (P::lzType), w[P::lzTone], w[P::lzWidth], w[P::lzGrain] }; break;
                 default: return false;
             }
+            // the lane's FX RACK (6 slots in order)
+            {
+                std::array<FxSlotSettings, numFxSlots> fx {};
+                l.fxTailMs = 0.f;
+                for (int sl = 0; sl < numFxSlots; ++sl)
+                {
+                    const int base = fxParam (k, sl);
+                    fx[(size_t) sl] = { f.idx (base), f[base + 1], f[base + 2], f[base + 3], f[base + 4] };
+                    if (fx[(size_t) sl].type == FxReverb && fx[(size_t) sl].mix > 0.f) l.fxTailMs = std::max (l.fxTailMs, fxKnob (FxReverb, 1, fx[(size_t) sl].b).value);
+                }
+                l.fx.cook (fx);
+            }
             // the lane's own chain
             const float dDb = f[slotParam (k, FDrive)];
             l.drive = std::pow (10.f, dDb / 20.f);
@@ -182,6 +203,7 @@ namespace fge::dsp::lanes
 
         void restartUnits (Lane& l)
         {
+            l.fx.reset();
             l.hc.reset(); l.tok.reset(); l.clk.reset(); l.cp.reset(); l.sine.reset (l.snS); l.noise.reset();
             for (auto* b : { &l.hp1, &l.hp2, &l.lp1, &l.lp2 }) b->clear();
             l.envLast = 0.f; l.relFrom = -1.f; l.level = l.levelTarget;

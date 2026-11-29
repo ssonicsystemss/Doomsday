@@ -14,6 +14,8 @@
 #include "DoomsdayFlat.h"
 #include "../PluginProcessor.h"
 #include "Palette.h"
+#include "../DSP/Lanes/LaneFx.h"
+#include "../DSP/Mod/Mod.h"
 
 namespace fge::gui
 {
@@ -120,6 +122,17 @@ namespace fge::gui
             dupBtn.onClick = [this] { if (const int k = proc.laneDuplicate (sel); k >= 0) select (k); };
             delBtn.onClick = [this] { proc.laneRemove (sel); select (firstUsed()); };
             clrBtn.onClick = [this] { proc.lanesClear(); select (-1); };
+            for (int t = 0; t < 3; ++t)
+            {
+                auto& b = tabBtn[(size_t) t];
+                b.setButtonText (t == 0 ? "LANE" : t == 1 ? "FX" : "MOD");
+                b.setTooltip (t == 0 ? "The lane: timing, envelope, level and its engine's knobs." : t == 1 ? "The lane's own FX rack: 6 slots in order (drive, clip, filters, EQ, compressor, reverb ...)." : "The modulations that move this lane's knobs (LFO, envelopes, macros, velocity ...).");
+                b.onClick = [this, t] { showTab (t); };
+                addChildComponent (b);
+            }
+            addModBtn.setButtonText ("+ Add modulation");
+            addModBtn.onClick = [this] { addModulation(); };
+            addChildComponent (addModBtn);
             allBtn.setClickingTogglesState (false);
             allBtn.setTooltip ("Every setting of the lane's engine (not only its 8 main knobs). Click again = back to the main knobs.");
             allBtn.onClick = [this] { showAll = ! showAll; rebuildInspector(); resized(); repaint(); };
@@ -156,6 +169,12 @@ namespace fge::gui
         }
         juce::Rectangle<int> waveSlot() const { return waveArea; }                         // (the editor puts the kick's waveform here)
         void refresh() { timerCallback(); }
+        // LANE | FX | MOD (owner 2026-11-29: jump to a lane's effects / modulation in one click)
+        void showTab (int t) { tab = juce::jlimit (0, 2, t); rebuildInspector(); resized(); repaint(); }
+        int currentTab() const { return tab; }
+        int fxRowCount() const { return (int) fxRows.size(); }
+        int modRowCount() const { return (int) modRows.size(); }
+        void addModulationForTest() { addModulation(); }
         LaneParamPanel& allSettings() { return allPanel; }                                   // (tests)
         void showAllSettings (bool on) { showAll = on; rebuildInspector(); resized(); }   // (tests)                                                   // (tests: what the timer does)
         juce::Rectangle<int> laneBlock (int row) const { const auto u = usedLanes(); return row < (int) u.size() ? blockRect (row, u[(size_t) row]) : juce::Rectangle<int>(); }   // (tests)
@@ -192,7 +211,17 @@ namespace fge::gui
             g.setColour (c.silver); g.setFont (juce::FontOptions (14.f, juce::Font::bold));
             const juce::String title = sel >= 0 && typeOf (sel) != fge::lanes::Empty ? "LANE " + juce::String (sel + 1) + "  " + laneName (sel) : juce::String ("NO LANE SELECTED");
             g.drawText (title, inspArea.getX() + 12, inspArea.getY() + 8, inspArea.getWidth() - 24, 18, juce::Justification::left);
-            if (sel >= 0 && typeOf (sel) != fge::lanes::Empty)
+            if (sel >= 0 && typeOf (sel) != fge::lanes::Empty && tab == 1)
+            {
+                g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
+                g.drawText ("FX RACK - slot 1 first, then 2 ... 6 (the arrows move a slot)", inspArea.getX() + 12, inspArea.getY() + 34, 420, 14, juce::Justification::left);
+            }
+            if (sel >= 0 && typeOf (sel) != fge::lanes::Empty && tab == 2)
+            {
+                g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
+                g.drawText (modRows.empty() ? "No modulation on this lane yet - + Add modulation" : "SOURCE  >  TARGET (this lane)  -  DEPTH", inspArea.getX() + 12, inspArea.getY() + 70, 420, 14, juce::Justification::left);
+            }
+            if (sel >= 0 && typeOf (sel) != fge::lanes::Empty && tab == 0)
             {
                 g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
                 g.drawText ("LANE", inspArea.getX() + 12, inspCoreY - 16, 200, 14, juce::Justification::left);
@@ -213,7 +242,7 @@ namespace fge::gui
             waveArea = r.removeFromTop (120);
             r.removeFromTop (8);
             area = r;
-            headW = console ? 0 : 150;
+            headW = console ? 0 : 230;
             trackX = area.getX() + headW; trackW = area.getWidth() - headW - 12;
             // inspector
             auto ia = inspArea.reduced (12);
@@ -226,6 +255,8 @@ namespace fge::gui
             const int qw = ia.getWidth() / 4;
             for (size_t i = 0; i < quickKnobs.size(); ++i) quickKnobs[i]->setBounds (ia.getX() + (int) (i % 4) * qw, inspQuickY + (int) (i / 4) * (kh + 4), qw - 2, kh);
             allBtn.setBounds (ia.getRight() - 120, ia.getY(), 120, 24);
+            for (int t = 0; t < 3; ++t) tabBtn[(size_t) t].setBounds (inspArea.getRight() - 12 - (3 - t) * 64, inspArea.getY() + 6, 62, 22);
+            layoutFx (ia); layoutMod (ia);
             allView.setBounds (ia.getX(), inspQuickY, ia.getWidth(), ia.getBottom() - inspQuickY);
             allPanel.layout (allView.getMaximumVisibleWidth());
             // groups
@@ -257,6 +288,8 @@ namespace fge::gui
                 if (! rr.contains (e.getPosition())) continue;
                 if (msBox (headRect ((int) row), 0).contains (e.getPosition())) { flip (k, fge::lanes::FMute); return; }
                 if (msBox (headRect ((int) row), 1).contains (e.getPosition())) { flip (k, fge::lanes::FSolo); return; }
+                if (fxModBox (headRect ((int) row), 0).contains (e.getPosition())) { sel = k; showTab (1); return; }
+                if (fxModBox (headRect ((int) row), 1).contains (e.getPosition())) { sel = k; showTab (2); return; }
                 select (k);
                 const auto blk = blockRect ((int) row, k);
                 if (e.x >= trackX && blk.expanded (6, 0).contains (e.getPosition()))
@@ -357,6 +390,7 @@ namespace fge::gui
         }
         int rowH() const { return juce::jlimit (22, 34, (area.getHeight() - 30) / juce::jmax (1, (int) usedLanes().size())); }
         static juce::Rectangle<int> msBox (juce::Rectangle<int> head, int which) { return { head.getRight() - 46 + which * 22, head.getCentreY() - 9, 20, 18 }; }
+        static juce::Rectangle<int> fxModBox (juce::Rectangle<int> head, int which) { return which == 0 ? juce::Rectangle<int> { head.getRight() - 106, head.getCentreY() - 9, 24, 18 } : juce::Rectangle<int> { head.getRight() - 80, head.getCentreY() - 9, 32, 18 }; }
 
         void paintTimeline (juce::Graphics& g, const std::vector<int>& used)
         {
@@ -379,7 +413,15 @@ namespace fge::gui
                 const auto col = colourOf (typeOf (k)).withMultipliedAlpha (mute ? 0.35f : 1.f);
                 if (isSel) { g.setColour (c.control.brighter (0.15f)); g.fillRect (rr.withX (area.getX() + 4).withWidth (area.getWidth() - 8)); }
                 g.setColour (c.silver.withMultipliedAlpha (mute ? 0.5f : 1.f)); g.setFont (juce::FontOptions (12.f, juce::Font::bold));
-                g.drawText (juce::String (k + 1) + "  " + laneName (k), head.reduced (10, 0).withTrimmedRight (48), juce::Justification::centredLeft);
+                g.drawText (juce::String (k + 1) + "  " + laneName (k), head.reduced (10, 0).withTrimmedRight (110), juce::Justification::centredLeft);
+                for (int w = 0; w < 2; ++w)                                       // FX / MOD: jump to this lane's FX rack / modulation
+                {
+                    const auto bx = fxModBox (head, w).toFloat();
+                    const bool lit = k == sel && tab == w + 1, used = w == 0 ? laneHasFx (k) : laneHasMod (k);
+                    g.setColour (lit ? c.silver : c.control); g.fillRoundedRectangle (bx, 3.f);
+                    g.setColour (lit ? c.ground : used ? colourOf (typeOf (k)) : c.textDim); g.setFont (juce::FontOptions (10.f, juce::Font::bold));
+                    g.drawText (w == 0 ? "FX" : "MOD", bx, juce::Justification::centred);
+                }
                 for (int w = 0; w < 2; ++w)
                 {
                     const auto bx = msBox (head, w).toFloat();
@@ -486,10 +528,15 @@ namespace fge::gui
         void rebuildInspector()
         {
             typeAtt.reset(); groupAtt.reset();
-            coreKnobs.clear(); quickKnobs.clear();
-            const bool has = sel >= 0 && typeOf (sel) != fge::lanes::Empty;
+            coreKnobs.clear(); quickKnobs.clear(); fxRows.clear(); modRows.clear();
+            const bool any = sel >= 0 && typeOf (sel) != fge::lanes::Empty;
+            const bool has = any && tab == 0;
             typeBox.setVisible (has); groupBox.setVisible (has);
-            dupBtn.setEnabled (has); delBtn.setEnabled (has);
+            dupBtn.setEnabled (any); delBtn.setEnabled (any);
+            for (int t = 0; t < 3; ++t) { tabBtn[(size_t) t].setVisible (any); tabBtn[(size_t) t].setColour (juce::TextButton::buttonColourId, t == tab ? palette().control.brighter (0.3f) : palette().control); }
+            addModBtn.setVisible (any && tab == 2);
+            if (any && tab == 1) buildFx();
+            if (any && tab == 2) buildMod();
             if (has)
             {
                 const juce::String pre = "ln" + juce::String (sel + 1) + "_";
@@ -504,9 +551,185 @@ namespace fge::gui
                         if (fge::lanes::quickTarget (typeOf (sel), q) >= 0) quickKnobs.push_back (std::unique_ptr<Knob> (makeQuick (sel, q, col, 34)));
             }
             allBtn.setVisible (has); allView.setVisible (has && showAll);
+            fxSig = fxSignature(); modSig = modSignature();
             allBtn.setColour (juce::TextButton::buttonColourId, showAll ? palette().control.brighter (0.25f) : palette().control);
             allPanel.setLane (has && showAll ? sel : -1, has ? typeOf (sel) : 0);
+            if (any) { auto ia = inspArea.reduced (12); ia.removeFromTop (24); layoutFx (ia); layoutMod (ia); }
             rebuildStrips();
+        }
+
+        // ---- FX tab: 6 slots (type + A / B / C + MIX, the knobs named by the type), arrows move a slot (swap with its neighbour)
+        juce::String fxSignature() const
+        {
+            if (sel < 0) return {};
+            juce::String sg (sel);
+            for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl) sg << "," << (int) std::lround (proc.apvts.getRawParameterValue (def (fge::lanes::fxParam (sel, sl)).id)->load());
+            return sg;
+        }
+        bool laneHasFx (int k) const
+        {
+            for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl) if (proc.apvts.getRawParameterValue (def (fge::lanes::fxParam (k, sl)).id)->load() > 0.5f) return true;
+            return false;
+        }
+        void buildFx()
+        {
+            const auto col = colourOf (typeOf (sel));
+            for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl)
+            {
+                auto row = std::make_unique<FxRow>();
+                const int base = fge::lanes::fxParam (sel, sl);
+                const int type = (int) std::lround (proc.apvts.getRawParameterValue (def (base).id)->load());
+                row->type = std::make_unique<juce::ComboBox>();
+                row->type->addItemList (fge::Choices::lfxTypes(), 1);
+                addAndMakeVisible (*row->type);
+                row->att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, def (base).id, *row->type);
+                for (int kk = 0; kk < 4; ++kk)
+                {
+                    const bool mix = kk == 3;
+                    const auto info = mix ? fge::dsp::lanes::FxKnob { "MIX", 0.f, {}, true } : fge::dsp::lanes::fxKnob (type, kk, 0.5f);
+                    auto* kn = new Knob (proc.apvts, def (base + 1 + kk).id, info.label, col, false, 30);
+                    if (! mix) { kn->slider.textFromValueFunction = [type, kk] (double v) { return fge::dsp::lanes::fxKnob (type, kk, (float) v).text; }; kn->slider.updateText(); }
+                    addChildComponent (kn);
+                    kn->setVisible (type != fge::dsp::lanes::FxOff && info.used);
+                    row->knobs.push_back (std::unique_ptr<Knob> (kn));
+                }
+                for (int d = 0; d < 2; ++d)
+                {
+                    auto& b = d == 0 ? row->up : row->down;
+                    b = std::make_unique<juce::TextButton> (d == 0 ? juce::String ("UP") : juce::String ("DN"));
+                    b->setTooltip (d == 0 ? "Move this slot up (earlier in the rack)" : "Move this slot down (later in the rack)");
+                    b->onClick = [this, sl, d] { moveFx (sl, d == 0 ? sl - 1 : sl + 1); };
+                    b->setEnabled (d == 0 ? sl > 0 : sl < fge::dsp::lanes::numFxSlots - 1);
+                    addAndMakeVisible (*b);
+                }
+                fxRows.push_back (std::move (row));
+            }
+        }
+        void layoutFx (juce::Rectangle<int> ia)
+        {
+            const int rowH = Knob::heightFor (30) + 6, y0 = inspArea.getY() + 56;
+            for (size_t i = 0; i < fxRows.size(); ++i)
+            {
+                auto& r = *fxRows[i];
+                const int y = y0 + (int) i * rowH;
+                r.type->setBounds (ia.getX(), y + 18, 128, 24);
+                for (size_t kk = 0; kk < r.knobs.size(); ++kk) r.knobs[kk]->setBounds (ia.getX() + 136 + (int) kk * 76, y, 74, Knob::heightFor (30));
+                r.up->setBounds (ia.getRight() - 34, y + 8, 32, 20); r.down->setBounds (ia.getRight() - 34, y + 30, 32, 20);
+            }
+        }
+        void moveFx (int from, int to)
+        {
+            if (to < 0 || to >= fge::dsp::lanes::numFxSlots) return;
+            proc.undoManager()->beginNewTransaction ("Move FX slot");
+            const int a = fge::lanes::fxParam (sel, from), b = fge::lanes::fxParam (sel, to);
+            for (int f = 0; f < 5; ++f)
+            {
+                auto* pa = proc.apvts.getParameter (def (a + f).id); auto* pb = proc.apvts.getParameter (def (b + f).id);
+                const float va = pa->getValue(), vb = pb->getValue();
+                pa->beginChangeGesture(); pa->setValueNotifyingHost (vb); pa->endChangeGesture();
+                pb->beginChangeGesture(); pb->setValueNotifyingHost (va); pb->endChangeGesture();
+            }
+            rebuildInspector(); repaint();
+        }
+
+        // ---- MOD tab: the matrix slots whose TARGET is a knob of this lane (source, target, depth, remove) + ADD
+        std::vector<std::pair<juce::String, juce::String>> laneTargets() const              // (id, name) - every modulatable knob of the lane
+        {
+            std::vector<std::pair<juce::String, juce::String>> v;
+            const juce::String pre = "ln" + juce::String (sel + 1) + "_";
+            for (auto [id, lab] : { std::pair { "level", "LEVEL" }, { "pan", "PAN" }, { "pitch", "PITCH" }, { "start", "START" }, { "length", "LENGTH" }, { "drive", "LANE DRIVE" },
+                                    { "attack", "ATTACK" }, { "decay", "DECAY" }, { "sustain", "SUSTAIN" }, { "release", "RELEASE" }, { "lowcut", "LOW CUT" }, { "highcut", "HIGH CUT" } })
+                v.push_back ({ pre + id, lab });
+            for (int q = 0; q < fge::lanes::numQuick; ++q)
+                if (const int t = fge::lanes::quickTarget (typeOf (sel), q); t >= 0) v.push_back ({ pre + "q" + juce::String (q + 1), juce::String (def (t).name).toUpperCase() });
+            for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl)
+            {
+                const int base = fge::lanes::fxParam (sel, sl);
+                const int type = (int) std::lround (proc.apvts.getRawParameterValue (def (base).id)->load());
+                if (type == fge::dsp::lanes::FxOff) continue;
+                for (int kk = 0; kk < 4; ++kk)
+                {
+                    const auto info = kk == 3 ? fge::dsp::lanes::FxKnob { "MIX", 0.f, {}, true } : fge::dsp::lanes::fxKnob (type, kk, 0.5f);
+                    if (info.used) v.push_back ({ def (base + 1 + kk).id, "FX" + juce::String (sl + 1) + " " + fge::Choices::lfxTypes()[type] + " " + info.label });
+                }
+            }
+            return v;
+        }
+        juce::String modSignature() const
+        {
+            if (sel < 0) return {};
+            juce::String sg (sel); sg << "|" << fxSignature();
+            const juce::String pre = "ln" + juce::String (sel + 1) + "_";
+            const auto& d = proc.modDesc();
+            for (int i = 0; i < fge::dsp::mod::numSlots; ++i) if (d.slot[(size_t) i].dst.startsWith (pre)) sg << "|" << i << ":" << d.slot[(size_t) i].src << ":" << d.slot[(size_t) i].dst;
+            return sg;
+        }
+        bool laneHasMod (int k) const
+        {
+            const juce::String pre = "ln" + juce::String (k + 1) + "_";
+            for (auto& s : proc.modDesc().slot) if (s.on && s.dst.startsWith (pre)) return true;
+            return false;
+        }
+        void buildMod()
+        {
+            const juce::String pre = "ln" + juce::String (sel + 1) + "_";
+            const auto targets = laneTargets();
+            const auto& d = proc.modDesc();
+            for (int i = 0; i < fge::dsp::mod::numSlots; ++i)
+            {
+                const auto sd = d.slot[(size_t) i];
+                if (! sd.dst.startsWith (pre)) continue;
+                auto row = std::make_unique<ModRow>(); row->slot = i;
+                row->src = std::make_unique<juce::ComboBox>(); row->src->addItemList (fge::dsp::mod::sourceNames(), 1);
+                row->src->setSelectedItemIndex (sd.src, juce::dontSendNotification);
+                row->src->onChange = [this, i, c = row->src.get()] { auto x = proc.modDesc().slot[(size_t) i]; x.src = c->getSelectedItemIndex(); x.on = x.src != 0; x.label = {}; proc.setModSlot (i, x); };
+                row->dst = std::make_unique<juce::ComboBox>();
+                int at = -1;
+                for (size_t t = 0; t < targets.size(); ++t) { row->dst->addItem (targets[t].second, (int) t + 1); row->dstIds.push_back (targets[t].first); if (targets[t].first == sd.dst) at = (int) t; }
+                if (at < 0) { row->dst->addItem (sd.dst, (int) targets.size() + 1); row->dstIds.push_back (sd.dst); at = (int) targets.size(); }
+                row->dst->setSelectedItemIndex (at, juce::dontSendNotification);
+                row->dst->onChange = [this, i, r = row.get()] { auto x = proc.modDesc().slot[(size_t) i]; x.dst = r->dstIds[(size_t) juce::jmax (0, r->dst->getSelectedItemIndex())]; x.label = {}; proc.setModSlot (i, x); };
+                row->depth = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
+                row->depth->setRange (-1.0, 1.0, 0.001); row->depth->setValue (sd.depth, juce::dontSendNotification);
+                row->depth->setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 18);
+                row->depth->textFromValueFunction = [] (double v) { return juce::String ((int) std::lround (v * 100.0)) + " %"; };
+                row->depth->updateText();
+                row->depth->onDragStart = [this] { proc.undoManager()->beginNewTransaction ("Modulation depth"); };
+                row->depth->onValueChange = [this, i, s = row->depth.get()] { auto x = proc.modDesc().slot[(size_t) i]; x.depth = (float) s->getValue(); proc.setModSlot (i, x, false); };
+                row->del = std::make_unique<juce::TextButton> ("x");
+                row->del->setTooltip ("Remove this modulation");
+                row->del->onClick = [this, i] { proc.setModSlot (i, fge::modstate::SlotDesc {}); rebuildInspector(); repaint(); };
+                for (juce::Component* c : { (juce::Component*) row->src.get(), (juce::Component*) row->dst.get(), (juce::Component*) row->depth.get(), (juce::Component*) row->del.get() }) addAndMakeVisible (c);
+                modRows.push_back (std::move (row));
+            }
+        }
+        void layoutMod (juce::Rectangle<int> ia)
+        {
+            addModBtn.setBounds (ia.getX(), inspArea.getY() + 38, 150, 24);
+            for (size_t i = 0; i < modRows.size(); ++i)
+            {
+                auto& r = *modRows[i];
+                const int y = inspArea.getY() + 90 + (int) i * 30;
+                r.src->setBounds (ia.getX(), y, 110, 24);
+                r.dst->setBounds (ia.getX() + 116, y, 190, 24);
+                r.depth->setBounds (ia.getX() + 312, y, ia.getWidth() - 312 - 30, 24);
+                r.del->setBounds (ia.getRight() - 26, y, 26, 24);
+            }
+        }
+        void addModulation()
+        {
+            const auto& d = proc.modDesc();
+            int free = -1;
+            for (int i = 0; i < fge::dsp::mod::numSlots && free < 0; ++i) if (d.slot[(size_t) i].empty()) free = i;
+            if (free < 0 || sel < 0) return;
+            fge::modstate::SlotDesc x;
+            x.on = true; x.src = fge::dsp::mod::SLfo1; x.depth = 0.3f;
+            const auto t = laneTargets();
+            x.dst = t.front().first;                                              // the engine's first CONTINUOUS main knob, else LEVEL
+            for (int q = 0; q < fge::lanes::numQuick; ++q)
+                if (const int tg = fge::lanes::quickTarget (typeOf (sel), q); tg >= 0 && def (tg).kind == fge::Kind::Float) { x.dst = "ln" + juce::String (sel + 1) + "_q" + juce::String (q + 1); break; }
+            proc.setModSlot (free, x);
+            rebuildInspector(); repaint();
         }
 
         void addMenu()
@@ -533,11 +756,21 @@ namespace fge::gui
                 if (sel < 0) sel = firstUsed();
                 rebuildInspector(); resized();
             }
+            if (showAll && allView.isVisible()) allPanel.sync();
+            if ((tab == 1 && fxSignature() != fxSig) || (tab == 2 && modSignature() != modSig)) { rebuildInspector(); repaint(); }
             repaint (area);
         }
 
         GeProcessor& proc;
-        juce::TextButton addBtn, dupBtn, delBtn, clrBtn, allBtn { "All settings" };
+        juce::TextButton addBtn, dupBtn, delBtn, clrBtn, allBtn { "All settings" }, addModBtn;
+        std::array<juce::TextButton, 3> tabBtn;
+        int tab = 0;
+        juce::String fxSig, modSig;
+        struct FxRow { std::unique_ptr<juce::ComboBox> type; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
+                       std::vector<std::unique_ptr<Knob>> knobs; std::unique_ptr<juce::TextButton> up, down; };
+        struct ModRow { int slot = -1; std::unique_ptr<juce::ComboBox> src, dst; std::unique_ptr<juce::Slider> depth; std::unique_ptr<juce::TextButton> del; std::vector<juce::String> dstIds; };
+        std::vector<std::unique_ptr<FxRow>> fxRows;
+        std::vector<std::unique_ptr<ModRow>> modRows;
         LaneParamPanel allPanel { proc };
         juce::Viewport allView;
         bool showAll = false;

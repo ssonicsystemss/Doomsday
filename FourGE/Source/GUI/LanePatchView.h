@@ -225,6 +225,13 @@ namespace fge::gui
             {
                 g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
                 g.drawText ("LANE", inspArea.getX() + 12, inspCoreY - 16, 200, 14, juce::Justification::left);
+                if (typeOf (sel) == fge::lanes::ClassicKick)
+                {
+                    g.setColour (c.silver); g.setFont (juce::FontOptions (12.f));
+                    g.drawFittedText ("CLASSIC KICK = the whole old 4GE kick in this lane (TOK / PUNCH / BODY / TAIL / SUB, SCREECH, SAMPLES, LAYERS, OSC, "
+                                      "DIST / EQ / DYN). Edit it on the pages at the top (Synthesis, Processing, Modulation). Only the first CLASSIC lane plays.",
+                                      inspArea.getX() + 12, inspQuickY - 4, inspArea.getWidth() - 24, 70, juce::Justification::topLeft, 5);
+                }
                 g.drawText (juce::String (fge::lanes::type (typeOf (sel)).name) + (showAll ? " ENGINE - ALL SETTINGS (" + juce::String (allPanel.count()) + ")" : juce::String (" ENGINE")), inspArea.getX() + 12, inspQuickY - 16, 360, 14, juce::Justification::left);
             }
         }

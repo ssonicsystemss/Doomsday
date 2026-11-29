@@ -108,4 +108,6 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   `cookRawFrame` / `cookExpFrame` / `cookZaagFrame` / `cookPvcTailFrame` / `cookZaagPunchFrame` / `cookRawPunchFrame` / `cookCrackFrame`,
   wyciągnięte z `Engine::cook`). LANE stereo (łańcuch, FX, grupy). PVC TAIL w LANE: źródło KICK BODY = SINE (LANE nie ma szyny BODY).
   FX: typ DIST (POOL) = `dist::transfer` strony DIST (9 krzywych). Dalej: CLASSIC KICK (cały dawny kick w jednym LANE: SCREECH / SMP /
-  LAYERS / OSC / generatory części).
+  LAYERS / OSC / generatory części) - ZROBIONE: typ CLASSIC KICK = wewnętrzny `Engine` (`Engine::mixClassic`) gra własne
+  klasyczne parametry wtyczki (strony Synthesis / Processing / Modulation), START / LEVEL / PAN / ADSR / MUTE / SOLO LANE, przed masterem;
+  gra pierwszy LANE CLASSIC; bez racka FX / grup (ma swoje strony DIST / EQ / DYN). Null vs stary kick -22.5 dB (DC 5 Hz dwa razy).

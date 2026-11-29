@@ -792,6 +792,18 @@ int main (int argc, char** argv)
             check (all && order && mod, "LANES FX RACK: every FX type changes the lane, the slot ORDER matters, MOD moves a lane's knob",
                    dead + (order ? "" : "ORDER! ") + (mod ? "" : "MOD! ") + "order " + String (rel (ab, ba), 1) + " dB, mod " + String (rel (moved, still), 1) + " dB");
         }
+        {   // CLASSIC KICK lane: the whole old kick (its own parameters, the classic pages) inside LANE MODE = the old kick (null), START delays it
+            GeProcessor o; setP (o, "core_master", -6.f);
+            const auto old = hitProc (o, hit, 0.6);
+            GeProcessor q; setP (q, "core_master", -6.f); setP (q, "lanes_on", 1.f); q.lanesClear(); q.laneAdd (fge::lanes::ClassicKick);
+            setP (q, "ln1_length", 2000.f); setP (q, "ln1_attack", 0.f);
+            const auto lane = hitProc (q, hit, 0.6);
+            setP (q, "ln1_start", 50.f);
+            const auto late = hitProc (q, hit, 0.6);
+            const bool delayed = rms (late, 0, (int) (0.045 * 44100)) < 1.0e-4 && peak (late) > 0.05f;
+            check (rel (lane, old) < -20.0 && delayed, "LANES: a CLASSIC KICK lane = the old kick (all its pages), START delays it",   // (the 5 Hz DC blocker runs twice: inner + master)
+                   String (rel (lane, old), 1) + " dB" + (delayed ? "" : " START!"));
+        }
         {   // the patch is saved: state round trip + undo of ADD
             GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);
             MemoryBlock mb; q.getStateInformation (mb);

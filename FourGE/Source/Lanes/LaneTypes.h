@@ -11,7 +11,7 @@
 
 namespace fge::lanes
 {
-    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, RawTail, ZaagTail, ExpTail, PvcTail, ZaagPunch, RawPunch, SubPunch, Crack, NumTypes };
+    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, RawTail, ZaagTail, ExpTail, PvcTail, ZaagPunch, RawPunch, SubPunch, Crack, ClassicKick, NumTypes };
     inline constexpr int numSlots = 16, numQuick = 8, numGroups = 4;
 
     struct TypeDesc
@@ -41,6 +41,9 @@ namespace fge::lanes
             { "RAW PUNCH",     { "rp_", "rc_", "rk_", "cn_" }, { "rp_type", "rc_snap", "rc_crack", "rc_start", "rc_drop", "rc_decay", "rc_drive", "rc_density" }, 150.f },
             { "SUB PUNCH",     { "spk_", nullptr, nullptr, nullptr }, { "spk_start", "spk_end", "spk_length", "spk_drive", "spk_tone", nullptr, nullptr, nullptr }, 120.f },
             { "CRACK",         { "cr_", nullptr, nullptr, nullptr }, { "cr_model", "cr_raw", "cr_width", "cr_pitch_off", "cr_ws", "cr_bp_freq", "cr_rv_mix", "cr_hi_gain" }, 60.f },
+            // the whole old fixed-part kick (TOK / PUNCH / BODY / TAIL / SUB + SCREECH / SAMPLES / LAYERS / OSC / DIST / EQ / DYN pages) as ONE lane:
+            // it plays the plugin's own classic parameters (edit it on those pages); no stored values, no QUICK knobs
+            { "CLASSIC KICK",  { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
         }};
         return t;
     }

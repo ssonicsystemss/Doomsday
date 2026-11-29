@@ -11,6 +11,7 @@
 #include "../Tone/Biquad.h"
 #include "../Front/CrackReverb.h"
 #include "../Dist/FastDist.h"
+#include "../Dist/Distortion.h"
 #include <array>
 #include <cmath>
 #include <algorithm>
@@ -18,8 +19,12 @@
 
 namespace fge::dsp::lanes
 {
-    enum FxType : int { FxOff = 0, FxDrive, FxHardClip, FxTube, FxFold, FxCrush, FxLowPass, FxHighPass, FxBandPass, FxBell, FxComp, FxReverb, FxFastDist, NumFxTypes };
+    enum FxType : int { FxOff = 0, FxDrive, FxHardClip, FxTube, FxFold, FxCrush, FxLowPass, FxHighPass, FxBandPass, FxBell, FxComp, FxReverb, FxFastDist, FxDistPool, NumFxTypes };
     inline constexpr int numFxSlots = 6;
+    // DIST (POOL): the transfer functions of the DIST page (module 05, dist::transfer) - every type but BITCRUSH (own FX) / CUSTOM (a drawn curve)
+    inline constexpr std::array<int, 9> poolTypes { dist::Soft, dist::Hard, dist::Tube, dist::Diode, dist::Wavefold, dist::Rectifier, dist::Asym, dist::Foldback, dist::Digital };
+    inline int poolType (float v01) { return poolTypes[(size_t) std::clamp ((int) (v01 * (float) poolTypes.size()), 0, (int) poolTypes.size() - 1)]; }
+    inline const juce::StringArray& poolNames() { static const juce::StringArray a { "SOFT CLIP", "HARD CLIP", "TUBE", "DIODE", "WAVEFOLD", "RECTIFIER", "ASYMMETRIC", "FOLDBACK", "DIGITAL" }; return a; }
 
     // ---- the knobs' meaning (DSP value + its text) - one table for the DSP and the GUI
     struct FxKnob { const char* label; float value; juce::String text; bool used; };
@@ -44,6 +49,8 @@ namespace fge::dsp::lanes
             case FxComp:     return k == 0 ? FxKnob { "THRESHOLD", 48.f * v - 48.f, db (48.f * v - 48.f), true } : k == 1 ? FxKnob { "RATIO", 1.f + 19.f * v, juce::String (1.f + 19.f * v, 1) + ":1", true }
                                            : FxKnob { "RELEASE", 10.f * std::pow (50.f, v), juce::String ((int) std::lround (10.f * std::pow (50.f, v))) + " ms", true };
             case FxReverb:   return k == 0 ? FxKnob { "SIZE", v, pct (v), true } : k == 1 ? FxKnob { "DECAY", 30.f * std::pow (50.f, v), juce::String ((int) std::lround (30.f * std::pow (50.f, v))) + " ms", true } : FxKnob { "DAMPING", v, pct (v), true };
+            case FxDistPool: return k == 0 ? FxKnob { "DRIVE", dist::driveGain (v, 1), juce::String (20.f * std::log10 (dist::driveGain (v, 1)), 1) + " dB", true }
+                                           : k == 1 ? FxKnob { "TYPE", (float) poolType (v), poolNames()[std::clamp ((int) (v * 9.f), 0, 8)], true } : FxKnob { "SHAPE", v, pct (v), true };
             case FxFastDist: return k == 0 ? FxKnob { "PRE", v, pct (v), true } : k == 1 ? FxKnob { "THRES", v, pct (v), true } : FxKnob { "MODE", v < 0.5f ? 0.f : 1.f, v < 0.5f ? "A (DENSE)" : "B (HARD)", true };
             default:         return { "-", 0.f, "", false };
         }
@@ -94,6 +101,7 @@ namespace fge::dsp::lanes
                     case FxReverb:
                         if (roomSlot < 0) { roomSlot = k; front::CrackReverbSettings rs; rs.size = A; rs.decayMs = B; rs.damping = C; rs.preDelayMs = 2.f; rs.early = 0.7f; rs.late = 0.7f; rs.diffusion = 0.7f; room.cook (rs); }
                         break;
+                    case FxDistPool: z.g = A; z.sp = dist::ShapeParams(); z.sp.type = (int) B; z.sp.shape = C; z.sp.thr = 0.8f; break;
                     case FxFastDist: { fastdist::Settings fd; fd.on = true; fd.pre = A; fd.thres = std::max (0.02f, B); fd.mode = (int) C; fd.mix = 1.f; z.fd.cook (fd); z.fdS = fd; break; }
                     default: break;
                 }
@@ -127,6 +135,7 @@ namespace fge::dsp::lanes
                     }
                     case FxReverb:   y = k == roomSlot ? room.process (x) : x; break;
                     case FxFastDist: y = z.fd.process (z.fdS, x); break;
+                    case FxDistPool: y = z.dc.tick (dist::transfer (z.sp, z.g * x)); break;
                     default: break;
                 }
                 x = x + (y - x) * s.mix;
@@ -135,7 +144,7 @@ namespace fge::dsp::lanes
         }
     private:
         struct State { bq::Biquad f1, f2, dc; float g = 1.f, ceil = 1.f, bits = 32768.f, held = 0.f, env = 0.f, thr = 1.f, ratio = 1.f, atk = 0.f, rel = 0.f, make = 1.f;
-                       int rateN = 1, heldN = 0; bool second = false; fastdist::Stage fd; fastdist::Settings fdS; };
+                       int rateN = 1, heldN = 0; bool second = false; fastdist::Stage fd; fastdist::Settings fdS; dist::ShapeParams sp; };
         double fs = 48000.0;
         std::array<FxSlotSettings, numFxSlots> set {};
         std::array<State, numFxSlots> st {};

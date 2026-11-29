@@ -545,7 +545,7 @@ namespace fge
 
         void trigger (int note, float velocity)
         {
-            if (frame.on (P::lanesOn)) lanesE.trigger (440.f * std::exp2 ((float) (note - 69) / 12.f) * std::exp2 (frame[P::peFine] / 1200.f), 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)));
+            if (frame.on (P::lanesOn)) lanesE.trigger (440.f * std::exp2 ((float) (note - 69) / 12.f) * std::exp2 (frame[P::peFine] / 1200.f), 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)), note, (uint32_t) ++laneHits);
             const bool poly = frame.idx (P::coreVoice) == 1;
             float ph[dsp::NumParts];
             KickVoice* newest = nullptr;
@@ -1011,51 +1011,12 @@ namespace fge
                 {                                                                   // TAIL TYPE RAW (owner 2026-11-16)
                     auto& r = cfg.raw;
                     r.on = f.idx (P::tailEngine) == 3;
-                    r.osc1 = f.idx (P::rwOsc1); r.osc2 = f.idx (P::rwOsc2); r.noise = f.idx (P::rwNoise);
-                    r.osc2Level = f[P::rwOsc2Lvl]; r.osc2St = f[P::rwOsc2St]; r.noiseLevel = f[P::rwNoiseLvl];
-                    r.startSt = f[P::rwStart]; r.dropMs = f[P::rwDrop]; r.curve = f[P::rwCurve]; r.rootSt = f[P::rwRoot];
-                    r.preOn = f.on (P::rwPreOn); r.d1On = f.on (P::rwD1On); r.shapeOn = f.on (P::rwShapeOn); r.d2On = f.on (P::rwD2On);
-                    r.bpOn = f.on (P::rwBpOn); r.d3On = f.on (P::rwD3On); r.postOn = f.on (P::rwPostOn); r.clipOn = f.on (P::rwClipOn);
-                    r.lowCut = f[P::rwLowCut]; r.preMidDb = f[P::rwPreMid];
-                    r.d1Type = f.idx (P::rwD1Type); r.d2Type = f.idx (P::rwD2Type); r.d3Type = f.idx (P::rwD3Type);
-                    r.d1Db = f[P::rwD1Db]; r.d2Db = f[P::rwD2Db]; r.d3Db = f[P::rwD3Db];
-                    r.growlHz = f[P::rwGrowlHz]; r.growlDb = f[P::rwGrowlDb]; r.growlQ = f[P::rwGrowlQ];
-                    r.postLowCut = f[P::rwPostLowCut]; r.postHighDb = f[P::rwPostHigh]; r.clipHard = f[P::rwClipHard];
-                    r.fltShape = f.idx (P::rwFltShape); r.sync = f.idx (P::rwSync);
-                    r.fltStart = f[P::rwFltStart]; r.fltEnd = f[P::rwFltEnd]; r.fltMid = f[P::rwFltMid]; r.fltReso = f[P::rwFltReso];
-                    r.fltSpeed = f[P::rwFltSpeed]; r.fltTimeMs = f[P::rwFltTime]; r.fltCurve = f[P::rwFltCurve]; r.fltMix = f[P::rwFltMix];
-                    r.bodyEndMs = f[P::bodyLen];
-                    r.growl = f[P::rwGrowl]; r.crunch = f[P::rwCrunch];
-                    r.mDrive = f[P::tlDrive]; r.mTone = f[P::tlTone]; r.mMove = f[P::tlMove]; r.mReso = f[P::tlReso];
-                    r.mDensity = f[P::tlDensity]; r.mSpace = f[P::tlSpace]; r.mChaos = f[P::tlChaos]; r.mWidth = f[P::tlWidth];
-                    r.verb = f[P::rwVerb]; r.verbSize = f[P::rwVerbSize]; r.verbDecay = f[P::rwVerbDecay]; r.verbDamp = f[P::rwVerbDamp];
-                    r.verbPre = f[P::rwVerbPre]; r.verbLowCut = f[P::rwVerbLowCut];
-                    r.sub = f[P::rwSub]; r.subHz = f[P::rwSubHz]; r.width = f[P::rwWidth];
-                    r.lengthMs = ks.lengthMs; r.attackMs = f[P::rwAttack]; r.body = f[P::rwBody]; r.decay = f[P::rwDecay]; r.fade = f[P::rwFade];
+                    cookRawFrame (f, r, ks.lengthMs);                                  // (shared with the RAW TAIL lane: DSP/EngineCook.h)
                 }
                 {                                                                   // TAIL TYPE EXPERIMENTAL (owner 2026-11-16)
                     auto& e = cfg.exp;
                     e.on = f.idx (P::tailEngine) == 4;
-                    e.osc = f.idx (P::exOsc); e.wtPos = f[P::exWtPos]; e.oscLevel = f[P::exOscLvl];
-                    e.fmLevel = f[P::exFmLvl]; e.fmAmount = f[P::exFmAmt]; e.fmRatio = f[P::exFmRatio];
-                    e.noise = f.idx (P::exNoise); e.noiseLevel = f[P::exNoiseLvl]; e.ringRatio = f[P::exRingRatio];
-                    e.pitchCurve = f.idx (P::exPCurve); e.startSt = f[P::exStart]; e.endSt = f[P::exEnd]; e.midSt = f[P::exMid]; e.range = f[P::exRange];
-                    e.pitchMs = f[P::exPTime]; e.pitchCurveAmt = f[P::exPShape]; e.pmRate = f[P::exPmRate]; e.pmDepth = f[P::exPmDepth]; e.rootSt = f[P::exRoot];
-                    { auto& q = e.slot[0]; q.type = f.idx (P::exS1Type); q.mix = f[P::exS1Mix]; q.amount = f[P::exS1Amt]; q.param = f[P::exS1Par]; q.modSrc = f.idx (P::exS1Mod); q.modDepth = f[P::exS1Depth]; }
-                    { auto& q = e.slot[1]; q.type = f.idx (P::exS2Type); q.mix = f[P::exS2Mix]; q.amount = f[P::exS2Amt]; q.param = f[P::exS2Par]; q.modSrc = f.idx (P::exS2Mod); q.modDepth = f[P::exS2Depth]; }
-                    { auto& q = e.slot[2]; q.type = f.idx (P::exS3Type); q.mix = f[P::exS3Mix]; q.amount = f[P::exS3Amt]; q.param = f[P::exS3Par]; q.modSrc = f.idx (P::exS3Mod); q.modDepth = f[P::exS3Depth]; }
-                    { auto& q = e.slot[3]; q.type = f.idx (P::exS4Type); q.mix = f[P::exS4Mix]; q.amount = f[P::exS4Amt]; q.param = f[P::exS4Par]; q.modSrc = f.idx (P::exS4Mod); q.modDepth = f[P::exS4Depth]; }
-                    { auto& q = e.slot[4]; q.type = f.idx (P::exS5Type); q.mix = f[P::exS5Mix]; q.amount = f[P::exS5Amt]; q.param = f[P::exS5Par]; q.modSrc = f.idx (P::exS5Mod); q.modDepth = f[P::exS5Depth]; }
-                    { auto& q = e.slot[5]; q.type = f.idx (P::exS6Type); q.mix = f[P::exS6Mix]; q.amount = f[P::exS6Amt]; q.param = f[P::exS6Par]; q.modSrc = f.idx (P::exS6Mod); q.modDepth = f[P::exS6Depth]; }
-                    { auto& q = e.slot[6]; q.type = f.idx (P::exS7Type); q.mix = f[P::exS7Mix]; q.amount = f[P::exS7Amt]; q.param = f[P::exS7Par]; q.modSrc = f.idx (P::exS7Mod); q.modDepth = f[P::exS7Depth]; }
-                    { auto& q = e.slot[7]; q.type = f.idx (P::exS8Type); q.mix = f[P::exS8Mix]; q.amount = f[P::exS8Amt]; q.param = f[P::exS8Par]; q.modSrc = f.idx (P::exS8Mod); q.modDepth = f[P::exS8Depth]; }
-                    e.lfo1Rate = f[P::exLfo1]; e.lfo2Rate = f[P::exLfo2]; e.rndRate = f[P::exRndRate];
-                    e.curve0 = f[P::exCurve0]; e.curve1 = f[P::exCurve1]; e.curve2 = f[P::exCurve2]; e.fixedSeed = f.idx (P::exSeed) == 0;
-                    e.fmMod = f[P::exFmMod]; e.fsMod = f[P::exFsMod];
-                    e.mDrive = f[P::tlDrive]; e.mTone = f[P::tlTone]; e.mMove = f[P::tlMove]; e.mReso = f[P::tlReso];
-                    e.mDensity = f[P::tlDensity]; e.mSpace = f[P::tlSpace]; e.mChaos = f[P::tlChaos]; e.mWidth = f[P::tlWidth];
-                    e.sub = f[P::exSub]; e.subHz = f[P::exSubHz]; e.width = f[P::exWidth]; e.drive = f[P::exDrive];
-                    e.lengthMs = ks.lengthMs; e.attackMs = f[P::exAttack]; e.body = f[P::exBody]; e.decay = f[P::exDecay]; e.fade = f[P::exFade];
+                    cookExpFrame (f, e, ks.lengthMs);                                  // (shared with the EXPERIMENTAL TAIL lane)
                 }
                 {                                                                   // TAIL TYPE HARDCORE (owner spec 2026-11-24): GABBER / MILLENNIUM / HARDCORE / UPTEMPO = profiles
                     auto& h = cfg.hc;
@@ -1078,23 +1039,7 @@ namespace fge
                 }
                 auto& z = cfg.zaag;                                                 // TAIL ENGINE ZAAG
                 z.on = f.idx (P::tailEngine) == 2;
-                z.variant = f.idx (P::zgVariant);
-                z.highSaw = f[P::zgSawbLevel]; z.startSt = f[P::zgStart]; z.dropMs = f[P::zgDrop]; z.curve = f[P::zgCurve]; z.rootSt = f[P::zgRoot];
-                z.lowCtrl = f[P::zgLowCtrl]; z.fundDb = f[P::zgS1Fund]; z.midHz = f[P::zgS1MidHz]; z.midDb = f[P::zgS1Mid]; z.lowCut = f[P::zgS1LowCut];
-                z.d1Db = f[P::zgS1Drive]; z.d1Asym = f[P::zgS1Asym]; z.d1Hard = f[P::zgS1Curve]; z.d1Mix = f[P::zgS1Mix];
-                z.shelfDb = f[P::zgEqmShelf]; z.motionDepth = f[P::zgEqmDepth]; z.motionTime = f[P::zgEqmTime]; z.d2Db = f[P::zgS2Drive];
-                z.swDb = f[P::zgPeak]; z.swQ = f[P::zgPeakQ]; z.swStart = f[P::zgSwStart]; z.swPlateau = f[P::zgSwPlateau]; z.swEnd = f[P::zgSwEnd];
-                z.swHold = f[P::zgSwHold]; z.swReopen = f[P::zgSwReopen];
-                z.rsnMode = f.idx (P::zgRsnMode); z.rsnPos = f.idx (P::zgRsnPos); z.rsnFreq = f[P::zgRsnFreq]; z.rsnReso = f[P::zgRsnReso];
-                z.rsnWidth = f[P::zgRsnWidth]; z.rsnMix = f[P::zgRsnMix];
-                z.d3Type = f.idx (P::zgS3Type); z.d3Db = f[P::zgDrive]; z.d3Preamp = f[P::zgS3Preamp]; z.d3Asym = f[P::zgS3Asym]; z.d3Mix = f[P::zgS3Mix];
-                z.distEnv = f[P::zgDistEnv]; z.dirt = f[P::zgDirt]; z.dirtHz = f[P::zgDirtTone];
-                z.subPush = f[P::zgSquash]; z.lmCut = f[P::zgLmCut]; z.highEnh = f[P::zgFinalTone]; z.press = f[P::zgPress]; z.knee = f[P::zgKnee];
-                z.sideCut = f[P::zgSideCut]; z.sideBoostHz = f[P::zgSideBoostHz]; z.sideBoost = f[P::zgSideBoost]; z.width = f[P::zgWidth]; z.hverb = f[P::zgHverb];
-                z.subSrc = f.idx (P::zgSubSrc); z.sub = f[P::zgSub]; z.subFreq = f[P::zgSubFreq]; z.subDecay = f[P::zgSubDecay];
-                z.zaag = f[P::zgZaag]; z.drive = f[P::zgGrit]; z.resonance = f[P::zgResonance]; z.movement = f[P::zgMovement]; z.bass = f[P::zgBass];
-                z.stereo = f[P::zgStereo]; z.crush = f[P::zgCrush]; z.character = f[P::zgCharacter];
-                z.attackMs = f[P::zgAttack]; z.body = f[P::zgBody]; z.decay = f[P::zgDecay]; z.fade = f[P::zgFade];
+                cookZaagFrame (f, z);                                                // (shared with the ZAAG TAIL lane)
                 {   // FRONT OF THE KICK (owner 2026-11-16): TOK, CLICK, SUB PUNCH - shared modules; the PUNCH TYPE profile changes how they are used
                     const auto& pf = dsp::front::profileFor (f.idx (P::punchMode));
                     auto dbGain = [] (float db) { return db <= -59.9f ? 0.f : std::pow (10.f, db / 20.f); };
@@ -1114,27 +1059,8 @@ namespace fge
                     cfg.zgSend = f.idx (P::tailEngine) == 2 ? f[P::zgSend] : 0.f;      // (only into a ZAAG tail)
                     auto& cr = cfg.crack;                                             // RAW PUNCH EXTENSION: CRACK + SNAP + BODY COUPLING (only with PUNCH TYPE RAW)
                     cr.on = f.on (P::ckOn) && f.idx (P::punchMode) == 6 && f[P::ckLevel] > -59.9f;
-                    cr.gain = dbGain (f[P::ckLevel]); cr.cracking = f.idx (P::rpType) == 1;
-                    cr.snap = f[P::ckSnap]; cr.crack = f[P::ckCrack]; cr.density = f[P::ckDensity]; cr.edge = f[P::ckEdge]; cr.coupling = f[P::ckCoupling];
-                    cr.snapLenMs = f[P::ckSnapLen]; cr.snapTone = f[P::ckSnapTone]; cr.snapBody = f[P::ckSnapBody]; cr.snapEdge = f[P::ckSnapEdge];
-                    cr.pitchMode = f.idx (P::ckPitchMode); cr.pitchSt = f[P::ckPitch]; cr.fixedHz = f[P::ckToneHz]; cr.pitchMod = f[P::ckPitchMod];
-                    cr.srcPunch = f[P::ckSrcPunch]; cr.srcTrans = f[P::ckSrcTrans]; cr.srcNoise = f[P::ckSrcNoise];
-                    cr.attackMs = f[P::ckAttack]; cr.decayMs = f[P::ckDecay]; cr.sustain = f[P::ckSustain]; cr.releaseMs = f[P::ckRelease]; cr.lengthMs = f[P::ckLength];
-                    cr.driveDb = f[P::ckDrive]; cr.shape = f.idx (P::ckShape); cr.clip = f[P::ckClip]; cr.lowDb = f[P::ckLow]; cr.midDb = f[P::ckMid]; cr.highDb = f[P::ckHigh];
-                    cr.bodyStartMs = f[P::bodyAmpDelay] + f[P::bodyAttack];
-                    cr.model = f.idx (P::ckModel); cr.source = f.idx (P::ckSource); cr.ws = f.idx (P::ckWs);          // TRANSIENT CRACK (owner REWORK)
-                    cr.raw = f[P::ckRaw]; cr.position = f[P::ckPosition]; cr.width = f[P::ckWidth]; cr.pitchOff = f[P::ckPitchOff]; cr.pitchEnv = f[P::ckPitchEnv];
-                    cr.asym = f[P::ckAsym]; cr.bpHz = f[P::ckBpHz]; cr.bpWidth = f[P::ckBpWidth]; cr.bpRes = f[P::ckBpRes]; cr.cbody = f[P::ckBody];
-                    cr.punchAmt = f[P::punchLevel] <= -59.9f ? 0.f : juce::jlimit (0.f, 1.25f, dbGain (f[P::punchLevel]));   // CRACK follows the PUNCH
-                    cr.listen = f.idx (P::ckListen);
+                    cookCrackFrame (f, cr);                                              // (shared with the CRACK lane)
                     cfg.crackSolo = cr.on && cr.model == 0 && cr.listen != 0;                          // SOLO SOURCE / DRY / WET / REVERB / FINAL: only the crack
-                    cr.rvOn = f.on (P::ckRvOn); cr.rvRoute = f.idx (P::ckRvRoute); cr.rvMix = f[P::ckRvMix]; cr.rvSize = f[P::ckRvSize];   // CRACK REVERB
-                    cr.rvDecayMs = f[P::ckRvDecay]; cr.rvPreMs = f[P::ckRvPre]; cr.rvEarly = f[P::ckRvEarly]; cr.rvLate = f[P::ckRvLate];
-                    cr.rvDiffusion = f[P::ckRvDiff]; cr.rvDamping = f[P::ckRvDamp]; cr.rvDrive = f[P::ckRvDrive]; cr.rvDriveType = f.idx (P::ckRvDriveType);
-                    cr.rvGate = f.on (P::ckRvGate); cr.rvHpHz = f[P::ckRvHp]; cr.rvLpHz = f[P::ckRvLp]; cr.rvRes = f[P::ckRvRes];
-                    cr.hiGainDb = f[P::ckHiGain]; cr.hiHz = f[P::ckHiFreq];
-                    cr.move.sweep = f[P::ckMvSweep]; cr.move.flange = f[P::ckMvFlange]; cr.move.phaser = f[P::ckMvPhaser];     // CRACK MOVEMENT
-                    cr.move.pitchSt = f[P::ckMvPitch]; cr.move.rateHz = f[P::ckMvRate]; cr.move.timeMs = f[P::ckMvTime];
                 }
                 {                                                                   // PUNCH TYPE CLASSIC (EARLY REWORK, owner 2026-11-16)
                     auto& q = cfg.cpunch;
@@ -1149,28 +1075,9 @@ namespace fge
                 }
                 {                                                                   // PUNCH TYPE RAW (owner 2026-11-21, RAW_PUNCH.md): two architectures, own knobs each
                     auto& q = cfg.rpunch;
-                    q.on = f.idx (P::punchMode) == 6; q.type = f.idx (P::rpType); q.kickMs = cfg.ks.lengthMs;
-                    q.crunchOn = f.on (P::cnOn); q.crunch = f[P::cnCrunch]; q.grit = f[P::cnGrit];   // DYNAMIC DISTORTED CRUNCH
-                    q.crunchTone = f[P::cnTone]; q.bodyFollow = f[P::cnFollow];
-                    q.crunchOffsetMs = f[P::cnOffset]; q.crunchTube = f[P::cnTube];
-                    q.cnSrc = f.idx (P::cnSrc); q.cnSrcMix = f[P::cnSrcMix]; q.cnPitchOff = f[P::cnPitchOff]; q.cnPhaseDeg = f[P::cnPhase];   // RAW CRUNCH spec
-                    q.cnAttackMs = f[P::cnAttack]; q.cnDecayMs = f[P::cnDecay]; q.cnLowCut = f[P::cnLowCut]; q.cnBodyLimit = f[P::cnBodyLimit];
-                    q.cnMidBoost = f[P::cnMidBoost]; q.cnHighCut = f[P::cnHighCut]; q.cnPreEmph = f[P::cnPreEmph]; q.cnWs = f.idx (P::cnWs);
-                    q.cnClip = f[P::cnClip]; q.cnDistMix = f[P::cnDistMix];
+                    q.on = f.idx (P::punchMode) == 6; q.kickMs = cfg.ks.lengthMs;
+                    cookRawPunchFrame (f, q);                                            // (shared with the RAW PUNCH lane)
                     cfg.crunchSolo = f.on (P::cnSolo) && q.crunchOn && f.idx (P::punchMode) == 6;
-                    q.bodyStartMs = f[P::bodyAmpDelay]; q.bodyEndMs = f[P::bodyAmpDelay] + f[P::bodyLen];
-                    if (q.type == 0)
-                    {
-                        q.snap = f[P::rcSnap]; q.crack = f[P::rcCrack]; q.crackDecayMs = f[P::rcCrackDecay]; q.coupling = f[P::rcCoupling];
-                        q.startHz = f[P::rcStart]; q.dropMs = f[P::rcDrop]; q.endSt = f[P::rcEnd]; q.decayMs = f[P::rcDecay]; q.driveDb = f[P::rcDrive];
-                        q.density = f[P::rcDensity]; q.crackHz = f[P::rcCrackHz];
-                    }
-                    else
-                    {
-                        q.snap = f[P::rkSnap]; q.crack = f[P::rkCrack]; q.crackDecayMs = f[P::rkCrackDecay]; q.coupling = f[P::rkCoupling];
-                        q.startHz = f[P::rkStart]; q.dropMs = f[P::rkDrop]; q.endSt = f[P::rkEnd]; q.decayMs = f[P::rkDecay]; q.driveDb = f[P::rkDrive];
-                        q.density = f[P::rkDensity]; q.edge = f[P::rkEdge]; q.tone = f[P::rkTone]; q.dynamic = f[P::rkDynamic];
-                    }
                 }
                 {                                                                   // TAIL RISE (owner 2026-11-21): the window from the BPM GRID (or the kick length)
                     auto& q = cfg.rise;
@@ -1185,23 +1092,8 @@ namespace fge
                 }
                 auto& zp = cfg.zpunch;                                              // PUNCH TYPE ZAAG
                 zp.on = f.idx (P::punchMode) == 4;
-                zp.click = f[P::zgClick]; zp.piep = f[P::zgPiep]; zp.piepHz = f[P::zgPiepHz]; zp.piepMs = f[P::zgPiepMs];
-                zp.trask = f[P::zgTrask]; zp.traskDelay = f[P::zgTraskDelay]; zp.traskMs = f[P::zgTraskMs]; zp.traskTone = f[P::zgTraskTone];
-                zp.pup = f[P::zgPup]; zp.pupHz = f[P::zgPupHz]; zp.pupMs = f[P::zgPupMs]; zp.pupOct = f[P::zgPupOct]; zp.pupDrive = f[P::zgPupDrive];
-                zp.thump = f[P::zgThump]; zp.thumpHz = f[P::zgThumpHz]; zp.thumpMs = f[P::zgThumpMs]; zp.thumpDriveDb = f[P::zgThumpDrive];
-                zp.verb = f[P::zgVerb]; zp.verbDecayMs = f[P::zgVerbDecay]; zp.verbSize = f[P::zgVerbSize]; zp.sendMs = f[P::zgVerbSend]; zp.preMs = f[P::zgVerbPre];
-                zp.gateMs = f[P::zgVerbGate]; zp.dampHz = f[P::zgVerbDamp]; zp.verbLowCut = f[P::zgVerbLowCut];
-                pt.source = f.idx (P::ptSource); pt.startSt = f[P::ptStart]; pt.holdMs = f[P::ptHold]; pt.dropMs = f[P::ptDropTime];
-                pt.rootSt = f[P::ptRoot]; pt.slideSt = f[P::ptSlide];
-                pt.resHz = f[P::ptResFreq]; pt.resQ = f[P::ptResQ]; pt.resAmt = f[P::ptResAmount];
-                pt.revSize = f[P::ptRevSize]; pt.revDecayMs = f[P::ptRevDecay]; pt.preMs = f[P::ptRevPre]; pt.highCut = f[P::ptRevCut]; pt.wet = f[P::ptRevWet];
-                pt.comp = f[P::gtComp]; pt.drive1Db = f[P::ptDrive1]; pt.clip = f[P::ptClip]; pt.drive2Db = f[P::ptDrive2]; pt.asym = f[P::ptAsym];
-                pt.gateMode = f.idx (P::gtGate); pt.curve = f.idx (P::ptGateCurve); pt.div = f.idx (P::gtGateDiv);
-                pt.gateMs = f[P::gtGateLen]; pt.depth = f[P::gtGateDepth]; pt.movement = f[P::ptMovement]; pt.bpm = (float) tempo();
-                pt.filterHz = f[P::gtFilter]; pt.reso = f[P::gtReso]; pt.moveHz = f[P::gtMoveRate]; pt.moveDepth = f[P::gtMoveDepth];
-                pt.low = f[P::ptLow]; pt.lowMid = f[P::ptLowMid]; pt.mid = f[P::ptMid]; pt.high = f[P::ptHigh];
-                pt.monoBelow = f[P::ptMonoBelow]; pt.width = f[P::ptWidth]; pt.side = f[P::ptSide];
-                pt.delayMs = f[P::ptDelay]; pt.attackMs = f[P::ptAttack]; pt.lengthMs = f[P::ptLength]; pt.fadeMs = f[P::ptFade]; pt.growDb = f[P::ptGrow];
+                cookZaagPunchFrame (f, zp);                                          // (shared with the ZAAG PUNCH lane)
+                cookPvcTailFrame (f, pt, (float) tempo());                           // (shared with the PVC TAIL lane)
             }
 
             // CORE MIXER: generator LEVEL x fader x mute / solo x polarity, constant-power pan
@@ -1636,7 +1528,7 @@ namespace fge
         dsp::classicpunch::Unit cpU;
         dsp::rawpunch::Unit rpU;
         dsp::rise::Unit riseU;
-        dsp::lanes::LaneEngine lanesE; const lanes::Data* laneData = nullptr;
+        dsp::lanes::LaneEngine lanesE; const lanes::Data* laneData = nullptr; uint32_t laneHits = 0;
         dsp::front::ClickUnit clkU; dsp::front::TokUnit tokU; dsp::front::SubPunchUnit spkU; dsp::front::CrackUnit crU;
         std::vector<float> atkBuf, crkBuf;                                          // RAW CRACK ENGINE: the RAW ATTACK BUS of this block
         std::vector<float> sendBuf;                                         // ZAAG SEND: TOK + PUNCH of this block -> the ZAAG cascade

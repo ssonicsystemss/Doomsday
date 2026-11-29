@@ -35,19 +35,22 @@ namespace fge::dsp::lanes
                 if (l == nullptr) l = std::make_unique<Lane>();
                 l->work = ParamFrame::defaults();
                 l->fx.prepare (fs);
+                l->fxR.prepare (fs);
+                l->rw.prepare (fs); l->ex.prepare (fs); l->zg.prepare (fs); l->pt.prepare (fs); l->zp.prepare (fs); l->rp.prepare (fs); l->sp.prepare (fs); l->cr.prepare (fs);
                 l->hc.prepare (fs); l->tok.prepare (fs); l->clk.prepare (fs); l->cp.prepare (fs); l->sine.prepare (fs); l->noise.prepare (fs);
                 l->version = ~0u;
             }
             for (auto& g : grp) g.assign ((size_t) maxOsBlock + 8, 0.f);
-            for (auto& g : gstate) { g.dc.hp (fs, 8.0, 0.7071); g.lp1.clear(); g.lp2.clear(); g.dc.clear(); }
+            for (auto& g : grpR) g.assign ((size_t) maxOsBlock + 8, 0.f);
+            for (auto* gsArr : { &gstate, &gstateR }) for (auto& g : *gsArr) { g.dc.hp (fs, 8.0, 0.7071); g.lp1.clear(); g.lp2.clear(); g.dc.clear(); }
             (void) quickTable();
             active = false;
         }
         void setData (const Data* d) { data = d; }
 
-        void trigger (float noteHz, float velocityGain)
+        void trigger (float noteHz, float velocityGain, int midiNote = 33, uint32_t hitCount = 0)
         {
-            note = noteHz; vel = velocityGain; t = 0.0; active = true;
+            note = noteHz; vel = velocityGain; t = 0.0; active = true; noteNum = midiNote; hits = hitCount;
             for (auto& l : lane) l->restart = true;
         }
 
@@ -58,6 +61,7 @@ namespace fge::dsp::lanes
             bool anySolo = false;
             for (int k = 0; k < numSlots; ++k) if (f.idx (slotParam (k, FType)) != fge::lanes::Empty && f.on (slotParam (k, FSolo))) anySolo = true;
             for (auto& g : grp) std::fill (g.begin(), g.begin() + n, 0.f);
+            for (auto& g : grpR) std::fill (g.begin(), g.begin() + n, 0.f);
             const double dt = 1000.0 / fs;
             bool anyPlaying = false;
             for (int k = 0; k < numSlots; ++k)
@@ -75,6 +79,7 @@ namespace fge::dsp::lanes
                 const float pan = f[slotParam (k, FPan)];
                 const float gL = std::sqrt (0.5f * (1.f - pan)) * 1.41421356f, gR = std::sqrt (0.5f * (1.f + pan)) * 1.41421356f;
                 float* gbus = g >= 1 && g <= numGroups ? grp[(size_t) g - 1].data() : nullptr;
+                float* gbusR = g >= 1 && g <= numGroups ? grpR[(size_t) g - 1].data() : nullptr;
                 const float hz = note * std::exp2 (f[slotParam (k, FPitch)] / 12.f);
                 const float aMs = std::max (0.f, f[slotParam (k, FAttack)]), dMs = std::max (1.f, f[slotParam (k, FDecay)]), sus = std::clamp (f[slotParam (k, FSustain)], 0.f, 1.f);
                 for (int i = 0; i < n; ++i)
@@ -83,30 +88,31 @@ namespace fge::dsp::lanes
                     if (ms < 0.f) continue;
                     if (l.restart) { restartUnits (l); l.restart = false; }
                     const float e = env (l, ms, lenMs, relMs, aMs, dMs, sus);
-                    float x = 0.f;
+                    float x = 0.f, y = 0.f;                                       // (stereo: ZAAG / RAW / EXP / PVC / ZAAG PUNCH play wide)
                     if (e > 0.f || ms <= lenMs)
                     {
-                        x = render (l, ms, hz);
-                        if (l.drive > 1.0001f) x = std::tanh (x * l.drive) / std::tanh (std::min (l.drive, 3.f));
-                        if (l.lowOn) x = l.hp2.tick (l.hp1.tick (x));
-                        if (l.highOn) x = l.lp2.tick (l.lp1.tick (x));
-                        x *= e;
+                        render (l, ms, hz, x, y);
+                        if (l.drive > 1.0001f) { const float nd = std::tanh (std::min (l.drive, 3.f)); x = std::tanh (x * l.drive) / nd; y = std::tanh (y * l.drive) / nd; }
+                        if (l.lowOn) { x = l.hp2.tick (l.hp1.tick (x)); y = l.hp2R.tick (l.hp1R.tick (y)); }
+                        if (l.highOn) { x = l.lp2.tick (l.lp1.tick (x)); y = l.lp2R.tick (l.lp1R.tick (y)); }
+                        x *= e; y *= e;
                     }
                     else if (l.fxTailMs <= 0.f) continue;
-                    x = l.fx.process (x);                                         // the lane's FX RACK (after its envelope: a reverb rings on)
+                    x = l.fx.process (x); y = l.fxR.process (y);                  // the lane's FX RACK (after its envelope: a reverb rings on)
                     l.level += (l.levelTarget - l.level) * 0.002f;
-                    x *= l.level * vel;
-                    if (silent || ! std::isfinite (x)) continue;
-                    if (gbus != nullptr) gbus[i] += x;
-                    else { L[i] += x * gL; R[i] += x * gR; }
+                    x *= l.level * vel; y *= l.level * vel;
+                    if (silent || ! std::isfinite (x) || ! std::isfinite (y)) continue;
+                    if (gbus != nullptr) { gbus[i] += x; gbusR[i] += y; }
+                    else { L[i] += x * gL; R[i] += y * gR; }
                 }
             }
-            for (int gi = 0; gi < numGroups; ++gi) mixGroup (gi, f, L, R, n);
+            for (int gi = 0; gi < numGroups; ++gi) { mixGroup (gi, f, grp[(size_t) gi], gstate[(size_t) gi], L, n); mixGroup (gi, f, grpR[(size_t) gi], gstateR[(size_t) gi], R, n); }
             t += (double) n / fs;
             if (! anyPlaying && t > 0.05) active = false;
         }
 
     private:
+        struct GroupState { bq::Biquad lp1, lp2, dc; };
         struct Lane
         {
             ParamFrame work;
@@ -123,7 +129,16 @@ namespace fge::dsp::lanes
             bool lowOn = false, highOn = false;
             bq::Biquad hp1, hp2, lp1, lp2;
             float envLast = 0.f, relFrom = -1.f;
-            FxRack fx; float fxTailMs = 0.f;
+            FxRack fx, fxR; float fxTailMs = 0.f;
+            bq::Biquad hp1R, hp2R, lp1R, lp2R;
+            raw::Settings rwS; raw::Unit rw;
+            exper::Settings exS; exper::Unit ex;
+            zaag::Settings zgS; zaag::Unit zg;
+            pvctail::Settings ptS; pvctail::Unit pt;
+            zaagpunch::Settings zpS; zaagpunch::Unit zp;
+            rawpunch::Settings rpS; rawpunch::Unit rp;
+            front::SubPunchSettings spS; front::SubPunchUnit sp;
+            front::CrackSettings crS; front::CrackUnit cr;
         };
 
         // the lane's frame (stored values + QUICK knobs) -> its engine settings + its chain (per block)
@@ -171,6 +186,23 @@ namespace fge::dsp::lanes
                     q.attackMs = w[P::cpAttack]; q.holdMs = w[P::cpHold]; q.decayMs = w[P::cpDecay]; q.decayCurve = w[P::cpDecayCurve];
                     break;
                 }
+                case fge::lanes::RawTail:  cookRawFrame (w, l.rwS, lenMs); l.rwS.on = true; break;
+                case fge::lanes::ExpTail:  cookExpFrame (w, l.exS, lenMs); l.exS.on = true; break;
+                case fge::lanes::ZaagTail: cookZaagFrame (w, l.zgS); l.zgS.on = true; l.zgS.lengthMs = lenMs; break;
+                case fge::lanes::PvcTail:                                          // (a lane has no KICK BODY bus: that source = the SINE on the note;
+                    cookPvcTailFrame (w, l.ptS, 150.f); l.ptS.on = true;            //  the lane's START / LENGTH = the tail's own timing)
+                    if (l.ptS.source == 0) l.ptS.source = 1;
+                    l.ptS.delayMs = 20.f; l.ptS.lengthMs = lenMs;
+                    break;
+                case fge::lanes::ZaagPunch: cookZaagPunchFrame (w, l.zpS); l.zpS.on = true; break;
+                case fge::lanes::RawPunch: cookRawPunchFrame (w, l.rpS); l.rpS.on = true; l.rpS.kickMs = lenMs; break;
+                case fge::lanes::SubPunch:
+                {
+                    auto& sp = l.spS; sp.on = true; sp.gain = 1.f; sp.startHz = w[P::spkStart]; sp.endHz = w[P::spkEnd]; sp.delayMs = 0.f;
+                    sp.lengthMs = w[P::spkLength]; sp.drive = w[P::spkDrive]; sp.tone = w[P::spkTone];
+                    break;
+                }
+                case fge::lanes::Crack: cookCrackFrame (w, l.crS); l.crS.on = true; l.crS.gain = 1.f; l.crS.punchAmt = 1.f; l.crS.listen = 0; break;
                 case fge::lanes::Sine:  l.snS = { w.idx (P::lsWave), w[P::lsStart], w[P::lsTime], w[P::lsCurve], w[P::lsHarm], w[P::lsPhase] / 360.f }; break;
                 case fge::lanes::Noise: l.nzS = { w.idx (P::lzType), w[P::lzTone], w[P::lzWidth], w[P::lzGrain] }; break;
                 default: return false;
@@ -185,15 +217,15 @@ namespace fge::dsp::lanes
                     fx[(size_t) sl] = { f.idx (base), f[base + 1], f[base + 2], f[base + 3], f[base + 4] };
                     if (fx[(size_t) sl].type == FxReverb && fx[(size_t) sl].mix > 0.f) l.fxTailMs = std::max (l.fxTailMs, fxKnob (FxReverb, 1, fx[(size_t) sl].b).value);
                 }
-                l.fx.cook (fx);
+                l.fx.cook (fx); l.fxR.cook (fx);
             }
             // the lane's own chain
             const float dDb = f[slotParam (k, FDrive)];
             l.drive = std::pow (10.f, dDb / 20.f);
             const float lc = f[slotParam (k, FLowCut)], hc = f[slotParam (k, FHighCut)];
             l.lowOn = lc > 10.5f; l.highOn = hc < 19900.f;
-            if (l.lowOn) { l.hp1.hp (fs, lc, 0.5412); l.hp2.hp (fs, lc, 1.3066); }
-            if (l.highOn) { const double h = std::min ((double) hc, fs * 0.45); l.lp1.lp (fs, h, 0.5412); l.lp2.lp (fs, h, 1.3066); }
+            if (l.lowOn) { l.hp1.hp (fs, lc, 0.5412); l.hp2.hp (fs, lc, 1.3066); l.hp1R.hp (fs, lc, 0.5412); l.hp2R.hp (fs, lc, 1.3066); }
+            if (l.highOn) { const double h = std::min ((double) hc, fs * 0.45); l.lp1.lp (fs, h, 0.5412); l.lp2.lp (fs, h, 1.3066); l.lp1R.lp (fs, h, 0.5412); l.lp2R.lp (fs, h, 1.3066); }
             const float lv = f[slotParam (k, FLevel)];
             l.levelTarget = lv <= -59.9f ? 0.f : std::pow (10.f, lv / 20.f);
             if (l.restart) l.level = l.levelTarget;
@@ -203,7 +235,10 @@ namespace fge::dsp::lanes
 
         void restartUnits (Lane& l)
         {
-            l.fx.reset();
+            l.fx.reset(); l.fxR.reset();
+            l.rw.reset(); l.zg.reset(); l.pt.reset(); l.zp.reset(); l.rp.reset(); l.sp.reset(); l.cr.reset();
+            l.ex.resetFor (l.exS); l.ex.seedFor (noteNum, l.exS.fixedSeed, hits);
+            for (auto* b : { &l.hp1R, &l.hp2R, &l.lp1R, &l.lp2R }) b->clear();
             l.hc.reset(); l.tok.reset(); l.clk.reset(); l.cp.reset(); l.sine.reset (l.snS); l.noise.reset();
             for (auto* b : { &l.hp1, &l.hp2, &l.lp1, &l.lp2 }) b->clear();
             l.envLast = 0.f; l.relFrom = -1.f; l.level = l.levelTarget;
@@ -228,24 +263,31 @@ namespace fge::dsp::lanes
             return e;
         }
 
-        float render (Lane& l, float ms, float hz)
+        void render (Lane& l, float ms, float hz, float& x, float& y)
         {
             switch (l.type)
             {
-                case fge::lanes::Hardcore:     return l.hc.process (l.hcS, ms, hz);
-                case fge::lanes::Tok:          return l.tok.process (l.tkS, ms, hz);
-                case fge::lanes::Click:        return l.clk.process (l.ckS, ms);
-                case fge::lanes::ClassicPunch: return l.cp.process (l.cpS, ms, hz);
-                case fge::lanes::Sine:         return l.sine.process (l.snS, ms, hz);
-                case fge::lanes::Noise:        return l.noise.process (l.nzS);
-                default:           return 0.f;
+                case fge::lanes::Hardcore:     x = y = l.hc.process (l.hcS, ms, hz); break;
+                case fge::lanes::Tok:          x = y = l.tok.process (l.tkS, ms, hz); break;
+                case fge::lanes::Click:        x = y = l.clk.process (l.ckS, ms); break;
+                case fge::lanes::ClassicPunch: x = y = l.cp.process (l.cpS, ms, hz); break;
+                case fge::lanes::Sine:         x = y = l.sine.process (l.snS, ms, hz); break;
+                case fge::lanes::Noise:        x = y = l.noise.process (l.nzS); break;
+                case fge::lanes::RawTail:      l.rw.process (l.rwS, ms, hz, x, y); break;
+                case fge::lanes::ExpTail:      l.ex.process (l.exS, ms, hz, x, y); break;
+                case fge::lanes::ZaagTail:     l.zg.process (l.zgS, ms, hz, x, y); break;
+                case fge::lanes::PvcTail:      l.pt.process (l.ptS, 0.f, ms, hz, x, y); break;
+                case fge::lanes::ZaagPunch:    l.zp.process (l.zpS, ms, hz, x, y); break;
+                case fge::lanes::RawPunch:     x = y = l.rp.process (l.rpS, ms, hz) + l.rp.lastCrunch(); break;
+                case fge::lanes::SubPunch:     x = y = l.sp.process (l.spS, ms); break;
+                case fge::lanes::Crack:        x = y = l.cr.process (l.crS, ms, 0.f, hz * 8.f, 0.f, hz); break;
+                default:                       x = y = 0.f;
             }
         }
 
         // a GROUP: the summed lanes through ONE drive (SOFT / HARD / TUBE / FOLD + ASYMMETRY) -> TONE (low-pass) -> LEVEL -> the mix
-        void mixGroup (int gi, const ParamFrame& f, float* L, float* R, int n)
+        void mixGroup (int gi, const ParamFrame& f, std::vector<float>& b, GroupState& gs, float* out1, int n)
         {
-            auto& b = grp[(size_t) gi];
             bool any = false;
             for (int i = 0; i < n && ! any; ++i) any = b[(size_t) i] != 0.f;
             if (! any) return;
@@ -253,7 +295,6 @@ namespace fge::dsp::lanes
             const int shape = f.idx (groupParam (gi, 1));
             const float tone = f[groupParam (gi, 3)], lv = f[groupParam (gi, 4)];
             const float out = lv <= -59.9f ? 0.f : std::pow (10.f, lv / 20.f);
-            auto& gs = gstate[(size_t) gi];
             const bool lpOn = tone < 19900.f;
             if (lpOn) { const double h = std::min ((double) tone, fs * 0.45); gs.lp1.lp (fs, h, 0.5412); gs.lp2.lp (fs, h, 1.3066); }
             for (int i = 0; i < n; ++i)
@@ -269,17 +310,18 @@ namespace fge::dsp::lanes
                 x = gs.dc.tick (x);
                 if (lpOn) x = gs.lp2.tick (gs.lp1.tick (x));
                 x *= out;
-                L[i] += x; R[i] += x;
+                out1[i] += x;
             }
         }
 
-        struct GroupState { bq::Biquad lp1, lp2, dc; };
         double fs = 48000.0, t = 0.0;
         float note = 55.f, vel = 1.f;
         bool active = false;
         const Data* data = nullptr;
         std::array<std::unique_ptr<Lane>, numSlots> lane {};
         std::array<std::vector<float>, numGroups> grp {};
-        std::array<GroupState, numGroups> gstate {};
+        std::array<GroupState, numGroups> gstate {}, gstateR {};
+        std::array<std::vector<float>, numGroups> grpR {};
+        int noteNum = 33; uint32_t hits = 0;
     };
 }

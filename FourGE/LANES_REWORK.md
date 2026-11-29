@@ -103,3 +103,9 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   + przyciski FX / MOD na ścieżce. FX = własny rack każdego LANE: 6 slotów, typ w slocie (DRIVE / HARD CLIP / TUBE / FOLD / BITCRUSH /
   LOW-PASS / HIGH-PASS / BAND-PASS / EQ BELL / COMPRESSOR / REVERB / FAST DIST), 3 gałki + MIX, kolejność = slot (przenoszenie ↑ ↓).
   Parametry `ln<k>_fx<s>_type / _a / _b / _c / _mix` (automatyzowalne). MOD = sloty mod matrix z celem w tym LANE + dodawanie.
+- **Stare silniki jako LANE (2026-11-29, owner: „w lanes musi być możliwość wykręcenia wszystkich rzeczy które wcześniej używaliśmy”):**
+  typy RAW TAIL / ZAAG TAIL / EXP TAIL / PVC TAIL / ZAAG PUNCH / RAW PUNCH / SUB PUNCH / CRACK (ten sam kod: `DSP/EngineCook.h`
+  `cookRawFrame` / `cookExpFrame` / `cookZaagFrame` / `cookPvcTailFrame` / `cookZaagPunchFrame` / `cookRawPunchFrame` / `cookCrackFrame`,
+  wyciągnięte z `Engine::cook`). LANE stereo (łańcuch, FX, grupy). PVC TAIL w LANE: źródło KICK BODY = SINE (LANE nie ma szyny BODY).
+  FX: typ DIST (POOL) = `dist::transfer` strony DIST (9 krzywych). Dalej: CLASSIC KICK (cały dawny kick w jednym LANE: SCREECH / SMP /
+  LAYERS / OSC / generatory części).

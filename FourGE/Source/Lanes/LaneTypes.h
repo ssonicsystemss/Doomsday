@@ -11,13 +11,13 @@
 
 namespace fge::lanes
 {
-    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, NumTypes };
+    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, RawTail, ZaagTail, ExpTail, PvcTail, ZaagPunch, RawPunch, SubPunch, Crack, NumTypes };
     inline constexpr int numSlots = 16, numQuick = 8, numGroups = 4;
 
     struct TypeDesc
     {
         const char* name;
-        const char* prefixes[3];                // the registry IDs this type stores per lane (its own engine's parameters)
+        const char* prefixes[4];                // the registry IDs this type stores per lane (its own engine's parameters)
         const char* quick[numQuick];            // the 8 QUICK knobs (nullptr = none)
         float defLength;                        // a new lane's LENGTH (ms)
     };
@@ -25,13 +25,22 @@ namespace fge::lanes
     inline const std::array<TypeDesc, NumTypes>& types()
     {
         static const std::array<TypeDesc, NumTypes> t {{
-            { "EMPTY",         { nullptr, nullptr, nullptr }, { nullptr }, 400.f },
-            { "SINE",          { "ls_", nullptr, nullptr },   { "ls_start", "ls_time", "ls_curve", "ls_harm", "ls_wave", "ls_phase", nullptr, nullptr }, 400.f },
-            { "NOISE",         { "lz_", nullptr, nullptr },   { "lz_tone", "lz_width", "lz_grain", "lz_type", nullptr, nullptr, nullptr, nullptr }, 80.f },
-            { "CLICK",         { "clk_", nullptr, nullptr },  { "clk_type", "clk_pitch", "clk_length", "clk_decay", "clk_tone", "clk_drive", "clk_mix", nullptr }, 30.f },
-            { "TOK",           { "tk_", nullptr, nullptr },   { "tk_type", "tk_tune", "tk_length", "tk_peak", "tk_fade", "tk_tone", "tk_penv_start", "tk_drive" }, 80.f },
-            { "HARDCORE",      { "hc_", nullptr, nullptr },   { "hc_src", "hc_drop", "hc_time", "hc_d1", "hc_d2", "hc_ms_mix", "hc_pn_mix", "hc_rv_mix" }, 400.f },
-            { "CLASSIC PUNCH", { "cp_", nullptr, nullptr },   { "cp_shape", "cp_start", "cp_hit", "cp_drop", "cp_sat", "cp_trans", "cp_res", "cp_decay" }, 120.f },
+            { "EMPTY",         { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 400.f },
+            { "SINE",          { "ls_", nullptr, nullptr, nullptr },   { "ls_start", "ls_time", "ls_curve", "ls_harm", "ls_wave", "ls_phase", nullptr, nullptr }, 400.f },
+            { "NOISE",         { "lz_", nullptr, nullptr, nullptr },   { "lz_tone", "lz_width", "lz_grain", "lz_type", nullptr, nullptr, nullptr, nullptr }, 80.f },
+            { "CLICK",         { "clk_", nullptr, nullptr, nullptr },  { "clk_type", "clk_pitch", "clk_length", "clk_decay", "clk_tone", "clk_drive", "clk_mix", nullptr }, 30.f },
+            { "TOK",           { "tk_", nullptr, nullptr, nullptr },   { "tk_type", "tk_tune", "tk_length", "tk_peak", "tk_fade", "tk_tone", "tk_penv_start", "tk_drive" }, 80.f },
+            { "HARDCORE",      { "hc_", nullptr, nullptr, nullptr },   { "hc_src", "hc_drop", "hc_time", "hc_d1", "hc_d2", "hc_ms_mix", "hc_pn_mix", "hc_rv_mix" }, 400.f },
+            { "CLASSIC PUNCH", { "cp_", nullptr, nullptr, nullptr },   { "cp_shape", "cp_start", "cp_hit", "cp_drop", "cp_sat", "cp_trans", "cp_res", "cp_decay" }, 120.f },
+            // the engines of the old fixed-part kick, each one a lane (owner 2026-11-29: "w lanes musi być możliwość wykręcenia wszystkich rzeczy")
+            { "RAW TAIL",      { "rw_", "tl_", nullptr, nullptr }, { "rw_start", "rw_drop", "rw_d1_drive", "rw_d2_drive", "rw_growl_db", "tl_drive", "tl_tone", "tl_movement" }, 400.f },
+            { "ZAAG TAIL",     { "zg_", nullptr, nullptr, nullptr }, { "zg_start", "zg_drop", "zg_zaag", "zg_grit", "zg_resonance", "zg_movement", "zg_character", "zg_crush" }, 400.f },
+            { "EXP TAIL",      { "ex_", "tl_", nullptr, nullptr }, { "ex_osc", "ex_start", "ex_pitch_time", "ex_fm_amount", "ex_noise_level", "tl_drive", "tl_chaos", "tl_space" }, 400.f },
+            { "PVC TAIL",      { "pt_", "gt_", nullptr, nullptr }, { "pt_source", "pt_start", "pt_drop_time", "pt_drive1", "pt_drive2", "pt_res_amount", "gt_gate", "gt_filter" }, 400.f },
+            { "ZAAG PUNCH",    { "zg_", nullptr, nullptr, nullptr }, { "zg_click", "zg_piep", "zg_trask", "zg_pup", "zg_thump", "zg_verb", "zg_piep_hz", "zg_thump_hz" }, 150.f },
+            { "RAW PUNCH",     { "rp_", "rc_", "rk_", "cn_" }, { "rp_type", "rc_snap", "rc_crack", "rc_start", "rc_drop", "rc_decay", "rc_drive", "rc_density" }, 150.f },
+            { "SUB PUNCH",     { "spk_", nullptr, nullptr, nullptr }, { "spk_start", "spk_end", "spk_length", "spk_drive", "spk_tone", nullptr, nullptr, nullptr }, 120.f },
+            { "CRACK",         { "cr_", nullptr, nullptr, nullptr }, { "cr_model", "cr_raw", "cr_width", "cr_pitch_off", "cr_ws", "cr_bp_freq", "cr_rv_mix", "cr_hi_gain" }, 60.f },
         }};
         return t;
     }

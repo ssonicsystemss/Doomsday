@@ -184,6 +184,24 @@ namespace fge::kv
         if (f.on (P::lanesOn)) mutateLanes (f, s, r);                            // LANES: the lanes' knobs too
         return f;
     }
+    // RANDOMIZE in LANE MODE: every lane's knobs rolled under the DNA (KEEP parts stay), one undo step; the lanes' types / order stay
+    inline void randomizeLanes (GeProcessor& p)
+    {
+        auto s = load (p);
+        s.seed = s.seed % 9999 + 1; save (p, s);
+        for (auto& m : s.mode) if (m == Evolve) m = Free;                             // (RANDOMIZE = free within each part; KEEP stays kept)
+        s.variation = juce::jmax (0.35f, s.variation);
+        const auto base = p.frame();
+        auto f = base;
+        juce::Random r ((juce::int64) s.seed * 7919 + 101);
+        mutateLanes (f, s, r);
+        p.undo.beginNewTransaction ("Randomize");
+        for (int i = P::ln1Type; i <= P::lg4Level; ++i) if (std::abs (f[i] - base[i]) > 1.0e-6f) p.setParamInUndoStep (def (i).id, f[i]);
+        for (int k = 0; k < fge::lanes::numSlots; ++k)
+            for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl)
+                for (int a = 0; a < 5; ++a) { const int i = fge::lanes::fxParam (k, sl) + a; if (std::abs (f[i] - base[i]) > 1.0e-6f) p.setParamInUndoStep (def (i).id, f[i]); }
+    }
+
     // NEW KICK IN STYLE: built from scratch within the STYLE - its template (generators, pitch drop, distortion chain ...) + a roll of its
     // ranges. Your LENGTH / KICK END / macros / global stay (the style never sets lengths); nothing of the BASE's character is kept.
     inline ParamFrame freshOne (const ParamFrame& current, int style, uint32_t seed)

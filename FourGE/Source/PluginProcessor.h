@@ -173,6 +173,7 @@ public:
     static float slotMin (int slot) { return fge::env::isBipolar (slot) ? -1.f : 0.f; }
     int auditionNote = 31;          // G1 in FL (49 Hz)
     // ---- LANES (LANES_REWORK.md): the KICK PATCH = up to 16 lanes (message thread; each call = one undo step)
+    int laneAddTemplate (int index)       { undo.beginNewTransaction ("Add lane"); return fge::lanepatch::addTemplate (apvts, index, &undo); }
     int laneAdd (int type)                { undo.beginNewTransaction ("Add lane"); return fge::lanepatch::add (apvts, type, &undo); }
     int laneDuplicate (int slot)          { undo.beginNewTransaction ("Duplicate lane"); return fge::lanepatch::duplicate (apvts, slot, &undo); }
     void laneRemove (int slot)            { undo.beginNewTransaction ("Delete lane"); fge::lanepatch::remove (apvts, slot, &undo); }

@@ -782,15 +782,22 @@ namespace fge::gui
             rebuildInspector(); repaint();
         }
 
-        void addMenu()
+        void addMenu()                                                    // by ROLE (owner 2026-11-29): every way to build a kick
         {
             juce::PopupMenu m;
-            for (int t = 1; t < fge::lanes::NumTypes; ++t) m.addItem (t, fge::lanes::type (t).name);
-            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn), [safe = juce::Component::SafePointer<LanePatchView> (this)] (int t)
+            const auto& tp = fge::lanepatch::templates();
+            juce::StringArray roles;
+            for (auto& t : tp) roles.addIfNotAlreadyThere (t.role);
+            for (auto& r : roles)
             {
-                if (safe == nullptr || t <= 0) return;
-                if (! safe->proc.apvts.getRawParameterValue ("lanes_on")->load()) if (auto* p = safe->proc.apvts.getParameter ("lanes_on")) p->setValueNotifyingHost (1.f);
-                if (const int k = safe->proc.laneAdd (t); k >= 0) safe->select (k);
+                juce::PopupMenu sub;
+                for (size_t i = 0; i < tp.size(); ++i) if (r == tp[i].role) sub.addItem ((int) i + 1, tp[i].label);
+                m.addSubMenu (r, sub);
+            }
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn), [safe = juce::Component::SafePointer<LanePatchView> (this)] (int r)
+            {
+                if (safe == nullptr || r <= 0) return;
+                if (const int k = safe->proc.laneAddTemplate (r - 1); k >= 0) safe->select (k);
             });
         }
 

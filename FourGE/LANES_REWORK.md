@@ -123,3 +123,8 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
     dowolna wartość silnika na K1..K8 (`lanepatch::assignQuick`, stan „q<n>”, `SlotData::qOv`).
   - Procesor ~1.6 MB: RenderTest sam podnosi stos do 1 GB (re-exec).
   - Dalej: menu „+ Add lane” po rolach z szablonami, STYLE = szablon LANE, RANDOMIZE + makra na LANE, KICK END / HUMANIZE / LENGTH.
+  - **Zrobione (ten sam dzień):** „+ Add lane” po ROLACH z szablonami (`lanepatch::templates()` / `addTemplate`), STYLE w LANE MODE =
+    styl → `convertOldKick()` (podgląd gra styl), RANDOMIZE w LANE MODE = `kv::randomizeLanes` (DNA: KEEP zostaje), MAKRA na LANE (IMPACT /
+    BODY / TAIL / WEIGHT / SCREAM = poziom roli +6 dB, GRIT = drive +18 dB, PITCH = +12 st, CHAOS = dryf na uderzenie; `lanes::roleOf`),
+    KICK END = NOTE (`LaneEngine::noteOff`, CLASSIC: `release`), HUMANIZE / velocity jak w starym kicku. RenderTest: `main` mały,
+    ciało testów w `realMain` (ramka > 8 MB).

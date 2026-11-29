@@ -1968,6 +1968,7 @@ void GeCanvas::chooseStyle (int st, bool keepMine)
     if (! isPositiveAndBelow (st, (int) fge::style::NumStyles)) return;
     const auto r = fge::style::apply (proc, st, keepMine);
     proc.apvts.state.setProperty ("vrStyle", st, nullptr);                        // RANDOMIZE stays in the chosen style
+    if (raw (proc, P::lanesOn) > 0.5f) { proc.convertOldKick(); proc.undoManager()->clearUndoHistory(); }   // LANE MODE: the style = a starting patch of lanes
     styleMsg = fge::style::names()[st] + ": " + String (r.changed) + " settings set" + (r.kept > 0 ? ", " + String (r.kept) + " of your changes kept" : String());
     styleMsgTime = Time::getMillisecondCounter();
     if (isShowing())
@@ -1985,6 +1986,7 @@ void GeCanvas::previewStyle (int st)
     auto snap = proc.exportSnapshot();
     GeProcessor* pr = &proc;
     snap.f = fge::style::onFrame (snap.f, st, [pr] (int i) { return pr->isTouched (i); });
+    snap.f[P::lanesOn] = 0.f;                                                          // (LANE MODE: the preview plays the style's kick, as it will be converted)
     fge::dsp::xport::Spec spec; spec.note = proc.auditionNote; spec.rate = 44100.0; spec.seed = snap.presetSeed;
     const double host = proc.getSampleRate() > 0 ? proc.getSampleRate() : 44100.0;
     auto life = alive;

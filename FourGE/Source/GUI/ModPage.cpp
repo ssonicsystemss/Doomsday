@@ -329,7 +329,7 @@ namespace fge::gui
         routingTg.onClick = [this] { saveVariant(); };
         rndGo.setTooltip ("A new seed and a new kick (one undo step; the level stays the same).");
         rndRegen.setTooltip ("Back to the sound before the last RANDOMIZE and the same seed with the settings now (try another STYLE / AMOUNT).");
-        rndGo.onClick = [this] { fge::variant::randomize (proc); loadVariant(); };
+        rndGo.onClick = [this] { proc.randomizeSound(); loadVariant(); };   // (LANE MODE: the lanes)
         rndRegen.onClick = [this] { fge::variant::apply (proc, fge::variant::load (proc), true); };
         doomsday::flat::FlatLookAndFeel::makePrimary (rndGo);
         for (Component* c : std::initializer_list<Component*> { &storeA, &storeB, &macroBox, &macroLearn, &styleBox, &scopeBox, &amountSl, &seedSl, &routingTg, &rndGo, &rndRegen })

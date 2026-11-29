@@ -653,8 +653,6 @@ namespace fge
 
         void trigger (int note, float velocity)
         {
-            if (frame.on (P::lanesOn)) lanesE.trigger (440.f * std::exp2 ((float) (note - 69) / 12.f) * std::exp2 (frame[P::peFine] / 1200.f), 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)), note, (uint32_t) ++laneHits);
-            if (frame.on (P::lanesOn)) { for (auto& c : cls) c.pending = true; classicMs = 0.0; classicNote = note; classicVel = 1.f - frame[P::coreVelocity] * (1.f - juce::jlimit (0.f, 1.f, velocity)); }
             const bool poly = frame.idx (P::coreVoice) == 1;
             float ph[dsp::NumParts];
             KickVoice* newest = nullptr;
@@ -677,6 +675,12 @@ namespace fge
                 const uint32_t h = (uint32_t) counter * 0x9E3779B1u + cfg.seedSalt * 0x85EBCA77u + 0x27d4eb2fu;
                 cfg.humanPitch = std::exp2 (hz * 12.f * rnd (h) / 1200.f);
                 velGain *= juce::Decibels::decibelsToGain (hz * 0.8f * rnd (h ^ 0x5bd1e995u));
+            }
+            if (frame.on (P::lanesOn))                                       // LANES: the same velocity / HUMANIZE as the old kick
+            {
+                lanesE.trigger (440.f * std::exp2 ((float) (note - 69) / 12.f) * std::exp2 (frame[P::peFine] / 1200.f) * cfg.humanPitch, velGain, note, (uint32_t) ++laneHits);
+                for (auto& c : cls) c.pending = true;
+                classicMs = 0.0; classicNote = note; classicVel = velGain;
             }
             slot->trigger (note, velGain, cfg, ph, ++counter, legatoMs, clockSec, (uint32_t) counter + cfg.seedSalt * 0x9E3779B1u);
             shaper.hit();
@@ -705,6 +709,11 @@ namespace fge
         }
         void release (int note)
         {
+            if (frame.on (P::lanesOn) && frame.idx (P::coreNoteCut) >= 1 && (note < 0 || note >= 128 || keyDown[(size_t) note] <= 1))   // LANES: KICK END = NOTE
+            {
+                lanesE.noteOff();
+                for (auto& ce : classicE) if (ce != nullptr) ce->release (-1);
+            }
             if (note >= 0 && note < 128)
             {
                 if (keyDown[(size_t) note] > 1) { --keyDown[(size_t) note]; return; }   // another note-on of this key is still held

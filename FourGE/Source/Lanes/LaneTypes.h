@@ -57,6 +57,19 @@ namespace fge::lanes
     }
     inline const TypeDesc& type (int t) { return types()[(size_t) std::clamp (t, 0, NumTypes - 1)]; }
 
+    // the ROLE of a lane type in the kick (the 8 MACROS and KICK VARIATION use it): 0 PUNCH 1 BODY 2 TAIL 3 WEIGHT 4 SCREECH, -1 none
+    inline int roleOf (int type)
+    {
+        switch (type)
+        {
+            case ClassicPunch: case ZaagPunch: case RawPunch: case Tok: case Click: case Crack: case PartPunch: return 0;
+            case Crunch: case PartBody: case Noise: return 1;
+            case Hardcore: case RawTail: case ZaagTail: case ExpTail: case PvcTail: case PartTail: return 2;
+            case Sine: case SubPunch: case PartSub: return 3;
+            case Screech: return 4;
+            default: return -1;
+        }
+    }
     // does a registry parameter belong to a type (its stored, per-lane parameters)?
     inline bool belongs (int type, const char* id)
     {

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include <set>
 #include "Presets/VariantRandomizer.h"
+#include "Presets/KickVariation.h"
 #include "GUI/PluginEditor.h"
 #include "Presets/FactoryPresets.h"
 
@@ -543,7 +544,11 @@ void GeProcessor::setStateInformation (const void* data, int size) { doomsday::P
 
 // RANDOM (simple, module 01): musical ranges for the sound-design parameters only - never the mixer / master / mute / solo.
 // The full randomizer (modes / styles / LOCK / seed) is module 09.
-void GeProcessor::randomizeSound() { fge::variant::randomize (*this); }      // module 09: the VARIANT RANDOMIZER (style / scope / locks / seed)
+void GeProcessor::randomizeSound()                                      // module 09: the VARIANT RANDOMIZER; LANE MODE: the lanes' knobs (owner 2026-11-29)
+{
+    if (apvts.getRawParameterValue ("lanes_on")->load() > 0.5f) { fge::kv::randomizeLanes (*this); return; }
+    fge::variant::randomize (*this);
+}      // module 09: the VARIANT RANDOMIZER (style / scope / locks / seed)
 
 AudioProcessorEditor* GeProcessor::createEditor() { return new GeEditor (*this); }
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new GeProcessor(); }

@@ -125,6 +125,54 @@ namespace fge::lanepatch
         return true;
     }
 
+    // ---- + ADD LANE by ROLE (owner 2026-11-29 "add lane musi mieć wszystkie opcje budowy kicka: punch, crunch, tok, click ..."):
+    //      every lane type under the role it plays in the kick, plus ready starting points (a SINE as a sub / bass / body / punch hit, a NOISE as the "cz")
+    struct LaneTemplate { const char* role; const char* label; int type; std::vector<std::pair<int, float>> core; std::vector<std::pair<const char*, float>> vals; };
+    inline const std::vector<LaneTemplate>& templates()
+    {
+        static const std::vector<LaneTemplate> t {
+            { "PUNCH", "Punch hit (sine drop)", Sine, { { FLength, 70.f }, { FRelease, 10.f } }, { { "ls_start", 36.f }, { "ls_time", 12.f }, { "ls_harm", 0.4f } } },
+            { "PUNCH", "Classic punch (EARLY)", ClassicPunch, {}, {} },
+            { "PUNCH", "Raw punch", RawPunch, {}, {} },
+            { "PUNCH", "Zaag punch", ZaagPunch, {}, {} },
+            { "PUNCH", "Punch (classic generator)", PartPunch, {}, {} },
+            { "PUNCH", "Sub punch", SubPunch, {}, {} },
+            { "TOK", "Tok", Tok, {}, {} },
+            { "CLICK", "Click", Click, {}, {} },
+            { "CLICK", "Hard click (the \"T\")", Click, { { FLength, 12.f }, { FRelease, 3.f } }, { { "clk_type", 1.f }, { "clk_length", 8.f } } },
+            { "CRACK", "Crack", Crack, {}, {} },
+            { "CRUNCH", "Crunch (raw)", Crunch, {}, {} },
+            { "CRUNCH", "CZ noise (dark, grainy)", Noise, { { FLength, 120.f }, { FRelease, 40.f } }, { { "lz_tone", 1500.f }, { "lz_grain", 0.3f } } },
+            { "BODY", "Body (sine, an octave up)", Sine, { { FLength, 160.f }, { FRelease, 30.f } }, { { "ls_start", 12.f }, { "ls_time", 60.f } } },
+            { "BODY", "Body (classic generator)", PartBody, {}, {} },
+            { "TAIL", "Hardcore tail", Hardcore, {}, {} },
+            { "TAIL", "Raw tail", RawTail, {}, {} },
+            { "TAIL", "Zaag tail", ZaagTail, {}, {} },
+            { "TAIL", "Experimental tail", ExpTail, {}, {} },
+            { "TAIL", "PVC tail", PvcTail, {}, {} },
+            { "TAIL", "Tail (classic generator)", PartTail, {}, {} },
+            { "SUB", "Sub (clean sine)", Sine, { { FLength, 400.f }, { FAttack, 5.f } }, {} },
+            { "SUB", "Sub (classic generator)", PartSub, {}, {} },
+            { "BASS", "Bass under the tail (warm)", Sine, { { FStart, 60.f }, { FLength, 270.f }, { FAttack, 25.f }, { FLevel, -6.f } }, { { "ls_wave", 1.f }, { "ls_harm", 0.3f } } },
+            { "SCREECH", "Screech", Screech, {}, {} },
+            { "NOISE", "Noise", Noise, {}, {} },
+            { "SAMPLE", "Samples + layers", Samples, {}, {} },
+            { "FULL KICK", "Classic kick (the whole old kick)", ClassicKick, {}, {} },
+        };
+        return t;
+    }
+    inline int addTemplate (juce::AudioProcessorValueTreeState& s, int index, juce::UndoManager* um)
+    {
+        if (index < 0 || index >= (int) templates().size()) return -1;
+        const auto& t = templates()[(size_t) index];
+        const int k = add (s, t.type, um);
+        if (k < 0) return -1;
+        for (auto& [f, v] : t.core) setParam (s, slotParam (k, f), v);
+        for (auto& [id, v] : t.vals) setValue (s, k, id, v, um);
+        laneTree (s, k, true, um).setProperty ("name", juce::String (t.label).toUpperCase(), um);
+        return k;
+    }
+
     // ---- CONVERT an old fixed-part kick into LANES (owner 2026-11-29 "stare presety przekonwertuj do lane mode"): every engine of the old kick
     //      becomes its own lane with its values (HARDCORE / RAW / ZAAG / EXP tail, CLASSIC / RAW / ZAAG punch, TOK, CLICK, SUB PUNCH, CRACK),
     //      the classic generators become PART lanes (PUNCH / BODY / TAIL / SUB (CLASSIC) - they keep their pages), SCREECH and the

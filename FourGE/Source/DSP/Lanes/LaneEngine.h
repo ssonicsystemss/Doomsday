@@ -50,10 +50,11 @@ namespace fge::dsp::lanes
 
         void trigger (float noteHz, float velocityGain, int midiNote = 33, uint32_t hitCount = 0)
         {
-            note = noteHz; vel = velocityGain; t = 0.0; active = true; noteNum = midiNote; hits = hitCount;
+            note = noteHz; vel = velocityGain; t = 0.0; active = true; noteNum = midiNote; hits = hitCount; relAtMs = -1.f;
             for (auto& l : lane) l->restart = true;
         }
 
+        void noteOff() { if (active && relAtMs < 0.f) relAtMs = (float) (t * 1000.0); }       // KICK END = NOTE: every lane releases now
         // adds the lanes into L / R (n samples at the oversampled rate); f = the plugin's frame (the lane slots' own knobs)
         void process (const ParamFrame& f, float* L, float* R, int n)
         {
@@ -71,7 +72,7 @@ namespace fge::dsp::lanes
                 if (type == fge::lanes::Empty) { l.type = fge::lanes::Empty; continue; }
                 if (! cook (l, k, type, f)) continue;
                 const bool silent = f.on (slotParam (k, FMute)) || (anySolo && ! f.on (slotParam (k, FSolo)));
-                const float startMs = f[slotParam (k, FStart)], lenMs = f[slotParam (k, FLength)];
+                const float startMs = f[slotParam (k, FStart)], lenMs = relAtMs >= 0.f ? std::min (f[slotParam (k, FLength)], std::max (0.f, relAtMs - startMs)) : f[slotParam (k, FLength)];
                 const float relMs = std::max (1.f, f[slotParam (k, FRelease)]);
                 if ((float) (t * 1000.0) > startMs + lenMs + relMs * 5.f + l.fxTailMs) continue;   // (this lane is over - its FX tail too)
                 anyPlaying = true;
@@ -80,7 +81,9 @@ namespace fge::dsp::lanes
                 const float gL = std::sqrt (0.5f * (1.f - pan)) * 1.41421356f, gR = std::sqrt (0.5f * (1.f + pan)) * 1.41421356f;
                 float* gbus = g >= 1 && g <= numGroups ? grp[(size_t) g - 1].data() : nullptr;
                 float* gbusR = g >= 1 && g <= numGroups ? grpR[(size_t) g - 1].data() : nullptr;
-                const float hz = note * std::exp2 (f[slotParam (k, FPitch)] / 12.f);
+                const float chaos = f[P::macro_chaos];                       // MACROS (LANE MODE): PITCH = the whole kick up to +12 st, CHAOS = a per-hit drift
+                const float jit = chaos > 0.f ? chaos * (float) ((((hits * 2654435761u) ^ (uint32_t) (k * 40503)) >> 8 & 0xffff) / 32767.5 - 1.0) : 0.f;
+                const float hz = note * std::exp2 ((f[slotParam (k, FPitch)] + 12.f * f[P::macro_pitch] + 0.5f * jit) / 12.f);
                 const float aMs = std::max (0.f, f[slotParam (k, FAttack)]), dMs = std::max (1.f, f[slotParam (k, FDecay)]), sus = std::clamp (f[slotParam (k, FSustain)], 0.f, 1.f);
                 for (int i = 0; i < n; ++i)
                 {
@@ -221,14 +224,17 @@ namespace fge::dsp::lanes
                 l.fx.cook (fx); l.fxR.cook (fx);
             }
             // the lane's own chain
-            const float dDb = f[slotParam (k, FDrive)];
+            const float dDb = f[slotParam (k, FDrive)] + 18.f * f[P::macro_grit];              // MACRO GRIT: every lane's drive
             l.drive = std::pow (10.f, dDb / 20.f);
             const float lc = f[slotParam (k, FLowCut)], hc = f[slotParam (k, FHighCut)];
             l.lowOn = lc > 10.5f; l.highOn = hc < 19900.f;
             if (l.lowOn) { l.hp1.hp (fs, lc, 0.5412); l.hp2.hp (fs, lc, 1.3066); l.hp1R.hp (fs, lc, 0.5412); l.hp2R.hp (fs, lc, 1.3066); }
             if (l.highOn) { const double h = std::min ((double) hc, fs * 0.45); l.lp1.lp (fs, h, 0.5412); l.lp2.lp (fs, h, 1.3066); l.lp1R.lp (fs, h, 0.5412); l.lp2R.lp (fs, h, 1.3066); }
             const float lv = f[slotParam (k, FLevel)];
-            l.levelTarget = lv <= -59.9f ? 0.f : std::pow (10.f, lv / 20.f);
+            static const int roleMacro[5] { P::macro_impact, P::macro_body, P::macro_tail, P::macro_weight, P::macro_scream };   // MACROS: each role's level (+6 dB)
+            const int role = roleOf (type);
+            const float boost = role >= 0 ? 6.f * f[roleMacro[role]] : 0.f;
+            l.levelTarget = lv <= -59.9f ? 0.f : std::pow (10.f, (lv + boost) / 20.f);
             if (l.restart) l.level = l.levelTarget;
             return true;
         }
@@ -324,6 +330,6 @@ namespace fge::dsp::lanes
         std::array<std::vector<float>, numGroups> grp {};
         std::array<GroupState, numGroups> gstate {}, gstateR {};
         std::array<std::vector<float>, numGroups> grpR {};
-        int noteNum = 33; uint32_t hits = 0;
+        int noteNum = 33; uint32_t hits = 0; float relAtMs = -1.f;
     };
 }

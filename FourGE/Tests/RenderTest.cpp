@@ -167,18 +167,8 @@ static double cpuTime (GeProcessor& pp, double seconds)
     return (Time::getMillisecondCounterHiRes() - t0) / (1000.0 * seconds);      // seconds of CPU per second of audio
 }
 
-int main (int argc, char** argv)
+static int __attribute__ ((noinline)) realMain (int argc, char** argv)
 {
-   #if JUCE_LINUX
-    {   // (the processor is ~1.6 MB and many tests hold several on the stack: run with a 1 GB stack - re-exec once with the raised limit)
-        struct rlimit rl {};
-        if (getrlimit (RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < (rlim_t) 1 << 30 && std::getenv ("FGE_BIGSTACK") == nullptr)
-        {
-            rl.rlim_cur = rl.rlim_max == RLIM_INFINITY ? (rlim_t) 1 << 30 : std::min ((rlim_t) 1 << 30, rl.rlim_max);
-            if (setrlimit (RLIMIT_STACK, &rl) == 0) { setenv ("FGE_BIGSTACK", "1", 1); execv ("/proc/self/exe", argv); }
-        }
-    }
-   #endif
     if (std::getenv ("FGE_SIZES")) { printf ("sizeof GeProcessor %d, Engine %d, ParamFrame %d\n", (int) sizeof (GeProcessor), (int) sizeof (fge::Engine), (int) sizeof (ParamFrame)); return 0; }
     GeProcessor::autoLaneMode = false;                                       // (the classic pages are tested on the classic kick; ONLY LANE MODE has its own test)
     ScopedJuceInitialiser_GUI init;
@@ -876,6 +866,32 @@ int main (int argc, char** argv)
             const bool moves = rel (a1, a0) > -30.0 && std::abs (q.laneGet (0, "hc_eq_low_db") - 12.f) < 0.05f;
             check (ok1 && kept && moves, "LANES: ASSIGN TO KNOB puts any engine value on a lane knob (kept value, the knob moves the sound)",
                    String (rel (a1, a0), 1) + " dB" + (kept ? "" : " KEPT!") + (moves ? "" : " MOVE!"));
+        }
+        {   // + ADD LANE by role: every template adds a lane that plays (SAMPLES: nothing loaded = silent by design)
+            StringArray dead;
+            for (int t = 0; t < (int) fge::lanepatch::templates().size(); ++t)
+            {
+                if (fge::lanepatch::templates()[(size_t) t].type == fge::lanes::Samples) continue;
+                GeProcessor q; fresh (q);
+                const int k = q.laneAddTemplate (t);
+                const auto o = hitProc (q, hit, 0.4);
+                if (k < 0 || peak (o) < 0.01f || ! std::isfinite (peak (o))) dead.add (fge::lanepatch::templates()[(size_t) t].label);
+            }
+            check (dead.isEmpty(), "LANES: + ADD LANE - every role template adds a lane that plays", dead.joinIntoString (", "));
+        }
+        {   // LANE MODE = the old kick's controls: MACROS (IMPACT = the punch lanes, GRIT = every drive, PITCH), KICK END = NOTE, RANDOMIZE
+            auto make = [&] (GeProcessor& q) { fresh (q); q.laneAdd (fge::lanes::ClassicPunch); q.laneAdd (fge::lanes::Sine); setP (q, "core_master", -12.f); };
+            GeProcessor a0; make (a0); const auto base = hitProc (a0, hit, 0.4);
+            GeProcessor a1; make (a1); setP (a1, "macro_grit", 1.f); const auto grit = hitProc (a1, hit, 0.4);
+            GeProcessor a2; make (a2); setP (a2, "macro_impact", 1.f); const auto imp = hitProc (a2, hit, 0.4);
+            GeProcessor a3; make (a3); setP (a3, "macro_pitch", 1.f); const auto pit = hitProc (a3, hit, 0.6);
+            GeProcessor a4; make (a4); const auto cut = hitProc (a4, { { 0, MidiMessage::noteOn (1, 33, 1.f) }, { (int) (0.1 * 44100), MidiMessage::noteOff (1, 33) } }, 0.4);
+            const bool macros = rel (grit, base) > -30.0 && rms (imp, 0, 2000) > rms (base, 0, 2000) * 1.2 && pitchAt (pit, 44100.0, 0.25, 0.1) > noteHz (33) * 1.8;
+            const bool kickEnd = rms (cut, (int) (0.2 * 44100), 4000) < 0.05 * rms (base, (int) (0.2 * 44100), 4000);
+            GeProcessor a5; make (a5); const auto r0 = a5.frame(); a5.randomizeSound();
+            int movedR = 0; for (int i = P::ln1Type; i <= P::lg4Level; ++i) if (std::abs (a5.frame()[i] - r0[i]) > 1.0e-6f) ++movedR;
+            check (macros && kickEnd && movedR > 3, "LANE MODE: MACROS (GRIT / IMPACT / PITCH), KICK END = NOTE and RANDOMIZE work on the lanes",
+                   String (macros ? "" : "MACROS! ") + (kickEnd ? "" : "KICK END! ") + "randomize moved " + String (movedR));
         }
         {   // the patch is saved: state round trip + undo of ADD
             GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);
@@ -5906,4 +5922,19 @@ int main (int argc, char** argv)
     }
     printf ("%s\n", ok ? "ALL OK" : "SOMETHING FAILED");
     return ok ? 0 : 1;
+}
+
+int main (int argc, char** argv)                                              // (small: the test body's frame is bigger than a default stack)
+{
+   #if JUCE_LINUX
+    {   // (the processor is ~1.6 MB and many tests hold several on the stack: run with a 1 GB stack - re-exec once with the raised limit)
+        struct rlimit rl {};
+        if (getrlimit (RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < (rlim_t) 1 << 30 && std::getenv ("FGE_BIGSTACK") == nullptr)
+        {
+            rl.rlim_cur = rl.rlim_max == RLIM_INFINITY ? (rlim_t) 1 << 30 : std::min ((rlim_t) 1 << 30, rl.rlim_max);
+            if (setrlimit (RLIMIT_STACK, &rl) == 0) { setenv ("FGE_BIGSTACK", "1", 1); execv ("/proc/self/exe", argv); }
+        }
+    }
+   #endif
+    return realMain (argc, argv);
 }

@@ -90,3 +90,9 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
     kopia, MUTE / SOLO, GRUPA, HARDCORE LANE = stary silnik (null -32 dB), stan + undo) + 14.11 dla `ln*` / `lg*`;
     CLI: `--midi - <mid> <bpm> lanes_on=1 +HARDCORE ln1_length=300 L1.hc_drop=20 +SINE ...`.
 - **Dalej:** faza 2 – GUI (LANES = oś czasu, ścieżki, ADD / DUPLICATE / DELETE, gałki LANE; CONSOLE = paski LANE).
+- **Faza 2 (GUI) – pierwsza wersja (2026-11-29):** `Source/GUI/LanePatchView.h` = MAIN w LANE MODE (włącznik `LANE MODE` w nagłówku,
+  `lanes_on`): TIMELINE (ścieżki na osi czasu, przeciąganie klocka = START, krawędzie = LENGTH / START, RELEASE wyblakły, obwiednia w
+  klocku, M / S), CONSOLE (pasek na LANE), INSPECTOR (TYPE / GROUP, 12 gałek LANE, 8 QUICK w jednostkach celu), GROUPS (4 × shape /
+  drive / asym / tone / level), + ADD / DUPLICATE / DELETE / CLEAR. Przycisk widoku „Lanes” → „Timeline” (owner: „czemu są 2 zakładki
+  lanes”). Preset „INIT - Lanes” (pusty). Eksport WAV i test presetów dostają dane LANES (`Snapshot::lanes`, `renderKick (..., laneData)`).
+  Dalej: podgląd fali kicka z LANES, wszystkie (nie tylko 8 QUICK) parametry silnika LANE w inspektorze.

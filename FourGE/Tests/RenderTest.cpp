@@ -315,6 +315,17 @@ int main (int argc, char** argv)
             FileOutputStream os (File (argv[1]).getChildFile ("page00_lanes.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
             ge->canvas.setMainView (0);
         }
+        {                                                                                   // LANES mode (LANES_REWORK.md): the lane patch on MAIN
+            p.setCurrentProgram (progIdx (p, "MILLENNIUM - Lanes T"));
+            ge->canvas.showPage (0);
+            for (int v : { 1, 0 })
+            {
+                ge->canvas.setMainView (v);
+                for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
+                PNGImageFormat png; auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
+                FileOutputStream os (File (argv[1]).getChildFile (v == 1 ? "lanes_timeline.png" : "lanes_console.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
+            }
+        }
         ge->canvas.showPage (0); ge->canvas.selectPart (0);
         { PNGImageFormat png; auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
           FileOutputStream os (File (argv[1]).getChildFile ("page00_punch.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); } }
@@ -4694,9 +4705,9 @@ int main (int argc, char** argv)
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
             p.setCurrentProgram (i);
-            auto x = renderKick (p.frame(), G1, sr, 1.5);
+            auto x = renderKick (p.frame(), G1, sr, 1.5, -1, 1.f, nullptr, 0.0, -1.0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &p.laneDataNow());   // (a LANES patch: its lanes)
             const float pk = peak (x);
-            good &= pk > 0.15f && pk < 4.f;
+            if (p.getProgramName (i) != "INIT - Lanes") good &= pk > 0.15f && pk < 4.f;   // (the empty lane patch is silent by design)
             writeWav (outDir.getChildFile (String (i).paddedLeft ('0', 2) + "_" + p.getProgramName (i) + ".wav"), x);
             e << String (Decibels::gainToDecibels (pk), 0) << " ";
         }
@@ -5361,6 +5372,26 @@ int main (int argc, char** argv)
                 ok &= cv.consoleShown();
                 check (ok, "GUI v2 CONSOLE: MAIN shows 7 strips (TOK .. SCREECH), a fader moves its level, the strip name opens all parameters",
                        String (before, 1) + " -> " + String (after, 1) + " dB");
+            }
+            {   // LANES mode (LANES_REWORK.md): MAIN = the lane patch; ADD shows a track, dragging its block moves START, the switch back = the CONSOLE
+                setP (p, "lanes_on", 1.f); p.lanesClear(); cv.showPage (0); cv.setMainView (1);          // (TIMELINE: the blocks to drag)
+                auto* lv = cv.lanePatchView();
+                bool ok = cv.lanePatchShown() && ! cv.consoleShown() && lv->usedLanes().empty();
+                const int k = p.laneAdd (fge::lanes::Hardcore); lv->refresh(); lv->select (k);
+                ok &= lv->usedLanes().size() == 1 && lv->selectedLane() == 0;
+                const auto blk = lv->laneBlock (0);
+                auto ev = [&] (Point<int> pt) { return MouseEvent (Desktop::getInstance().getMainMouseSource(), pt.toFloat(), ModifierKeys(), 0.f, 0.f, 0.f, 0.f, 0.f, lv, lv, Time::getCurrentTime(), blk.getCentre().toFloat(), Time::getCurrentTime(), 1, false); };
+                lv->mouseDown (ev (blk.getCentre())); lv->mouseDrag (ev (blk.getCentre() + Point<int> (60, 0))); lv->mouseUp (ev (blk.getCentre() + Point<int> (60, 0)));
+                const float st = p.apvts.getRawParameterValue ("ln1_start")->load();
+                ok &= st > 5.f;
+                const auto blk2 = lv->laneBlock (0);
+                lv->mouseDown (ev ({ blk2.getRight() - 1, blk2.getCentreY() })); lv->mouseDrag (ev ({ blk2.getRight() - 41, blk2.getCentreY() })); lv->mouseUp (ev ({ blk2.getRight() - 41, blk2.getCentreY() }));
+                const float len = p.apvts.getRawParameterValue ("ln1_length")->load();
+                ok &= len < 390.f;
+                p.lanesClear(); setP (p, "lanes_on", 0.f); cv.setMainView (0); cv.showPage (0);
+                ok &= ! cv.lanePatchShown() && cv.consoleShown();
+                check (ok, "LANES GUI: MAIN = the lane patch, ADD = a track, drag the block = START, its edge = LENGTH, LANES off = the CONSOLE",
+                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms");
             }
             // top bar: STYLE strip and LENGTH strip (one click = one undo)
             cv.showPage (0);

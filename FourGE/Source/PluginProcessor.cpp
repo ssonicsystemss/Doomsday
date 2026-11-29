@@ -568,6 +568,7 @@ fge::dsp::xport::Snapshot GeProcessor::exportSnapshot() const
     *s.shapes = shapes();
     *s.dist = distData();
     *s.osc = oscData();
+    *s.lanes = laneNow;                                                   // LANES
     if (modResolved.active > 0) s.mod = std::make_shared<fge::dsp::mod::Data> (modResolved);
     for (int k = 0; k < fge::dsp::numSampleSlots; ++k) s.samples[(size_t) k] = samplePool.data (k);
     s.presetName = presetName;

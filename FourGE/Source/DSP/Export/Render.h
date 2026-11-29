@@ -24,6 +24,7 @@ namespace fge::dsp::xport
         std::shared_ptr<dist::DistData> dist = std::make_shared<dist::DistData>();
         std::shared_ptr<OscData> osc = std::make_shared<OscData>();
         std::shared_ptr<mod::Data> mod;                                    // null = no modulation
+        std::shared_ptr<lanes::Data> lanes = std::make_shared<lanes::Data>();   // LANES: the patch's stored lane values
         std::array<std::shared_ptr<const SampleData>, numSampleSlots> samples {};
         juce::String presetName { "INIT" };
         juce::String style;                                                // module 13 (empty = from the preset name)
@@ -86,6 +87,7 @@ namespace fge::dsp::xport
         engine->setDistData (snap.dist.get());
         engine->setOffline (true);
         engine->setModData (snap.mod.get());
+        engine->setLaneData (snap.lanes.get());
         engine->setSamples (&ptrs);
         engine->setSeed (s.seed);
         engine->setExportKeep (keepCore, keepBus);

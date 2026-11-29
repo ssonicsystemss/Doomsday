@@ -34,6 +34,7 @@
 #include "Palette.h"
 #include "GeLook.h"
 #include "HelpPanel.h"
+#include "LanePatchView.h"
 
 class GeCanvas : public juce::Component, public juce::DragAndDropContainer, public juce::DragAndDropTarget, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -138,7 +139,10 @@ private:
     int selected = 2;
     int pageIdx = 0;
     std::unique_ptr<fge::gui::EnvPage> envPage;
-    std::unique_ptr<fge::gui::VariationPage> varPg;                   // page 15 KICK VARIATION (owner 2026-11-20)
+    std::unique_ptr<fge::gui::VariationPage> varPg;
+    std::unique_ptr<fge::gui::LanePatchView> lanePg;                  // LANES mode: the MAIN page (timeline / console / inspector / groups)
+    bool lanesModeShown = false;
+    Toggle* lanesModeBtn = nullptr;                   // page 15 KICK VARIATION (owner 2026-11-20)
     std::unique_ptr<fge::gui::OscPage> oscPage;
     std::unique_ptr<fge::gui::LayerPage> layerPage;
     std::unique_ptr<fge::gui::DistPage> distortionPage;
@@ -228,7 +232,7 @@ private:
     void layoutConsole();
     void paintConsole (juce::Graphics&);
     // the second view (B): the parts as tracks with their real envelopes, the selected part's knobs on the right
-    juce::TextButton viewConsole { "Console" }, viewLanes { "Lanes" }, inspAll { "All parameters" };
+    juce::TextButton viewConsole { "Console" }, viewLanes { "Timeline" }, inspAll { "All parameters" };
     juce::TextButton helpBtn { "?" };                                    // HELP (owner 2026-11-20)
     std::unique_ptr<fge::gui::HelpPanel> help;
 public:
@@ -244,8 +248,10 @@ private:
     void layoutLanes();
     void paintLanes (juce::Graphics&);
 public:
-    bool consoleShown() const { return pageIdx == 0 && overview && uiSet.mainView == 0; }       // (tests)
-    bool lanesShown() const { return pageIdx == 0 && overview && uiSet.mainView == 1; }
+    bool consoleShown() const { return pageIdx == 0 && overview && uiSet.mainView == 0 && ! lanesModeShown; }       // (tests)
+    bool lanesShown() const { return pageIdx == 0 && overview && uiSet.mainView == 1 && ! lanesModeShown; }
+    fge::gui::LanePatchView* lanePatchView() { return lanePg.get(); }                              // LANES mode (LANES_REWORK.md): the MAIN page = the lane patch
+    bool lanePatchShown() const { return lanePg != nullptr && lanePg->isVisible(); }
     void setMainView (int v);
     void selectLane (int i);
     juce::Rectangle<int> laneBounds (int i) const { return laneArea[(size_t) i]; }

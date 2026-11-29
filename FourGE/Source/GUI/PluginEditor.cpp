@@ -737,6 +737,9 @@ GeCanvas::GeCanvas (GeProcessor& p) : proc (p), presetBar (p, true)
     setPg->onChanged = [this] { uiSet.save(); applyTooltips(); if (onSettingsChanged) onSettingsChanged(); };
     addChildComponent (*setPg);
     varPg = std::make_unique<fge::gui::VariationPage> (proc, lnf);                    // KICK VARIATION (owner 2026-11-20)
+    lanePg = std::make_unique<fge::gui::LanePatchView> (proc);                       // LANES mode (LANES_REWORK.md)
+    addChildComponent (*lanePg);
+    lanesModeBtn = toggle ("lanes_on", "LANE MODE", Toggle::Chip, palette().red);
     addChildComponent (*varPg);
     presetBar.onBrowse = [this] { if (pageIdx != 12) pageBeforePresets = pageIdx; showPage (pageIdx == 12 ? pageBeforePresets : 12); };
     wave.onScreechStart = [this] (float ms, bool first) { if (first) proc.undo.beginNewTransaction ("Screech start"); proc.setParamInUndoStep ("scr_start", ms); };
@@ -834,12 +837,16 @@ void GeCanvas::applyOverview()                                                  
     for (auto& v : ovStrip) for (auto* c : v) c->setVisible (false);
     for (auto* c : ovMaster) c->setVisible (false);
     for (auto* b : { &ovAllP, &ovAllT, &ovDiceP, &ovDiceT }) b->setVisible (false);
-    const bool con = ov && uiSet.mainView == 0, ln = ov && uiSet.mainView == 1;
+    lanesModeShown = raw (proc, P::lanesOn) > 0.5f;                                    // LANES mode: the lane patch replaces the fixed parts' views
+    const bool lm = lanesModeShown;
+    const bool con = ov && ! lm && uiSet.mainView == 0, ln = ov && ! lm && uiSet.mainView == 1;
+    if (lanePg != nullptr) { lanePg->setVisible (ov && lm); lanePg->setConsole (uiSet.mainView == 0); lanePg->setBounds (X0, Y0, CW, CH); }
+    wave.setVisible (! (ov && lm));
     for (auto& st : strips)
     {
         for (auto* c : st.knobs) c->setVisible (con);
-        for (auto* c : st.buttons) c->setVisible (ov);
-        if (st.type != nullptr) st.type->setVisible (ov);
+        for (auto* c : st.buttons) c->setVisible (ov && ! lm);
+        if (st.type != nullptr) st.type->setVisible (ov && ! lm);
         if (st.fader != nullptr) st.fader->setVisible (con);
     }
     for (auto* c : laneLevel) if (c != nullptr) c->setVisible (ln);
@@ -853,7 +860,7 @@ void GeCanvas::applyOverview()                                                  
     viewLanes.setColour (TextButton::buttonColourId, ln ? palette().control.brighter (0.25f) : palette().control);
     ovBack.setButtonText ("Console");
     ovBack.setVisible (main && ! overview);
-    if (ov) { punchType->setVisible (false); tailType->setVisible (false); if (con) layoutConsole(); else layoutLanes(); }
+    if (ov) { punchType->setVisible (false); tailType->setVisible (false); if (con) layoutConsole(); else if (ln) layoutLanes(); }
     else wave.setBounds (waveArea);
 }
 void GeCanvas::layoutOverview()
@@ -968,6 +975,7 @@ void GeCanvas::resized()
     if (help != nullptr) help->setBounds (getLocalBounds());
     viewConsole.setBounds (nav.getX() + 330, 58, 82, 24);
     viewLanes.setBounds (nav.getX() + 414, 58, 82, 24);
+    if (lanesModeBtn != nullptr) lanesModeBtn->setBounds (nav.getX() + 504, 58, 100, 24);
     infoArea = { 0, H - 26, W, 26 };
     // bottom: MACROS + GLOBAL (always visible)
     macroArea = { X0, H - 26 - 8 - 100, 900, 100 };
@@ -1286,7 +1294,7 @@ void GeCanvas::buildConsole()
     insp (6, { { "scr_level", "Level" }, { "scr_base_hz", "Freq" }, { "scr_length", "Length" }, { "scr_decay", "Decay" }, { "scr_fb_drive", "Drive" }, { "scr_width", "Width" } });
     viewConsole.setClickingTogglesState (false); viewLanes.setClickingTogglesState (false);
     viewConsole.setTooltip ("MAIN as a mixing console: one strip per part of the kick.");
-    viewLanes.setTooltip ("MAIN as lanes: every part as a track with its real envelope, the selected part's knobs on the right.");
+    viewLanes.setTooltip ("MAIN as a timeline: every part (LANE MODE: every lane) as a track on one time axis, the selected one's knobs on the right.");
     viewConsole.onClick = [this] { setMainView (0); };
     viewLanes.onClick = [this] { setMainView (1); };
     inspAll.onClick = [this] { if (strips[(size_t) laneSel].open) strips[(size_t) laneSel].open(); };
@@ -1768,6 +1776,7 @@ void GeCanvas::timerCallback()
 {
     {   // the TYPE changed (a click, undo, a preset): show its tabs
         const int pm = (int) raw (proc, P::punchMode), te = (int) raw (proc, P::tailEngine), zv = (int) raw (proc, P::zgVariant) + 10 * (int) raw (proc, P::rpType) + 100 * (int) raw (proc, P::ckPitchMode) + 1000 * (int) raw (proc, P::ckModel);
+        if ((raw (proc, P::lanesOn) > 0.5f) != lanesModeShown) { applyOverview(); repaint(); }       // LANES mode switched (button, preset, undo)
         if (pm != shownPunchType || te != shownTailType || zv != shownZgVariant)
         { shownPunchType = pm; shownTailType = te; shownZgVariant = zv; layoutDetail(); applyOverview(); repaint(); }
         if (hcInfo.isVisible()) hcInfo.setText (hardcoreAnalysis(), dontSendNotification);

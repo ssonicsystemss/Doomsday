@@ -125,6 +125,57 @@ namespace fge::lanepatch
         return true;
     }
 
+    // DRAWN lane envelopes: which 0 AMP (0..1, replaces the ADSR), 1 PITCH (-1..1 = +-24 st); an empty text = back to the ADSR / no pitch curve
+    inline void setLaneEnv (juce::AudioProcessorValueTreeState& s, int slot, int which, const juce::String& shapeText, juce::UndoManager* um)
+    {
+        auto t = laneTree (s, slot, true, um);
+        const juce::Identifier id (which == 0 ? "envAmp" : "envPitch");
+        if (shapeText.isEmpty()) t.removeProperty (id, um); else t.setProperty (id, shapeText, um);
+    }
+    inline juce::String laneEnv (juce::AudioProcessorValueTreeState& s, int slot, int which)
+    {
+        auto t = laneTree (s, slot, false, nullptr);
+        return t.isValid() ? t.getProperty (which == 0 ? "envAmp" : "envPitch").toString() : juce::String();
+    }
+
+    // ---- the effect PAGES on a lane (owner 2026-11-30): a free stage of DIST (16) / FILTER (8) / EQ (16) / COMP (4) placed at LANE k, switched on
+    //      module 0 DIST 1 FILTER 2 EQ 3 COMP; -> the stage index (0-based), -1 = none free
+    struct PageModule { const char* prefix; int count; int laneLoc1; const char* name; };
+    inline const std::array<PageModule, 4>& pageModules()
+    {
+        static const std::array<PageModule, 4> m {{ { "dist", 16, 14, "DIST" }, { "flt", 8, 15, "FILTER" }, { "eq", 16, 15, "EQ" }, { "cmp", 4, 16, "COMP" } }};
+        return m;
+    }
+    inline int addModuleToLane (juce::AudioProcessorValueTreeState& s, int module, int lane, juce::UndoManager*)
+    {
+        const auto& pm = pageModules()[(size_t) juce::jlimit (0, 3, module)];
+        for (int n = 1; n <= pm.count; ++n)
+        {
+            const juce::String pre = juce::String (pm.prefix) + juce::String (n) + "_";
+            const int on = idIndex (pre + "on"), loc = idIndex (pre + "location");
+            if (on < 0 || loc < 0 || getParam (s, on) > 0.5f) continue;
+            setParam (s, loc, (float) (pm.laneLoc1 + lane));
+            setParam (s, on, 1.f);
+            return n - 1;
+        }
+        return -1;
+    }
+    inline juce::String modulesOnLane (juce::AudioProcessorValueTreeState& s, int lane)            // e.g. "DIST 2, EQ 1"
+    {
+        juce::StringArray out;
+        for (auto& pm : pageModules())
+        {
+            int c = 0;
+            for (int n = 1; n <= pm.count; ++n)
+            {
+                const juce::String pre = juce::String (pm.prefix) + juce::String (n) + "_";
+                if (getParam (s, idIndex (pre + "on")) > 0.5f && (int) std::lround (getParam (s, idIndex (pre + "location"))) == pm.laneLoc1 + lane) ++c;
+            }
+            if (c > 0) out.add (juce::String (pm.name) + " " + juce::String (c));
+        }
+        return out.joinIntoString (", ");
+    }
+
     // ---- + ADD LANE by ROLE (owner 2026-11-29 "add lane musi mieć wszystkie opcje budowy kicka: punch, crunch, tok, click ..."):
     //      every lane type under the role it plays in the kick, plus ready starting points (a SINE as a sub / bass / body / punch hit, a NOISE as the "cz")
     struct LaneTemplate { const char* role; const char* label; int type; std::vector<std::pair<int, float>> core; std::vector<std::pair<const char*, float>> vals; };
@@ -238,7 +289,7 @@ namespace fge::lanepatch
     // the state -> the audio side's sparse values (the version changes with every rebuild)
     inline void toData (const juce::ValueTree& lanesTree, Data& out, uint32_t version)
     {
-        for (auto& sd : out.slot) { sd.n = 0; sd.version = version; sd.qOv.fill (-1); }
+        for (auto& sd : out.slot) { sd.n = 0; sd.version = version; sd.qOv.fill (-1); sd.hasAmp = sd.hasPitch = false; }
         if (! lanesTree.isValid()) return;
         for (auto c : lanesTree)
         {
@@ -250,6 +301,8 @@ namespace fge::lanepatch
             {
                 const auto nm = c.getPropertyName (i).toString();
                 if (nm == "slot" || nm == "name") continue;
+                if (nm == "envAmp")   { sd.hasAmp = env::Shape::fromString (c.getProperty (c.getPropertyName (i)).toString(), sd.amp, 0.f, 1.f); continue; }
+                if (nm == "envPitch") { sd.hasPitch = env::Shape::fromString (c.getProperty (c.getPropertyName (i)).toString(), sd.pitch, -1.f, 1.f); continue; }
                 if (nm.length() == 2 && nm[0] == 'q' && juce::CharacterFunctions::isDigit (nm[1]))      // ASSIGN TO KNOB
                 { const int q = nm.substring (1).getIntValue() - 1; if (q >= 0 && q < numQuick) sd.qOv[(size_t) q] = idIndex (c.getProperty (c.getPropertyName (i)).toString()); continue; }
                 if (const int index = idIndex (nm); index >= 0) sd.v[(size_t) sd.n++] = { index, (float) c.getProperty (c.getPropertyName (i)) };

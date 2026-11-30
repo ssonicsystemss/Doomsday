@@ -49,7 +49,7 @@ namespace fge
         const juce::StringArray& distTypes()      { static const juce::StringArray a { "SOFT CLIP", "HARD CLIP", "TUBE", "DIODE", "WAVEFOLD", "BITCRUSH", "RECTIFIER",
                                                                                        "ASYMMETRIC", "FOLDBACK", "DIGITAL CLIP", "CUSTOM" }; return a; }
         const juce::StringArray& distLocations()  { static const juce::StringArray a { "GLOBAL", "PUNCH", "BODY", "TAIL", "SUB", "TEXTURE", "LAYER 1", "LAYER 2", "LAYER 3",
-                                                                                       "LAYER 4", "LAYER 5", "LAYER 6", "LAYER 7", "LAYER 8" }; return a; }
+                                                                                       "LAYER 4", "LAYER 5", "LAYER 6", "LAYER 7", "LAYER 8", "LANE 1", "LANE 2", "LANE 3", "LANE 4", "LANE 5", "LANE 6", "LANE 7", "LANE 8", "LANE 9", "LANE 10", "LANE 11", "LANE 12", "LANE 13", "LANE 14", "LANE 15", "LANE 16" }; return a; }   // + LANES (APPEND ONLY)
         const juce::StringArray& distPaths()      { static const juce::StringArray a { "SERIAL", "PARALLEL A", "PARALLEL B", "PARALLEL C" }; return a; }
         const juce::StringArray& distBands()      { static const juce::StringArray a { "FULL BAND", "LOW", "MID", "HIGH" }; return a; }
         const juce::StringArray& driveCurves()    { static const juce::StringArray a { "LINEAR", "EXPONENTIAL", "LOGARITHMIC" }; return a; }
@@ -64,7 +64,7 @@ namespace fge
         const juce::StringArray& globalDistPos()  { static const juce::StringArray a { "BEFORE MASTER CLIP (SUB CLEAN)", "AFTER MASTER CLIP (WITH SUB)" }; return a; }
         const juce::StringArray& offlineQuality() { static const juce::StringArray a { "SAME AS REALTIME", "HIGHER (EXPORT)" }; return a; }
         const juce::StringArray& m06Locations()   { static const juce::StringArray a { "GLOBAL", "PUNCH", "BODY", "TAIL", "SUB", "TEXTURE", "LAYER 1", "LAYER 2", "LAYER 3",
-                                                                                       "LAYER 4", "LAYER 5", "LAYER 6", "LAYER 7", "LAYER 8", "SCREECH" }; return a; }
+                                                                                       "LAYER 4", "LAYER 5", "LAYER 6", "LAYER 7", "LAYER 8", "SCREECH", "LANE 1", "LANE 2", "LANE 3", "LANE 4", "LANE 5", "LANE 6", "LANE 7", "LANE 8", "LANE 9", "LANE 10", "LANE 11", "LANE 12", "LANE 13", "LANE 14", "LANE 15", "LANE 16" }; return a; }   // + LANES (APPEND ONLY)
         const juce::StringArray& eqTypes()        { static const juce::StringArray a { "BELL", "LOW SHELF", "HIGH SHELF", "LOW CUT", "HIGH CUT", "BAND PASS", "NOTCH", "TILT", "RESONANT PEAK" }; return a; }
         const juce::StringArray& eqStereo()       { static const juce::StringArray a { "STEREO", "LEFT", "RIGHT", "MID", "SIDE" }; return a; }
         const juce::StringArray& deqModes()       { static const juce::StringArray a { "DYNAMIC CUT", "DYNAMIC BOOST", "UPWARD", "DOWNWARD" }; return a; }
@@ -74,7 +74,7 @@ namespace fge
         const juce::StringArray& mbListen()       { static const juce::StringArray a { "PROCESSED", "UNPROCESSED (BEFORE)" }; return a; }
         const juce::StringArray& mbDynModes()     { static const juce::StringArray a { "OFF", "COMPRESSOR", "EXPANDER", "GATE", "LIMITER", "TRANSIENT" }; return a; }
         const juce::StringArray& dynLocations()   { static const juce::StringArray a { "GLOBAL", "PUNCH", "BODY", "TAIL", "SUB", "TEXTURE", "LAYER 1", "LAYER 2", "LAYER 3",
-                                                                                       "LAYER 4", "LAYER 5", "LAYER 6", "LAYER 7", "LAYER 8", "SCREECH", "MASTER OUTPUT" }; return a; }
+                                                                                       "LAYER 4", "LAYER 5", "LAYER 6", "LAYER 7", "LAYER 8", "SCREECH", "MASTER OUTPUT", "LANE 1", "LANE 2", "LANE 3", "LANE 4", "LANE 5", "LANE 6", "LANE 7", "LANE 8", "LANE 9", "LANE 10", "LANE 11", "LANE 12", "LANE 13", "LANE 14", "LANE 15", "LANE 16" }; return a; }   // + LANES (APPEND ONLY)
         const juce::StringArray& cmpTypes()       { static const juce::StringArray a { "VCA", "FET", "OPTO", "VARI-MU", "DIGITAL", "UPWARD", "PARALLEL", "SIDECHAIN" }; return a; }
         const juce::StringArray& cmpDetections()  { static const juce::StringArray a { "PEAK", "RMS", "HYBRID", "TRUE PEAK" }; return a; }
         const juce::StringArray& autoReleases()   { static const juce::StringArray a { "MANUAL", "FAST", "MEDIUM", "SLOW", "PROGRAM DEPENDENT" }; return a; }
@@ -126,7 +126,7 @@ namespace fge
         const juce::StringArray& lgShapes()       { static const juce::StringArray a { "SOFT", "HARD", "TUBE", "FOLD" }; return a; }
         const juce::StringArray& lsWaves()        { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }
         const juce::StringArray& lzTypes()        { static const juce::StringArray a { "WHITE", "PINK", "CRUSHED" }; return a; }
-        const juce::StringArray& lfxTypes()       { static const juce::StringArray a { "OFF", "DRIVE", "HARD CLIP", "TUBE", "FOLD", "BITCRUSH", "LOW-PASS", "HIGH-PASS", "BAND-PASS", "EQ BELL", "COMPRESSOR", "REVERB", "FAST DIST", "DIST (POOL)" }; return a; }   // APPEND ONLY
+        const juce::StringArray& lfxTypes()       { static const juce::StringArray a { "OFF", "DRIVE", "HARD CLIP", "TUBE", "FOLD", "BITCRUSH", "LOW-PASS", "HIGH-PASS", "BAND-PASS", "EQ BELL", "COMPRESSOR", "REVERB", "FAST DIST", "DIST (POOL)", "STEREO" }; return a; }   // APPEND ONLY
         const juce::StringArray& hcHarmNs()       { static const juce::StringArray a { "1x NOTE", "2x NOTE", "3x NOTE", "4x NOTE" }; return a; }
         const juce::StringArray& hcMsTracks()     { static const juce::StringArray a { "FIXED HZ", "HARMONIC OF THE NOTE", "FOLLOW PITCH" }; return a; }
         const juce::StringArray& hcMsWaves()      { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }

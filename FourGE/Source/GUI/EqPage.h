@@ -85,7 +85,7 @@ namespace fge::gui
         std::unique_ptr<juce::XmlElement> clip;
         std::unique_ptr<juce::FileChooser> chooser;
         juce::String lastSig;
-        ParamFrame lastAsked; uint32_t lastShapes = 0, lastDist = 0xffffffffu; int lastLoc = -2, lastBandAsk = -2, lastFft = -1;
+        ParamFrame lastAsked; uint32_t lastShapes = 0, lastDist = 0xffffffffu, lastLaneV = 0xffffffffu; int lastLoc = -2, lastBandAsk = -2, lastFft = -1;
         juce::Rectangle<int> graph, lower;
     };
 }

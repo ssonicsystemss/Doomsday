@@ -94,7 +94,7 @@ namespace fge::gui
         DistScope::Result shown, frozen;
         bool haveFrozen = false;
         juce::String lastSig;
-        ParamFrame lastAsked; uint32_t lastShapes = 0, lastDist = 0xffffffffu; int lastStageAsked = -2, lastChannel = -1;
+        ParamFrame lastAsked; uint32_t lastShapes = 0, lastDist = 0xffffffffu, lastLaneV = 0xffffffffu; int lastStageAsked = -2, lastChannel = -1;
         juce::Rectangle<int> chainArea, stageArea, transferArea, waveArea, specArea;
     };
 }

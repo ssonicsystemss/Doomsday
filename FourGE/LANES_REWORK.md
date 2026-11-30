@@ -128,3 +128,12 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
     BODY / TAIL / WEIGHT / SCREAM = poziom roli +6 dB, GRIT = drive +18 dB, PITCH = +12 st, CHAOS = dryf na uderzenie; `lanes::roleOf`),
     KICK END = NOTE (`LaneEngine::noteOff`, CLASSIC: `release`), HUMANIZE / velocity jak w starym kicku. RenderTest: `main` mały,
     ciało testów w `realMain` (ramka > 8 MB).
+- **2026-11-30 (owner: „wszystko ma być responsywne z lanes”):**
+  - STRONY EFEKTÓW NA LANE: DIST / FILTER (SCREECH) / EQ / COMP mają lokacje „LANE 1..16” (dopisane na końcu list: dist LocLane1 = 14,
+    m06 / tone LLane1 = 15, dyn LLane1 = 16). `Engine::laneModules` gra moduły stron na buforze danego LANE (render → moduły → mix / grupy).
+    Zakładka FX: przyciski „+ Dist / Filter / EQ / Comp page” (`lanepatch::addModuleToLane`) i linia „pełne strony efektów na tym LANE”.
+  - MOD PAGE: menu celów ma sekcję LANES (dla każdego użytego LANE: rdzeń, K1..K8 z nazwami, gałki FX) + LANE GROUPS.
+  - ENV na LANE: zakładka ENV = rysowana obwiednia AMP (zastępuje ADSR) i PITCH (±24 st), czas = długość LANE, stan „envAmp” / „envPitch”.
+  - STEREO per LANE: typ FX **STEREO** w racku LANE (WIDTH 0..200 % M/S, HAAS 0..20 ms, MONO BELOW 20..500 Hz), działa na L / R po racku.
+  - SCOPY stron DIST / EQ / COMP renderują LANE (`Request::lanes`, odświeżenie po `laneVersion`), nie stary kick.
+  - Dalej: scope FILTER / SCREECH i analizator, OSC / LAYERS / SMP tylko dla LANE CLASSIC.

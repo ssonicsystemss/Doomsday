@@ -22,7 +22,7 @@ namespace fge::dsp::m06
     using doomsday::dsp::SvfCoefs;
     using doomsday::dsp::Svf;
     enum FType { FLp = 0, FHp, FBp, FNotch, FLadder, FDiode, FSvf, FComb, FFormant, FAllpass, NumFTypes };
-    enum Loc { LGlobal = 0, LPunch, LBody, LTail, LSub, LTexture, LLayer1, LScreech = 14, NumLocs = 15 };
+    enum Loc { LGlobal = 0, LPunch, LBody, LTail, LSub, LTexture, LLayer1, LScreech = 14, LLane1 = 15, NumLocs = 31 };   // (+ LANE 1..16)
     enum RMode { RClean = 0, RMetallic, RScreech, RRubber, RFormant, RCustom };
     enum RSrc { RsSignal = 0, RsSine, RsSaw, RsSquare, RsNoise, RsImpulse, RsScreech };
     enum Stereo { StStereo = 0, StMono, StMid, StSide };

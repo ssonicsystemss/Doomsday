@@ -263,7 +263,7 @@ namespace fge::gui
     void EqPage::requestScope()
     {
         auto q = std::make_unique<EqScope::Request>();
-        q->f = proc.frame(); q->bank = proc.shapes(); q->tables = proc.currentTables(); q->dist = proc.distData();
+        q->f = proc.frame(); q->bank = proc.shapes(); q->tables = proc.currentTables(); q->dist = proc.distData(); q->lanes = std::make_shared<const fge::lanes::Data> (proc.laneDataNow());
         q->loc = viewLoc(); q->band = bandSel; q->fftOrder = 10 + fftBox.getSelectedId(); q->note = proc.auditionNote;
         scope.ask (std::move (q));
     }
@@ -315,11 +315,11 @@ namespace fge::gui
         }
         const auto& f = proc.frame();
         const int loc = viewLoc(), ff = fftBox.getSelectedId();
-        if (loc != lastLoc || bandSel != lastBandAsk || ff != lastFft || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist
+        if (loc != lastLoc || bandSel != lastBandAsk || ff != lastFft || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist || proc.laneVersion() != lastLaneV
             || ! std::equal (f.v.begin(), f.v.end(), lastAsked.v.begin()))
         {
             if (loc != lastLoc) { holdPost.clear(); avgPost.clear(); }
-            lastAsked = f; lastShapes = proc.shapesVersion(); lastDist = proc.distDataVersion(); lastLoc = loc; lastBandAsk = bandSel; lastFft = ff;
+            lastAsked = f; lastShapes = proc.shapesVersion(); lastDist = proc.distDataVersion(); lastLaneV = proc.laneVersion(); lastLoc = loc; lastBandAsk = bandSel; lastFft = ff;
             requestScope();
         }
     }

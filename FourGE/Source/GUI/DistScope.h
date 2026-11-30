@@ -17,7 +17,7 @@ namespace fge::gui
     {
     public:
         using Tables = std::array<dsp::TablePtr, 8>;
-        struct Request { ParamFrame f; env::Bank bank; Tables tables; dsp::dist::DistData dist; int stage = 0, channel = 0, note = 31; };
+        struct Request { ParamFrame f; env::Bank bank; Tables tables; dsp::dist::DistData dist; std::shared_ptr<const lanes::Data> lanes; /* LANES: the scope hears the lanes (nullptr = the classic kick) */ int stage = 0, channel = 0, note = 31; };
         struct Result
         {
             int stage = -1;
@@ -59,8 +59,8 @@ namespace fge::gui
             dsp::OscTables ot; for (size_t i = 0; i < q.tables.size(); ++i) ot.t[i] = q.tables[i].get();
             ParamFrame off = q.f; off[P::dist1On + st * (P::dist2On - P::dist1On)] = 0.f;
             const double secs = 0.5;
-            auto b = renderKick (off, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist);
-            auto a = renderKick (q.f, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist);
+            auto b = renderKick (off, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, nullptr, nullptr, nullptr, nullptr, q.lanes.get());
+            auto a = renderKick (q.f, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, nullptr, nullptr, nullptr, nullptr, q.lanes.get());
             auto chan = [&] (const juce::AudioBuffer<float>& x, int i)
             {
                 const float L = x.getSample (0, i), R = x.getSample (1, i);

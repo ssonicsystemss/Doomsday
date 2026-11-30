@@ -546,9 +546,46 @@ namespace fge::gui
         {
             if (! mo::modulatable (id)) continue;
             const String sid (def (id).id);
+            if ((sid.startsWith ("ln") && sid.substring (2, 3).containsOnly ("0123456789")) || (sid.startsWith ("lg") && sid.substring (2, 3).containsOnly ("0123456789"))) continue;   // (LANES: below, by lane)
             tree[mo::groupOf (id)][sid.upToFirstOccurrenceOf ("_", false, false).toUpperCase()].addItem (id + 1, def (id).name);
         }
         PopupMenu m;
+        {   // LANES (owner 2026-11-30): every used lane by its name - its knobs, its engine's knobs (by their real names), its FX
+            namespace ln = fge::lanes; namespace lp = fge::lanepatch;
+            PopupMenu lanesMenu; bool anyLane = false;
+            for (int k = 0; k < ln::numSlots; ++k)
+            {
+                const int ty = lp::typeOf (proc.apvts, k);
+                if (ty == ln::Empty) continue;
+                anyLane = true;
+                PopupMenu lm;
+                static const std::pair<int, const char*> core[] { { ln::FLevel, "LEVEL" }, { ln::FPan, "PAN" }, { ln::FPitch, "PITCH" }, { ln::FStart, "START" }, { ln::FLength, "LENGTH" },
+                                                                   { ln::FDrive, "LANE DRIVE" }, { ln::FAttack, "ATTACK" }, { ln::FDecay, "DECAY" }, { ln::FSustain, "SUSTAIN" },
+                                                                   { ln::FRelease, "RELEASE" }, { ln::FLowCut, "LOW CUT" }, { ln::FHighCut, "HIGH CUT" } };
+                for (auto& [fld, nm] : core) lm.addItem (ln::slotParam (k, fld) + 1, nm);
+                lm.addSeparator();
+                for (int q = 0; q < ln::numQuick; ++q)
+                    if (const int t = lp::laneQuickTarget (proc.apvts, k, q); t >= 0) lm.addItem (ln::slotParam (k, ln::FQ1 + q) + 1, "K" + String (q + 1) + "  " + String (def (t).name).toUpperCase());
+                lm.addSeparator();
+                for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl)
+                {
+                    const int base = ln::fxParam (k, sl);
+                    const int fx = (int) std::lround (proc.apvts.getRawParameterValue (def (base).id)->load());
+                    if (fx == fge::dsp::lanes::FxOff) continue;
+                    for (int kk = 0; kk < 4; ++kk)
+                    {
+                        const auto info = kk == 3 ? fge::dsp::lanes::FxKnob { "MIX", 0.f, {}, true } : fge::dsp::lanes::fxKnob (fx, kk, 0.5f);
+                        if (info.used) lm.addItem (base + 1 + kk + 1, "FX" + String (sl + 1) + " " + fge::Choices::lfxTypes()[fx] + " " + info.label);
+                    }
+                }
+                lanesMenu.addSubMenu ("LANE " + String (k + 1) + "  " + String (ln::type (ty).name), lm);
+            }
+            PopupMenu gm;
+            for (int gi = 0; gi < ln::numGroups; ++gi)
+                for (auto [fld, nm] : { std::pair { 0, "DRIVE" }, { 2, "ASYM" }, { 3, "TONE" }, { 4, "LEVEL" } }) gm.addItem (ln::groupParam (gi, fld) + 1, "GROUP " + String (gi + 1) + " " + nm);
+            lanesMenu.addSubMenu ("LANE GROUPS", gm);
+            if (anyLane) { m.addSubMenu ("LANES", lanesMenu); m.addSeparator(); }
+        }
         for (auto& [g, sub] : tree)
         {
             PopupMenu gm;

@@ -6,6 +6,7 @@
 //  own frame: the lane's stored values over the defaults, the 8 QUICK knobs (ln*_q1..q8, 0..1 of the target's range) on top.
 // =====================================================================
 #include "../Parameters/ParamRegistry.h"
+#include "../DSP/Env/MultiEnv.h"
 #include <array>
 #include <map>
 
@@ -129,7 +130,8 @@ namespace fge::lanes
         uint32_t version = 0;
         int n = 0;
         std::array<std::pair<int, float>, 256> v {};
-        std::array<int, numQuick> qOv { -1, -1, -1, -1, -1, -1, -1, -1 };      // ASSIGN TO KNOB: this lane's own target of a QUICK knob (-1 = the type's)
+        std::array<int, numQuick> qOv { -1, -1, -1, -1, -1, -1, -1, -1 };
+        env::Shape amp, pitch; bool hasAmp = false, hasPitch = false;          // DRAWN lane envelopes (AMP 0..1 replaces the ADSR, PITCH -1..1 = +-24 st), lane time      // ASSIGN TO KNOB: this lane's own target of a QUICK knob (-1 = the type's)
     };
     struct Data { std::array<SlotData, numSlots> slot {}; };
 }

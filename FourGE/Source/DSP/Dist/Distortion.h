@@ -21,7 +21,7 @@
 namespace fge::dsp::dist
 {
     enum Type { Soft = 0, Hard, Tube, Diode, Wavefold, Bitcrush, Rectifier, Asym, Foldback, Digital, Custom, NumTypes };
-    enum Loc { LocGlobal = 0, LocPunch, LocBody, LocTail, LocSub, LocTexture, LocLayer1, NumLocs = 14 };
+    enum Loc { LocGlobal = 0, LocPunch, LocBody, LocTail, LocSub, LocTexture, LocLayer1, LocLane1 = 14, NumLocs = 30 };   // (+ LANE 1..16)
     enum Path { PathSerial = 0, PathA, PathB, PathC };
     enum Band { BandFull = 0, BandLow, BandMid, BandHigh };
     enum FType { FLow = 0, FHigh, FBand, FNotch, FLadder };

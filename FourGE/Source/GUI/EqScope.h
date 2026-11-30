@@ -19,7 +19,7 @@ namespace fge::gui
     {
     public:
         using Tables = std::array<dsp::TablePtr, 8>;
-        struct Request { ParamFrame f; env::Bank bank; Tables tables; dsp::dist::DistData dist; int loc = 0, band = 0, fftOrder = 13, note = 31; };
+        struct Request { ParamFrame f; env::Bank bank; Tables tables; dsp::dist::DistData dist; std::shared_ptr<const lanes::Data> lanes; /* LANES: the scope hears the lanes (nullptr = the classic kick) */ int loc = 0, band = 0, fftOrder = 13, note = 31; };
         struct Result
         {
             std::vector<float> resp, bandResp, pre, post;       // dB per log bin (20 Hz .. 20 kHz)
@@ -100,8 +100,8 @@ namespace fge::gui
             if ((int) off[P::spLoc] == q.loc) off[P::spOn] = 0.f;
             if (tn::stwLocs[juce::jlimit (0, 6, (int) off[P::stwLoc])] == q.loc) off[P::stwOn] = 0.f;
             const double secs = 0.5;
-            auto pre = renderKick (off, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist);
-            auto post = renderKick (q.f, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist);
+            auto pre = renderKick (off, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, nullptr, nullptr, nullptr, nullptr, q.lanes.get());
+            auto post = renderKick (q.f, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, nullptr, nullptr, nullptr, nullptr, q.lanes.get());
             auto mono = [] (const juce::AudioBuffer<float>& b) { std::vector<float> v ((size_t) b.getNumSamples()); for (int i = 0; i < b.getNumSamples(); ++i) v[(size_t) i] = 0.5f * (b.getSample (0, i) + b.getSample (1, i)); return v; };
             const int order = juce::jlimit (11, 15, q.fftOrder);
             r.pre = spectrumOf (mono (pre), 44100.0, order, true); r.post = spectrumOf (mono (post), 44100.0, order, true);

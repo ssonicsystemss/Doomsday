@@ -355,7 +355,7 @@ namespace fge::gui
     {
         if (stageSel < 0) return;
         auto q = std::make_unique<DistScope::Request>();
-        q->f = proc.frame(); q->bank = proc.shapes(); q->tables = proc.currentTables(); q->dist = proc.distData();
+        q->f = proc.frame(); q->bank = proc.shapes(); q->tables = proc.currentTables(); q->dist = proc.distData(); q->lanes = std::make_shared<const fge::lanes::Data> (proc.laneDataNow());
         q->stage = stageSel; q->channel = channelBox.getSelectedId() - 1; q->note = proc.auditionNote;
         scope.ask (std::move (q));
     }
@@ -404,10 +404,10 @@ namespace fge::gui
         // the visualizer: ask again when anything that changes it moved
         const auto& f = proc.frame();
         const int ch = channelBox.getSelectedId();
-        if (stageSel >= 0 && (stageSel != lastStageAsked || ch != lastChannel || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist
+        if (stageSel >= 0 && (stageSel != lastStageAsked || ch != lastChannel || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist || proc.laneVersion() != lastLaneV
                               || ! std::equal (f.v.begin(), f.v.end(), lastAsked.v.begin())))
         {
-            lastAsked = f; lastShapes = proc.shapesVersion(); lastDist = proc.distDataVersion(); lastStageAsked = stageSel; lastChannel = ch;
+            lastAsked = f; lastShapes = proc.shapesVersion(); lastDist = proc.distDataVersion(); lastLaneV = proc.laneVersion(); lastStageAsked = stageSel; lastChannel = ch;
             requestScope();
         }
     }

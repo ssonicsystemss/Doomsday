@@ -25,7 +25,7 @@
 namespace fge::dsp::dyn
 {
     using m06::Ctx;
-    constexpr int LMaster = 15, NumLocs = 16, numCmp = 4, numTs = 5, numClp = 2, numLim = 2;
+    constexpr int LMaster = 15, LLane1 = 16, NumLocs = 32, numCmp = 4, numTs = 5, numClp = 2, numLim = 2;
     constexpr int maxLook = 4096;                                        // 20 ms at 192 kHz
     enum CType { VCA = 0, FET, Opto, VariMu, Digital, Upward, Parallel, Sidechain };
     enum Det { DPeak = 0, DRms, DHybrid, DTrue };

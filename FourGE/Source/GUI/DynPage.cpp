@@ -261,7 +261,7 @@ namespace fge::gui
     void DynPage::requestScope()
     {
         auto q = std::make_unique<DynScope::Request>();
-        q->f = proc.frame(); q->bank = proc.shapes(); q->tables = proc.currentTables(); q->dist = proc.distData();
+        q->f = proc.frame(); q->bank = proc.shapes(); q->tables = proc.currentTables(); q->dist = proc.distData(); q->lanes = std::make_shared<const fge::lanes::Data> (proc.laneDataNow());
         q->kind = jmax (0, kind()); q->index = kind() == m08t::KCrest ? 0 : sel; q->note = proc.auditionNote;
         scope.ask (std::move (q));
     }
@@ -292,9 +292,9 @@ namespace fge::gui
         updateEnabled();
         if (kind() == m08t::KClp && proc.distDataVersion() != lastDist) clipEd.setCurve (proc.distData().clip[(size_t) sel]);
         const auto& f = proc.frame();
-        if (kind() != lastKind || sel != lastSel || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist || ! std::equal (f.v.begin(), f.v.end(), lastAsked.v.begin()))
+        if (kind() != lastKind || sel != lastSel || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist || proc.laneVersion() != lastLaneV || ! std::equal (f.v.begin(), f.v.end(), lastAsked.v.begin()))
         {
-            lastAsked = f; lastShapes = proc.shapesVersion(); lastDist = proc.distDataVersion(); lastKind = kind(); lastSel = sel;
+            lastAsked = f; lastShapes = proc.shapesVersion(); lastDist = proc.distDataVersion(); lastLaneV = proc.laneVersion(); lastKind = kind(); lastSel = sel;
             if (kind() >= 0) requestScope();
         }
         repaint (meterArea);

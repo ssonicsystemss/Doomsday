@@ -40,6 +40,7 @@ namespace fge::dsp::lanes
                 l->hc.prepare (fs); l->tok.prepare (fs); l->clk.prepare (fs); l->cp.prepare (fs); l->sine.prepare (fs); l->noise.prepare (fs);
                 l->version = ~0u;
             }
+            for (auto& lb : laneBuf) for (auto& ch : lb) ch.assign ((size_t) maxOsBlock + 8, 0.f);
             for (auto& g : grp) g.assign ((size_t) maxOsBlock + 8, 0.f);
             for (auto& g : grpR) g.assign ((size_t) maxOsBlock + 8, 0.f);
             for (auto* gsArr : { &gstate, &gstateR }) for (auto& g : *gsArr) { g.dc.hp (fs, 8.0, 0.7071); g.lp1.clear(); g.lp2.clear(); g.dc.clear(); }
@@ -56,13 +57,16 @@ namespace fge::dsp::lanes
 
         void noteOff() { if (active && relAtMs < 0.f) relAtMs = (float) (t * 1000.0); }       // KICK END = NOTE: every lane releases now
         // adds the lanes into L / R (n samples at the oversampled rate); f = the plugin's frame (the lane slots' own knobs)
-        void process (const ParamFrame& f, float* L, float* R, int n)
+        // the whole lane path in one call (render -> mix): the pages' modules are applied between the two by the engine (render / mix)
+        void process (const ParamFrame& f, float* L, float* R, int n) { render (f, n); mix (f, L, R, n); }
+        // 1) every lane into its own stereo buffer (generator -> drive / cuts -> ADSR -> FX rack -> level x velocity)
+        void render (const ParamFrame& f, int n)
         {
+            laneLive.fill (false); nNow = n;
             if (! active) return;
             bool anySolo = false;
             for (int k = 0; k < numSlots; ++k) if (f.idx (slotParam (k, FType)) != fge::lanes::Empty && f.on (slotParam (k, FSolo))) anySolo = true;
-            for (auto& g : grp) std::fill (g.begin(), g.begin() + n, 0.f);
-            for (auto& g : grpR) std::fill (g.begin(), g.begin() + n, 0.f);
+            
             const double dt = 1000.0 / fs;
             bool anyPlaying = false;
             for (int k = 0; k < numSlots; ++k)
@@ -71,16 +75,16 @@ namespace fge::dsp::lanes
                 const int type = f.idx (slotParam (k, FType));
                 if (type == fge::lanes::Empty) { l.type = fge::lanes::Empty; continue; }
                 if (! cook (l, k, type, f)) continue;
+                static const SlotData noData {};
+                const auto& sdat = data != nullptr ? data->slot[(size_t) k] : noData;
                 const bool silent = f.on (slotParam (k, FMute)) || (anySolo && ! f.on (slotParam (k, FSolo)));
                 const float startMs = f[slotParam (k, FStart)], lenMs = relAtMs >= 0.f ? std::min (f[slotParam (k, FLength)], std::max (0.f, relAtMs - startMs)) : f[slotParam (k, FLength)];
                 const float relMs = std::max (1.f, f[slotParam (k, FRelease)]);
                 if ((float) (t * 1000.0) > startMs + lenMs + relMs * 5.f + l.fxTailMs) continue;   // (this lane is over - its FX tail too)
                 anyPlaying = true;
-                const int g = f.idx (slotParam (k, FGroup));
-                const float pan = f[slotParam (k, FPan)];
-                const float gL = std::sqrt (0.5f * (1.f - pan)) * 1.41421356f, gR = std::sqrt (0.5f * (1.f + pan)) * 1.41421356f;
-                float* gbus = g >= 1 && g <= numGroups ? grp[(size_t) g - 1].data() : nullptr;
-                float* gbusR = g >= 1 && g <= numGroups ? grpR[(size_t) g - 1].data() : nullptr;
+                laneLive[(size_t) k] = true; laneSilent[(size_t) k] = silent;
+                float* bl = laneBuf[(size_t) k][0].data(); float* br = laneBuf[(size_t) k][1].data();
+                std::fill (bl, bl + n, 0.f); std::fill (br, br + n, 0.f);
                 const float chaos = f[P::macro_chaos];                       // MACROS (LANE MODE): PITCH = the whole kick up to +12 st, CHAOS = a per-hit drift
                 const float jit = chaos > 0.f ? chaos * (float) ((((hits * 2654435761u) ^ (uint32_t) (k * 40503)) >> 8 & 0xffff) / 32767.5 - 1.0) : 0.f;
                 const float hz = note * std::exp2 ((f[slotParam (k, FPitch)] + 12.f * f[P::macro_pitch] + 0.5f * jit) / 12.f);
@@ -90,28 +94,52 @@ namespace fge::dsp::lanes
                     const float ms = (float) ((t + (double) i * dt / 1000.0) * 1000.0) - startMs;
                     if (ms < 0.f) continue;
                     if (l.restart) { restartUnits (l); l.restart = false; }
-                    const float e = env (l, ms, lenMs, relMs, aMs, dMs, sus);
+                    const float e = sdat.hasAmp ? drawnEnv (l, sdat.amp, ms, lenMs, relMs) : env (l, ms, lenMs, relMs, aMs, dMs, sus);
+                    const float hzNow = sdat.hasPitch ? hz * std::exp2 (2.f * sdat.pitch.eval (std::clamp (ms / std::max (1.f, lenMs), 0.f, 1.f), l.pitchSeg)) : hz;
                     float x = 0.f, y = 0.f;                                       // (stereo: ZAAG / RAW / EXP / PVC / ZAAG PUNCH play wide)
                     if (e > 0.f || ms <= lenMs)
                     {
-                        render (l, ms, hz, x, y);
+                        render (l, ms, hzNow, x, y);
                         if (l.drive > 1.0001f) { const float nd = std::tanh (std::min (l.drive, 3.f)); x = std::tanh (x * l.drive) / nd; y = std::tanh (y * l.drive) / nd; }
                         if (l.lowOn) { x = l.hp2.tick (l.hp1.tick (x)); y = l.hp2R.tick (l.hp1R.tick (y)); }
                         if (l.highOn) { x = l.lp2.tick (l.lp1.tick (x)); y = l.lp2R.tick (l.lp1R.tick (y)); }
                         x *= e; y *= e;
                     }
                     else if (l.fxTailMs <= 0.f) continue;
-                    x = l.fx.process (x); y = l.fxR.process (y);                  // the lane's FX RACK (after its envelope: a reverb rings on)
+                    x = l.fx.process (x); y = l.fxR.process (y); l.fx.stereo (x, y);   // the lane's FX RACK (after its envelope: a reverb rings on) + its STEREO slot
                     l.level += (l.levelTarget - l.level) * 0.002f;
                     x *= l.level * vel; y *= l.level * vel;
-                    if (silent || ! std::isfinite (x) || ! std::isfinite (y)) continue;
-                    if (gbus != nullptr) { gbus[i] += x; gbusR[i] += y; }
-                    else { L[i] += x * gL; R[i] += y * gR; }
+                    if (! std::isfinite (x) || ! std::isfinite (y)) continue;
+                    bl[i] = x; br[i] = y;
                 }
             }
-            for (int gi = 0; gi < numGroups; ++gi) { mixGroup (gi, f, grp[(size_t) gi], gstate[(size_t) gi], L, n); mixGroup (gi, f, grpR[(size_t) gi], gstateR[(size_t) gi], R, n); }
             t += (double) n / fs;
             if (! anyPlaying && t > 0.05) active = false;
+        }
+        // (between render and mix) the engine runs the pages' modules (DIST / FILTER / EQ / DYN at LANE k) on these
+        bool laneIsLive (int k) const { return laneLive[(size_t) k]; }
+        float* laneL (int k) { return laneBuf[(size_t) k][0].data(); }
+        float* laneR (int k) { return laneBuf[(size_t) k][1].data(); }
+        // 2) the LANE MIXER: PAN -> DIRECT, or -> GROUP 1-4 (the shared drive) -> the mix; MUTE / SOLO
+        void mix (const ParamFrame& f, float* L, float* R, int n)
+        {
+            for (auto& g : grp) std::fill (g.begin(), g.begin() + n, 0.f);
+            for (auto& g : grpR) std::fill (g.begin(), g.begin() + n, 0.f);
+            for (int k = 0; k < numSlots; ++k)
+            {
+                if (! laneLive[(size_t) k] || laneSilent[(size_t) k]) continue;
+                const int g = f.idx (slotParam (k, FGroup));
+                const float pan = f[slotParam (k, FPan)];
+                const float gL = std::sqrt (0.5f * (1.f - pan)) * 1.41421356f, gR = std::sqrt (0.5f * (1.f + pan)) * 1.41421356f;
+                const float* bl = laneBuf[(size_t) k][0].data(); const float* br = laneBuf[(size_t) k][1].data();
+                if (g >= 1 && g <= numGroups)
+                {
+                    float* gl = grp[(size_t) g - 1].data(); float* gr = grpR[(size_t) g - 1].data();
+                    for (int i = 0; i < n; ++i) { gl[i] += bl[i]; gr[i] += br[i]; }
+                }
+                else for (int i = 0; i < n; ++i) { L[i] += bl[i] * gL; R[i] += br[i] * gR; }
+            }
+            for (int gi = 0; gi < numGroups; ++gi) { mixGroup (gi, f, grp[(size_t) gi], gstate[(size_t) gi], L, n); mixGroup (gi, f, grpR[(size_t) gi], gstateR[(size_t) gi], R, n); }
         }
 
     private:
@@ -133,6 +161,7 @@ namespace fge::dsp::lanes
             bq::Biquad hp1, hp2, lp1, lp2;
             float envLast = 0.f, relFrom = -1.f;
             FxRack fx, fxR; float fxTailMs = 0.f;
+            int ampSeg = 0, pitchSeg = 0;
             bq::Biquad hp1R, hp2R, lp1R, lp2R;
             raw::Settings rwS; raw::Unit rw;
             exper::Settings exS; exper::Unit ex;
@@ -251,6 +280,14 @@ namespace fge::dsp::lanes
             l.envLast = 0.f; l.relFrom = -1.f; l.level = l.levelTarget;
         }
 
+        // a DRAWN AMP envelope over the lane's LENGTH (then the RELEASE from where it is)
+        static float drawnEnv (Lane& l, const env::Shape& sh, float ms, float lenMs, float relMs)
+        {
+            if (ms < lenMs) { const float e = std::clamp (sh.eval (ms / std::max (1.f, lenMs), l.ampSeg), 0.f, 1.f); l.envLast = e; l.relFrom = -1.f; return e; }
+            if (l.relFrom < 0.f) l.relFrom = l.envLast;
+            const float e = l.relFrom * std::exp (-(ms - lenMs) * 4.6f / relMs);
+            return e < 1.0e-4f ? 0.f : e;
+        }
         // ADSR on the LANE's own time: ATTACK -> DECAY to SUSTAIN -> held to LENGTH -> RELEASE
         static float env (Lane& l, float ms, float lenMs, float relMs, float a, float d, float su)
         {
@@ -330,6 +367,8 @@ namespace fge::dsp::lanes
         std::array<std::vector<float>, numGroups> grp {};
         std::array<GroupState, numGroups> gstate {}, gstateR {};
         std::array<std::vector<float>, numGroups> grpR {};
-        int noteNum = 33; uint32_t hits = 0; float relAtMs = -1.f;
+        int noteNum = 33; uint32_t hits = 0; float relAtMs = -1.f; int nNow = 0;
+        std::array<std::array<std::vector<float>, 2>, numSlots> laneBuf {};
+        std::array<bool, numSlots> laneLive {}, laneSilent {};
     };
 }

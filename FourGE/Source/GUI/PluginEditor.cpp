@@ -739,6 +739,7 @@ GeCanvas::GeCanvas (GeProcessor& p) : proc (p), presetBar (p, true)
     varPg = std::make_unique<fge::gui::VariationPage> (proc, lnf);                    // KICK VARIATION (owner 2026-11-20)
     lanePg = std::make_unique<fge::gui::LanePatchView> (proc);                       // LANES mode (LANES_REWORK.md)
     addChildComponent (*lanePg);
+    lanePg->onOpenPage = [this] (int page, int stage) { showPage (page); if (page == 4 && stage >= 0) distPage().selectStage (stage); };
     lanesModeBtn = toggle ("lanes_on", "LANE MODE", Toggle::Chip, palette().red);
     lanesModeBtn->setVisible (false);
     proc.ensureLaneMode();                                                             // ONLY LANE MODE: open on the lanes

@@ -16,6 +16,7 @@
 #include "Palette.h"
 #include "../DSP/Lanes/LaneFx.h"
 #include "../DSP/Mod/Mod.h"
+#include "EnvEditor.h"
 
 namespace fge::gui
 {
@@ -160,10 +161,36 @@ namespace fge::gui
             for (int t = 0; t < numTabs; ++t)
             {
                 auto& b = tabBtn[(size_t) t];
-                b.setButtonText (t == 0 ? "LANE" : t == 1 ? "FX" : "MOD");
+                b.setButtonText (t == 0 ? "LANE" : t == 1 ? "FX" : t == 2 ? "MOD" : "ENV");
                 b.setTooltip (t == 0 ? "The lane: timing, envelope, level and its engine's knobs." : t == 1 ? "The lane's own FX rack: 6 slots in order (drive, clip, filters, EQ, compressor, reverb ...)." : "The modulations that move this lane's knobs (LFO, envelopes, macros, velocity ...).");
                 b.onClick = [this, t] { showTab (t); };
                 addChildComponent (b);
+            }
+            for (int m = 0; m < 4; ++m)                                       // the full effect PAGES for this lane
+            {
+                auto& b = pageBtn[(size_t) m];
+                b.setButtonText ("+ " + juce::String (fge::lanepatch::pageModules()[(size_t) m].name) + " page");
+                b.setTooltip ("Put a " + juce::String (fge::lanepatch::pageModules()[(size_t) m].name) + " module of the full effect page on THIS lane (location LANE n) and open the page.");
+                b.onClick = [this, m]
+                {
+                    if (sel < 0) return;
+                    proc.undoManager()->beginNewTransaction ("Add page module");
+                    const int st = fge::lanepatch::addModuleToLane (proc.apvts, m, sel, proc.undoManager());
+                    static const int page[4] { 4, 5, 6, 7 };                    // DIST, SCREECH (filters), EQ, DYN
+                    if (onOpenPage) onOpenPage (page[m], st);
+                };
+                addChildComponent (b);
+            }
+            for (int w = 0; w < 2; ++w)                                       // ENV tab: the drawn AMP / PITCH envelope of the lane
+            {
+                envEd[(size_t) w] = std::make_unique<EnvEditor>();
+                addChildComponent (*envEd[(size_t) w]);
+                envEd[(size_t) w]->onCommit = [this, w] (const env::Shape& sh) { if (sel >= 0) proc.laneSetEnv (sel, w, sh.toString()); };
+                auto& rb = envReset[(size_t) w];
+                rb.setButtonText (w == 0 ? "Back to ADSR" : "No pitch curve");
+                rb.setTooltip (w == 0 ? "Remove the drawn AMP envelope: the lane's ADSR plays again." : "Remove the drawn PITCH envelope.");
+                rb.onClick = [this, w] { if (sel >= 0) { proc.laneSetEnv (sel, w, {}); rebuildInspector(); repaint(); } };
+                addChildComponent (rb);
             }
             addModBtn.setButtonText ("+ Add modulation");
             addModBtn.onClick = [this] { addModulation(); };
@@ -205,6 +232,7 @@ namespace fge::gui
         }
         juce::Rectangle<int> waveSlot() const { return waveArea; }                         // (the editor puts the kick's waveform here)
         void refresh() { timerCallback(); }
+        std::function<void (int page, int stage)> onOpenPage;                 // (the editor: open DIST / FILTER / EQ / DYN set to this lane)
         // LANE | FX | MOD (owner 2026-11-29: jump to a lane's effects / modulation in one click)
         void showTab (int t) { tab = juce::jlimit (0, numTabs - 1, t); rebuildInspector(); resized(); repaint(); }
         int currentTab() const { return tab; }
@@ -251,6 +279,16 @@ namespace fge::gui
             {
                 g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
                 g.drawText ("FX RACK - slot 1 first, then 2 ... 6 (the arrows move a slot)", inspArea.getX() + 12, inspArea.getY() + 34, 420, 14, juce::Justification::left);
+                const auto on = fge::lanepatch::modulesOnLane (proc.apvts, sel);
+                g.drawText ("THE FULL EFFECT PAGES ON THIS LANE: " + (on.isEmpty() ? juce::String ("none") : on), inspArea.getX() + 12, inspArea.getBottom() - 60, inspArea.getWidth() - 24, 14, juce::Justification::left);
+            }
+            if (sel >= 0 && typeOf (sel) != fge::lanes::Empty && tab == 3)
+            {
+                const int top = inspArea.getY() + 56, h = (inspArea.getBottom() - top - 70) / 2;
+                g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
+                const bool drawnA = fge::lanepatch::laneEnv (proc.apvts, sel, 0).isNotEmpty(), drawnP = fge::lanepatch::laneEnv (proc.apvts, sel, 1).isNotEmpty();
+                g.drawText (juce::String ("AMP over the lane's LENGTH") + (drawnA ? " - DRAWN (replaces the ADSR)" : " - the ADSR (draw to replace it)"), inspArea.getX() + 12, top, 360, 14, juce::Justification::left);
+                g.drawText (juce::String ("PITCH +-24 st over the lane's LENGTH") + (drawnP ? " - DRAWN" : " - flat (draw a curve)"), inspArea.getX() + 12, top + h + 30, 360, 14, juce::Justification::left);
             }
             if (sel >= 0 && typeOf (sel) != fge::lanes::Empty && tab == 2)
             {
@@ -307,6 +345,14 @@ namespace fge::gui
             allBtn.setBounds (ia.getRight() - 120, ia.getY(), 120, 24);
             for (int t = 0; t < numTabs; ++t) tabBtn[(size_t) t].setBounds (inspArea.getRight() - 12 - (numTabs - t) * 64, inspArea.getY() + 6, 62, 22);
             layoutFx (ia); layoutMod (ia);
+            {
+                const int top = inspArea.getY() + 56, h = (inspArea.getBottom() - top - 70) / 2;
+                for (int w = 0; w < 2; ++w)
+                {
+                    if (envEd[(size_t) w] != nullptr) envEd[(size_t) w]->setBounds (ia.getX(), top + 18 + w * (h + 30), ia.getWidth(), h);
+                    envReset[(size_t) w].setBounds (ia.getRight() - 130, top - 4 + w * (h + 30), 130, 20);
+                }
+            }
             allView.setBounds (ia.getX(), inspQuickY, ia.getWidth(), ia.getBottom() - inspQuickY);
             allPanel.layout (allView.getMaximumVisibleWidth());
             // groups
@@ -583,8 +629,34 @@ namespace fge::gui
             const bool has = any && tab == 0;
             typeBox.setVisible (has); groupBox.setVisible (has);
             dupBtn.setEnabled (any); delBtn.setEnabled (any);
-            for (int t = 0; t < 3; ++t) { tabBtn[(size_t) t].setVisible (any && t < numTabs); tabBtn[(size_t) t].setColour (juce::TextButton::buttonColourId, t == tab ? palette().control.brighter (0.3f) : palette().control); }
+            for (int t = 0; t < numTabs; ++t) { tabBtn[(size_t) t].setVisible (any && t < numTabs); tabBtn[(size_t) t].setColour (juce::TextButton::buttonColourId, t == tab ? palette().control.brighter (0.3f) : palette().control); }
             addModBtn.setVisible (any && tab == 2);
+            for (auto& b : pageBtn) b.setVisible (any && tab == 1);
+            for (int w = 0; w < 2; ++w)
+            {
+                envEd[(size_t) w]->setVisible (any && tab == 3); envReset[(size_t) w].setVisible (any && tab == 3);
+                if (! (any && tab == 3)) continue;
+                const float len = juce::jmax (5.f, proc.apvts.getRawParameterValue (def (fge::lanes::slotParam (sel, fge::lanes::FLength)).id)->load());
+                EnvEditor::Axis ax; ax.spanMs = len;
+                if (w == 0) { ax.label = [] (float v) { return juce::String ((int) std::lround (v * 100.f)) + " %"; }; ax.unit = "%"; ax.toUser = [] (float v) { return v * 100.f; }; ax.fromUser = [] (float x) { return x / 100.f; }; }
+                else { ax.label = [] (float v) { return (v >= 0.f ? "+" : "") + juce::String (v * 24.f, 1) + " st"; }; ax.unit = "st"; ax.toUser = [] (float v) { return v * 24.f; }; ax.fromUser = [] (float x) { return x / 24.f; }; }
+                envEd[(size_t) w]->setAxis (ax);
+                envEd[(size_t) w]->setColour (colourOf (typeOf (sel)));
+                env::Shape sh;
+                const auto txt = fge::lanepatch::laneEnv (proc.apvts, sel, w);
+                if (txt.isEmpty() || ! env::Shape::fromString (txt, sh, w == 0 ? 0.f : -1.f, 1.f))
+                {   // not drawn yet: AMP = the ADSR as points, PITCH = flat
+                    sh = env::Shape();
+                    if (w == 0)
+                    {
+                        const float a = proc.apvts.getRawParameterValue (def (fge::lanes::slotParam (sel, fge::lanes::FAttack)).id)->load();
+                        const float su = proc.apvts.getRawParameterValue (def (fge::lanes::slotParam (sel, fge::lanes::FSustain)).id)->load();
+                        sh.n = 3; sh.p[0].t = 0.f; sh.p[0].v = a > 0.5f ? 0.f : 1.f; sh.p[1].t = juce::jlimit (0.001f, 0.9f, a / len); sh.p[1].v = 1.f; sh.p[2].t = 1.f; sh.p[2].v = su;
+                    }
+                    else { sh.n = 2; sh.p[0].t = 0.f; sh.p[0].v = 0.f; sh.p[1].t = 1.f; sh.p[1].v = 0.f; }
+                }
+                envEd[(size_t) w]->setShape (sh, w == 0 ? 0.f : -1.f, 1.f);
+            }
             if (any && tab == 1) buildFx();
             if (any && tab == 2) buildMod();
             if (has)
@@ -666,6 +738,8 @@ namespace fge::gui
                 for (size_t kk = 0; kk < r.knobs.size(); ++kk) r.knobs[kk]->setBounds (ia.getX() + 136 + (int) kk * 76, y, 74, Knob::heightFor (30));
                 r.up->setBounds (ia.getRight() - 34, y + 8, 32, 20); r.down->setBounds (ia.getRight() - 34, y + 30, 32, 20);
             }
+            const int by = inspArea.getBottom() - 40, bw = (ia.getWidth() - 12) / 4;
+            for (int m = 0; m < 4; ++m) pageBtn[(size_t) m].setBounds (ia.getX() + m * (bw + 4), by, bw, 26);
         }
         void moveFx (int from, int to)
         {
@@ -821,9 +895,12 @@ namespace fge::gui
 
         GeProcessor& proc;
         juce::TextButton addBtn, dupBtn, delBtn, clrBtn, allBtn { "All settings" }, addModBtn;
-        std::array<juce::TextButton, 3> tabBtn;
+        std::array<juce::TextButton, 4> tabBtn;
+        std::array<std::unique_ptr<EnvEditor>, 2> envEd;
+        std::array<juce::TextButton, 2> envReset;
+        std::array<juce::TextButton, 4> pageBtn;
         int tab = 0;
-        static constexpr int numTabs = 3;                                  // LANE | FX | MOD
+        static constexpr int numTabs = 4;                                  // LANE | FX | MOD | ENV (tab 3: the drawn lane envelopes)
         juce::String fxSig, modSig;
         struct FxRow { std::unique_ptr<juce::ComboBox> type; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
                        std::vector<std::unique_ptr<Knob>> knobs; std::unique_ptr<juce::TextButton> up, down; };

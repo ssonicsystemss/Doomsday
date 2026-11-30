@@ -19,7 +19,7 @@ namespace fge::gui
     {
     public:
         using Tables = std::array<dsp::TablePtr, 8>;
-        struct Request { ParamFrame f; env::Bank bank; Tables tables; dsp::dist::DistData dist; int kind = 0, index = 0, note = 31; };
+        struct Request { ParamFrame f; env::Bank bank; Tables tables; dsp::dist::DistData dist; std::shared_ptr<const lanes::Data> lanes; /* LANES: the scope hears the lanes (nullptr = the classic kick) */ int kind = 0, index = 0, note = 31; };
         static constexpr int histN = 300, curveN = 121;
         struct Result
         {
@@ -73,8 +73,8 @@ namespace fge::gui
             dsp::OscTables ot; for (size_t i = 0; i < q.tables.size(); ++i) ot.t[i] = q.tables[i].get();
             dy::Probe probe; probe.kind = q.kind; probe.index = q.index;
             const double secs = 0.6;
-            auto post = renderKick (q.f, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, &probe);
-            auto dry = renderKick (withoutDyn (q.f), q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist);
+            auto post = renderKick (q.f, q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, &probe, nullptr, nullptr, nullptr, q.lanes.get());
+            auto dry = renderKick (withoutDyn (q.f), q.note, 44100.0, secs, -1, 1.f, &q.bank, 0.0, -1.0, &ot, nullptr, &q.dist, nullptr, nullptr, nullptr, nullptr, q.lanes.get());
             if (! probe.gr.empty())
             {
                 // the probe runs at the place's rate (engine 4x, MASTER = the host rate): resample its whole length onto the history

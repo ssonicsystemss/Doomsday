@@ -19,7 +19,7 @@
 
 namespace fge::dsp::lanes
 {
-    enum FxType : int { FxOff = 0, FxDrive, FxHardClip, FxTube, FxFold, FxCrush, FxLowPass, FxHighPass, FxBandPass, FxBell, FxComp, FxReverb, FxFastDist, FxDistPool, NumFxTypes };
+    enum FxType : int { FxOff = 0, FxDrive, FxHardClip, FxTube, FxFold, FxCrush, FxLowPass, FxHighPass, FxBandPass, FxBell, FxComp, FxReverb, FxFastDist, FxDistPool, FxStereo, NumFxTypes };   // APPEND ONLY (saved by index, lfxTypes())
     inline constexpr int numFxSlots = 6;
     // DIST (POOL): the transfer functions of the DIST page (module 05, dist::transfer) - every type but BITCRUSH (own FX) / CUSTOM (a drawn curve)
     inline constexpr std::array<int, 9> poolTypes { dist::Soft, dist::Hard, dist::Tube, dist::Diode, dist::Wavefold, dist::Rectifier, dist::Asym, dist::Foldback, dist::Digital };
@@ -51,6 +51,10 @@ namespace fge::dsp::lanes
             case FxReverb:   return k == 0 ? FxKnob { "SIZE", v, pct (v), true } : k == 1 ? FxKnob { "DECAY", 30.f * std::pow (50.f, v), juce::String ((int) std::lround (30.f * std::pow (50.f, v))) + " ms", true } : FxKnob { "DAMPING", v, pct (v), true };
             case FxDistPool: return k == 0 ? FxKnob { "DRIVE", dist::driveGain (v, 1), juce::String (20.f * std::log10 (dist::driveGain (v, 1)), 1) + " dB", true }
                                            : k == 1 ? FxKnob { "TYPE", (float) poolType (v), poolNames()[std::clamp ((int) (v * 9.f), 0, 8)], true } : FxKnob { "SHAPE", v, pct (v), true };
+            // STEREO (owner 2026-11-30 "wszystko responsywne z lanes": the STEREO page per lane) - WIDTH 0..200 % (mid / side), HAAS 0..20 ms
+            // (the R side late: a mono lane gets wide), MONO BELOW 20..500 Hz (the side below it removed: the low end stays mono)
+            case FxStereo:   return k == 0 ? FxKnob { "WIDTH", 2.f * v, pct (2.f * v), true } : k == 1 ? FxKnob { "HAAS", 20.f * v * v, juce::String (20.f * v * v, 1) + " ms", true }
+                                                  : FxKnob { "MONO BELOW", 20.f * std::pow (25.f, v), juce::String ((int) std::lround (20.f * std::pow (25.f, v))) + " Hz", true };
             case FxFastDist: return k == 0 ? FxKnob { "PRE", v, pct (v), true } : k == 1 ? FxKnob { "THRES", v, pct (v), true } : FxKnob { "MODE", v < 0.5f ? 0.f : 1.f, v < 0.5f ? "A (DENSE)" : "B (HARD)", true };
             default:         return { "-", 0.f, "", false };
         }
@@ -66,11 +70,12 @@ namespace fge::dsp::lanes
         {
             for (auto& s : st) { s.f1.clear(); s.f2.clear(); s.env = 0.f; s.held = 0.f; s.heldN = 0; s.dc.clear(); s.fd.reset(); }
             room.clear();
+            std::fill (haas.begin(), haas.end(), 0.f); hPos = 0; sLow = 0.f;
         }
         // per block: the slots' coefficients
         void cook (const std::array<FxSlotSettings, numFxSlots>& in)
         {
-            set = in; any = false; roomSlot = -1;
+            set = in; any = false; roomSlot = -1; stOn = false;
             for (int k = 0; k < numFxSlots; ++k)
             {
                 const auto& s = set[(size_t) k];
@@ -102,10 +107,24 @@ namespace fge::dsp::lanes
                         if (roomSlot < 0) { roomSlot = k; front::CrackReverbSettings rs; rs.size = A; rs.decayMs = B; rs.damping = C; rs.preDelayMs = 2.f; rs.early = 0.7f; rs.late = 0.7f; rs.diffusion = 0.7f; room.cook (rs); }
                         break;
                     case FxDistPool: z.g = A; z.sp = dist::ShapeParams(); z.sp.type = (int) B; z.sp.shape = C; z.sp.thr = 0.8f; break;
+                    case FxStereo:   stOn = true; stWidth = A; stMix = s.mix; stHaas = std::clamp ((int) std::lround (B * 0.001 * fs), 0, haasN - 1);
+                                     stLp = 1.f - std::exp (-6.2831853f * C / (float) fs); break;
                     case FxFastDist: { fastdist::Settings fd; fd.on = true; fd.pre = A; fd.thres = std::max (0.02f, B); fd.mode = (int) C; fd.mix = 1.f; z.fd.cook (fd); z.fdS = fd; break; }
                     default: break;
                 }
             }
+        }
+        // the STEREO slot (the left rack's; it needs both sides): after both racks, on the lane's L / R
+        void stereo (float& l, float& r)
+        {
+            if (! stOn) return;
+            haas[(size_t) hPos] = r; const float rd = haas[(size_t) ((hPos - stHaas + haasN) % haasN)]; hPos = (hPos + 1) % haasN;
+            const float m = 0.5f * (l + rd); float sd = 0.5f * (l - rd);
+            sLow += stLp * (sd - sLow); sd -= sLow;                     // MONO BELOW: the side's low end out
+            sd *= stWidth;
+            const float wl = m + sd, wr = m - sd;
+            l += (wl - l) * stMix; r += (wr - r) * stMix;
+            if (! std::isfinite (l) || ! std::isfinite (r)) { l = r = 0.f; sLow = 0.f; }
         }
         float process (float x)
         {
@@ -151,5 +170,7 @@ namespace fge::dsp::lanes
         bool any = false;
         int roomSlot = -1;
         front::CrackReverb room;
+        static constexpr int haasN = 8192;                                  // 20 ms at up to ~400 kHz
+        std::vector<float> haas = std::vector<float> ((size_t) haasN, 0.f); int hPos = 0, stHaas = 0; bool stOn = false; float stWidth = 1.f, stMix = 0.f, stLp = 0.f, sLow = 0.f;
     };
 }

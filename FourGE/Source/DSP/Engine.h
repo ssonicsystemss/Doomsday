@@ -460,7 +460,7 @@ namespace fge
             }
             shaper.prepare (sampleRate * osFactor);
             distTables.allocate();
-            for (auto& ch : distChain) ch.reset();
+            for (auto& ch : distChain) ch.reset(); for (auto& ch : *laneDist) ch.reset();
             m06St->reset(); scrEng.reset(); toneSt->reset(); dynSt->reset();
             limRel = (float) (1.0 - std::exp (-1.0 / (0.08 * sampleRate))); muteStep = (float) (1.0 / (0.005 * sampleRate)); limG = 1.f;
             muteG = 1.f;
@@ -595,6 +595,37 @@ namespace fge
                 }
             }
             for (int c = used; c < numClassic; ++c) cls[(size_t) c] = {};
+        }
+        // the effect PAGES on the lanes (owner 2026-11-30 "wszystko ma być responsywne z lanes"): every module placed at LANE k processes that lane,
+        // in the order a part had (FILTER -> EQ -> DYN BEFORE, DISTORTION, FILTER -> EQ -> DYN AFTER)
+        void laneModules (int on, bool m6, bool m7, bool m8, float* const* b)
+        {
+            for (int k = 0; k < lanes::numSlots; ++k)
+            {
+                if (! lanesE.laneIsLive (k)) continue;
+                const int fLoc = dsp::m06::LLane1 + k, dLoc = dsp::dist::LocLane1 + k, yLoc = dsp::dyn::LLane1 + k;
+                const bool f0 = m6 && cfg.m06.at (fLoc, 0), f1 = m6 && cfg.m06.at (fLoc, 1), t0 = m7 && cfg.tone.at (fLoc, 0), t1 = m7 && cfg.tone.at (fLoc, 1);
+                const bool y0 = m8 && cfg.dyn.at (yLoc, 0), y1 = m8 && cfg.dyn.at (yLoc, 1), dz = cfg.dist.count[(size_t) dLoc] > 0;
+                if (! (f0 || f1 || t0 || t1 || y0 || y1 || dz)) continue;
+                float* xl = lanesE.laneL (k); float* xr = lanesE.laneR (k);
+                for (int i = 0; i < on; ++i)
+                {
+                    float yl = xl[i], yr = xr[i];
+                    if (f0) m06St->process (cfg.m06, fLoc, 0, yl, yr, m6Ctx (i), cfg.ks.rate);
+                    if (t0) toneSt->process (cfg.tone, fLoc, 0, yl, yr, m6Ctx (i), cfg.ks.rate);
+                    if (y0) dynSt->process (cfg.dyn, yLoc, 0, yl, yr, m6Ctx (i), scOf (b, i), cfg.ks.rate);
+                    if (dz)
+                    {
+                        const auto mc = modCtx (i);
+                        yl = (*laneDist)[(size_t) k * 2].process (cfg.dist, dLoc, yl, mc, cfg.ks.rate);
+                        yr = (*laneDist)[(size_t) k * 2 + 1].process (cfg.dist, dLoc, yr, mc, cfg.ks.rate);
+                    }
+                    if (f1) m06St->process (cfg.m06, fLoc, 1, yl, yr, m6Ctx (i), cfg.ks.rate);
+                    if (t1) toneSt->process (cfg.tone, fLoc, 1, yl, yr, m6Ctx (i), cfg.ks.rate);
+                    if (y1) dynSt->process (cfg.dyn, yLoc, 1, yl, yr, m6Ctx (i), scOf (b, i), cfg.ks.rate);
+                    xl[i] = std::isfinite (yl) ? yl : 0.f; xr[i] = std::isfinite (yr) ? yr : 0.f;
+                }
+            }
         }
         // (an inner engine) one block, RAW: the parts + layers + screech at the oversampled rate, before the down-sampling / master output
         void renderRaw (int n)
@@ -1362,7 +1393,9 @@ namespace fge
                         }
                     if (lanesMode)                                                   // LANES: the LANE MIXER (+ the CLASSIC parts) into the kick's processing
                     {
-                        lanesE.setData (laneData); lanesE.process (frame, L, R, on);
+                        lanesE.setData (laneData); lanesE.render (frame, on);
+                        laneModules (on, m6, m7, m8, b);                             // the pages' DIST / FILTER / EQ / DYN at LANE k
+                        lanesE.mix (frame, L, R, on);
                         for (int i = 0; i < on; ++i) { L[i] += clsPre[0][(size_t) i]; R[i] += clsPre[1][(size_t) i]; }
                     }
                     if (cfg.dist.globalPos == 0) globalChain (L, R, on);                                  // GLOBAL, before the clip (sub clean)
@@ -1472,7 +1505,7 @@ namespace fge
             if (blewUp)                                                       // SAFETY (owner 2026-11-16 "the kick vanished, only the click stayed"): a NaN / inf
             {                                                                 // in a group's processing would stay forever - clear every processing state
                 blewUp = false; blowUps.fetch_add (1);
-                for (auto& ch : distChain) ch.reset();
+                for (auto& ch : distChain) ch.reset(); for (auto& ch : *laneDist) ch.reset();
                 m06St->reset(); toneSt->reset(); dynSt->reset(); tailColor.reset(); tailRoom->clear(); tokRoom->clear();
                 for (auto& u : *spcUnits) u.reset();
                 for (int k = 0; k < on; ++k) { if (! std::isfinite (L[k])) L[k] = 0.f; if (! std::isfinite (R[k])) R[k] = 0.f; }
@@ -1636,7 +1669,8 @@ namespace fge
             }
         }
         std::unique_ptr<std::array<dsp::dist::ChainState, 12>> distChainsOwned = std::make_unique<std::array<dsp::dist::ChainState, 12>>();
-        std::array<dsp::dist::ChainState, 12>& distChain = *distChainsOwned;     // GLOBAL, PUNCH, BODY, TAIL, SUB, TEXTURE x L / R
+        std::array<dsp::dist::ChainState, 12>& distChain = *distChainsOwned;
+        std::unique_ptr<std::array<dsp::dist::ChainState, 2 * lanes::numSlots>> laneDist = std::make_unique<std::array<dsp::dist::ChainState, 2 * lanes::numSlots>>();   // LANES: the DIST page at LANE k     // GLOBAL, PUNCH, BODY, TAIL, SUB, TEXTURE x L / R
         dsp::dist::DistTables distTables;
         const dsp::dist::DistData* distData = nullptr;
         std::array<bool, 6> distOn {};

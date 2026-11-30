@@ -342,6 +342,10 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
                 lv->showTab (1);
                 for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
                 { PNGImageFormat png2; auto im = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds()); FileOutputStream o2 (File (argv[1]).getChildFile ("lanes_fx.png")); if (o2.openedOk()) { o2.setPosition (0); o2.truncate(); png2.writeImageToStream (im, o2); } }
+                p.laneSetEnv (0, 1, "3;0,0.6;0.2,0.1;1,0");
+                lv->showTab (3);
+                for (int i = 0; i < 40; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (5); }
+                { PNGImageFormat png2; auto im = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds()); FileOutputStream o2 (File (argv[1]).getChildFile ("lanes_env.png")); if (o2.openedOk()) { o2.setPosition (0); o2.truncate(); png2.writeImageToStream (im, o2); } }
                 lv->showTab (0);
             }
         }
@@ -808,6 +812,22 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             check (all && order && mod, "LANES FX RACK: every FX type changes the lane, the slot ORDER matters, MOD moves a lane's knob",
                    dead + (order ? "" : "ORDER! ") + (mod ? "" : "MOD! ") + "order " + String (rel (ab, ba), 1) + " dB, mod " + String (rel (moved, still), 1) + " dB, " + modInfo);
         }
+        {   // LANE STEREO (owner 2026-11-30 "wszystko responsywne z lanes"): the FX type STEREO widens a mono lane, MONO BELOW keeps the low end mono
+            auto sideOf = [] (const juce::AudioBuffer<float>& b, float lpHz)
+            {   double s2 = 0.0, m2 = 0.0; float lp = 0.f; const float a = 1.f - std::exp (-6.2831853f * lpHz / 44100.f);
+                for (int i = 0; i < b.getNumSamples(); ++i) { const float sd = 0.5f * (b.getSample (0, i) - b.getSample (1, i)); lp += a * (sd - lp);
+                    const float x = lpHz > 0.f ? lp : sd; s2 += x * x; m2 += 0.25 * std::pow (b.getSample (0, i) + b.getSample (1, i), 2.0); }
+                return 10.0 * std::log10 ((s2 + 1e-12) / (m2 + 1e-12)); };
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); setP (q, "core_master", -12.f);
+            const auto mono = hitProc (q, hit, 0.4);
+            setP (q, "ln1_fx1_type", (float) fge::dsp::lanes::FxStereo); setP (q, "ln1_fx1_a", 1.f); setP (q, "ln1_fx1_b", 0.5f); setP (q, "ln1_fx1_c", 0.f); setP (q, "ln1_fx1_mix", 1.f);
+            const auto wide = hitProc (q, hit, 0.4);
+            setP (q, "ln1_fx1_c", 1.f);
+            const auto lowMono = hitProc (q, hit, 0.4);
+            const double s0 = sideOf (mono, 0.f), s1 = sideOf (wide, 0.f), lo1 = sideOf (wide, 150.f), lo2 = sideOf (lowMono, 150.f);
+            check (s1 > s0 + 10.0 && lo2 < lo1 - 3.0, "LANES STEREO: the STEREO FX widens a lane, MONO BELOW keeps its low end mono",
+                   "side/mid " + String (s0, 1) + " -> " + String (s1, 1) + " dB, low side " + String (lo1, 1) + " -> " + String (lo2, 1) + " dB");
+        }
         {   // CLASSIC KICK lane: the whole old kick (its own parameters, the classic pages) inside LANE MODE = the old kick (null), START delays it
             GeProcessor o; setP (o, "core_master", -6.f);
             const auto old = hitProc (o, hit, 0.6);
@@ -892,6 +912,35 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             int movedR = 0; for (int i = P::ln1Type; i <= P::lg4Level; ++i) if (std::abs (a5.frame()[i] - r0[i]) > 1.0e-6f) ++movedR;
             check (macros && kickEnd && movedR > 3, "LANE MODE: MACROS (GRIT / IMPACT / PITCH), KICK END = NOTE and RANDOMIZE work on the lanes",
                    String (macros ? "" : "MACROS! ") + (kickEnd ? "" : "KICK END! ") + "randomize moved " + String (movedR));
+        }
+        {   // the EFFECT PAGES on a lane (owner 2026-11-30 "wszystko ma być responsywne z lanes"): DIST / FILTER / EQ / COMP placed at LANE 1 change lane 1 only
+            auto base = [&] (GeProcessor& q) { fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneAdd (fge::lanes::Sine); setP (q, "core_master", -12.f); };
+            GeProcessor q0; base (q0); const auto dry = hitProc (q0, hit, 0.4);
+            String res; bool all = true;
+            for (int which = 0; which < 4; ++which)
+            {
+                GeProcessor q; base (q);
+                if (which == 0) { setP (q, "dist1_on", 1.f); setP (q, "dist1_location", (float) fge::dsp::dist::LocLane1); setP (q, "dist1_type", 4.f); setP (q, "dist1_drive", 0.9f); }
+                if (which == 1) { setP (q, "flt1_on", 1.f); setP (q, "flt1_location", (float) fge::dsp::m06::LLane1); }
+                if (which == 2) { setP (q, "eq1_on", 1.f); setP (q, "eq1_location", (float) fge::dsp::m06::LLane1); setP (q, "eq1_gain", 18.f); setP (q, "eq1_freq", 400.f); }
+                if (which == 3) { setP (q, "cmp1_on", 1.f); setP (q, "cmp1_location", (float) fge::dsp::dyn::LLane1); setP (q, "cmp1_threshold", -40.f); setP (q, "cmp1_ratio", 20.f); }
+                const auto wet = hitProc (q, hit, 0.4);
+                const double r = rel (wet, dry);
+                res << (which == 0 ? "DIST " : which == 1 ? "FILTER " : which == 2 ? "EQ " : "COMP ") << String (r, 1) << " ";
+                all &= r > -30.0 && std::isfinite (peak (wet));
+            }
+            check (all, "LANES: the effect pages (DIST / FILTER / EQ / COMP) work on a lane (location LANE 1)", res + "dB");
+        }
+        {   // DRAWN lane envelopes: AMP replaces the ADSR (a gap in the middle), PITCH moves the lane's note (+12 st = 2x)
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Sine); setP (q, "ln1_length", 300.f); setP (q, "core_master", -12.f);
+            const auto plain = hitProc (q, hit, 0.4);
+            q.laneSetEnv (0, 0, "4;0,1;0.3,1;0.31,0;1,0");                                   // full for 90 ms, then silent
+            const auto gated = hitProc (q, hit, 0.4);
+            const bool amp = rms (gated, (int) (0.15 * 44100), 4000) < 0.05 * rms (plain, (int) (0.15 * 44100), 4000) && rms (gated, 2000, 1500) > 0.5 * rms (plain, 2000, 1500);
+            q.laneSetEnv (0, 0, {}); q.laneSetEnv (0, 1, "2;0,0.5;1,0.5");                    // +12 st over the lane
+            const auto up = hitProc (q, hit, 0.4);
+            const bool pit = std::abs (pitchAt (up, 44100.0, 0.1, 0.08) / noteHz (33) - 2.0) < 0.05;
+            check (amp && pit, "LANES: DRAWN lane envelopes - AMP replaces the ADSR, PITCH moves the lane's note", String (amp ? "" : "AMP! ") + (pit ? "" : "PITCH! ") + String (pitchAt (up, 44100.0, 0.1, 0.08), 1) + " Hz");
         }
         {   // the patch is saved: state round trip + undo of ADD
             GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);

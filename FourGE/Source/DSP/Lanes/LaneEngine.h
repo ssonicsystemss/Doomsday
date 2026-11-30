@@ -42,12 +42,20 @@ namespace fge::dsp::lanes
             }
             for (auto& lb : laneBuf) for (auto& ch : lb) ch.assign ((size_t) maxOsBlock + 8, 0.f);
             for (auto& g : grp) g.assign ((size_t) maxOsBlock + 8, 0.f);
+            for (auto& ch : postBuf) ch.assign ((size_t) maxOsBlock + 8, 0.f);
             for (auto& g : grpR) g.assign ((size_t) maxOsBlock + 8, 0.f);
             for (auto* gsArr : { &gstate, &gstateR }) for (auto& g : *gsArr) { g.dc.hp (fs, 8.0, 0.7071); g.lp1.clear(); g.lp2.clear(); g.dc.clear(); }
             (void) quickTable();
             active = false;
         }
         void setData (const Data* d) { data = d; }
+        // CLASSIC lanes: the engine hands in the inner engine's raw block (this block, oversampled) as the lane's source;
+        // post = the lane leaves the mixer after the master clip (SUB (CLASSIC) / CLASSIC KICK), unless it goes to a GROUP
+        void clearExternal() { for (auto& e : ext) e = {}; }
+        void setExternal (int k, const float* l, const float* r, bool post) { ext[(size_t) k] = { l, r, post }; }
+        bool hasPost() const { return postUsed; }
+        const float* postL() const { return postBuf[0].data(); }
+        const float* postR() const { return postBuf[1].data(); }
 
         void trigger (float noteHz, float velocityGain, int midiNote = 33, uint32_t hitCount = 0)
         {
@@ -85,7 +93,8 @@ namespace fge::dsp::lanes
                 laneLive[(size_t) k] = true; laneSilent[(size_t) k] = silent;
                 float* bl = laneBuf[(size_t) k][0].data(); float* br = laneBuf[(size_t) k][1].data();
                 std::fill (bl, bl + n, 0.f); std::fill (br, br + n, 0.f);
-                const float chaos = f[P::macro_chaos];                       // MACROS (LANE MODE): PITCH = the whole kick up to +12 st, CHAOS = a per-hit drift
+                const bool classic = isClassic (type);
+                const float chaos = classic ? 0.f : f[P::macro_chaos];     // (a CLASSIC lane's inner engine plays the macros itself)                       // MACROS (LANE MODE): PITCH = the whole kick up to +12 st, CHAOS = a per-hit drift
                 const float jit = chaos > 0.f ? chaos * (float) ((((hits * 2654435761u) ^ (uint32_t) (k * 40503)) >> 8 & 0xffff) / 32767.5 - 1.0) : 0.f;
                 const float hz = note * std::exp2 ((f[slotParam (k, FPitch)] + 12.f * f[P::macro_pitch] + 0.5f * jit) / 12.f);
                 const float aMs = std::max (0.f, f[slotParam (k, FAttack)]), dMs = std::max (1.f, f[slotParam (k, FDecay)]), sus = std::clamp (f[slotParam (k, FSustain)], 0.f, 1.f);
@@ -99,7 +108,8 @@ namespace fge::dsp::lanes
                     float x = 0.f, y = 0.f;                                       // (stereo: ZAAG / RAW / EXP / PVC / ZAAG PUNCH play wide)
                     if (e > 0.f || ms <= lenMs)
                     {
-                        render (l, ms, hzNow, x, y);
+                        if (classic) { const auto& xe = ext[(size_t) k]; if (xe.l != nullptr) { x = xe.l[i]; y = xe.r[i]; } }
+                        else render (l, ms, hzNow, x, y);
                         if (l.drive > 1.0001f) { const float nd = std::tanh (std::min (l.drive, 3.f)); x = std::tanh (x * l.drive) / nd; y = std::tanh (y * l.drive) / nd; }
                         if (l.lowOn) { x = l.hp2.tick (l.hp1.tick (x)); y = l.hp2R.tick (l.hp1R.tick (y)); }
                         if (l.highOn) { x = l.lp2.tick (l.lp1.tick (x)); y = l.lp2R.tick (l.lp1R.tick (y)); }
@@ -125,6 +135,7 @@ namespace fge::dsp::lanes
         {
             for (auto& g : grp) std::fill (g.begin(), g.begin() + n, 0.f);
             for (auto& g : grpR) std::fill (g.begin(), g.begin() + n, 0.f);
+            if (postUsed) { std::fill (postBuf[0].begin(), postBuf[0].begin() + n, 0.f); std::fill (postBuf[1].begin(), postBuf[1].begin() + n, 0.f); postUsed = false; }
             for (int k = 0; k < numSlots; ++k)
             {
                 if (! laneLive[(size_t) k] || laneSilent[(size_t) k]) continue;
@@ -137,6 +148,11 @@ namespace fge::dsp::lanes
                     float* gl = grp[(size_t) g - 1].data(); float* gr = grpR[(size_t) g - 1].data();
                     for (int i = 0; i < n; ++i) { gl[i] += bl[i]; gr[i] += br[i]; }
                 }
+                else if (ext[(size_t) k].post && isClassic (f.idx (slotParam (k, FType))))
+                {
+                    float* pl = postBuf[0].data(); float* pr = postBuf[1].data(); postUsed = true;
+                    for (int i = 0; i < n; ++i) { pl[i] += bl[i] * gL; pr[i] += br[i] * gR; }
+                }
                 else for (int i = 0; i < n; ++i) { L[i] += bl[i] * gL; R[i] += br[i] * gR; }
             }
             for (int gi = 0; gi < numGroups; ++gi) { mixGroup (gi, f, grp[(size_t) gi], gstate[(size_t) gi], L, n); mixGroup (gi, f, grpR[(size_t) gi], gstateR[(size_t) gi], R, n); }
@@ -144,6 +160,9 @@ namespace fge::dsp::lanes
 
     private:
         struct GroupState { bq::Biquad lp1, lp2, dc; };
+        struct Ext { const float* l = nullptr; const float* r = nullptr; bool post = false; };
+        std::array<Ext, numSlots> ext {};
+        std::array<std::vector<float>, 2> postBuf; bool postUsed = false;
         struct Lane
         {
             ParamFrame work;
@@ -238,7 +257,7 @@ namespace fge::dsp::lanes
                 case fge::lanes::Crack: cookCrackFrame (w, l.crS); l.crS.on = true; l.crS.gain = 1.f; l.crS.punchAmt = 1.f; l.crS.listen = 0; break;
                 case fge::lanes::Sine:  l.snS = { w.idx (P::lsWave), w[P::lsStart], w[P::lsTime], w[P::lsCurve], w[P::lsHarm], w[P::lsPhase] / 360.f }; break;
                 case fge::lanes::Noise: l.nzS = { w.idx (P::lzType), w[P::lzTone], w[P::lzWidth], w[P::lzGrain] }; break;
-                default: return false;
+                default: if (! isClassic (type)) return false; break;      // (CLASSIC: the source comes from the engine, setExternal)
             }
             // the lane's FX RACK (6 slots in order)
             {
@@ -253,7 +272,8 @@ namespace fge::dsp::lanes
                 l.fx.cook (fx); l.fxR.cook (fx);
             }
             // the lane's own chain
-            const float dDb = f[slotParam (k, FDrive)] + 18.f * f[P::macro_grit];              // MACRO GRIT: every lane's drive
+            const bool cls = isClassic (type);                                                 // (a CLASSIC lane: its inner engine already plays the macros)
+            const float dDb = f[slotParam (k, FDrive)] + (cls ? 0.f : 18.f * f[P::macro_grit]);  // MACRO GRIT: every lane's drive
             l.drive = std::pow (10.f, dDb / 20.f);
             const float lc = f[slotParam (k, FLowCut)], hc = f[slotParam (k, FHighCut)];
             l.lowOn = lc > 10.5f; l.highOn = hc < 19900.f;
@@ -261,7 +281,7 @@ namespace fge::dsp::lanes
             if (l.highOn) { const double h = std::min ((double) hc, fs * 0.45); l.lp1.lp (fs, h, 0.5412); l.lp2.lp (fs, h, 1.3066); l.lp1R.lp (fs, h, 0.5412); l.lp2R.lp (fs, h, 1.3066); }
             const float lv = f[slotParam (k, FLevel)];
             static const int roleMacro[5] { P::macro_impact, P::macro_body, P::macro_tail, P::macro_weight, P::macro_scream };   // MACROS: each role's level (+6 dB)
-            const int role = roleOf (type);
+            const int role = cls ? -1 : roleOf (type);
             const float boost = role >= 0 ? 6.f * f[roleMacro[role]] : 0.f;
             l.levelTarget = lv <= -59.9f ? 0.f : std::pow (10.f, (lv + boost) / 20.f);
             if (l.restart) l.level = l.levelTarget;

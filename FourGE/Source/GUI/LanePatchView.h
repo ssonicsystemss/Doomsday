@@ -306,11 +306,13 @@ namespace fge::gui
             {
                 g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
                 g.drawText ("LANE", inspArea.getX() + 12, inspCoreY - 16, 200, 14, juce::Justification::left);
-                if (typeOf (sel) == fge::lanes::ClassicKick)
+                if (fge::lanes::isClassic (typeOf (sel)))
                 {
                     g.setColour (c.silver); g.setFont (juce::FontOptions (12.f));
-                    g.drawFittedText ("CLASSIC KICK = the whole old 4GE kick in this lane (TOK / PUNCH / BODY / TAIL / SUB, SCREECH, SAMPLES, LAYERS, OSC, "
-                                      "DIST / EQ / DYN). Edit it on the pages at the top (Synthesis, Processing, Modulation). Only the first CLASSIC lane plays.",
+                    g.drawFittedText (juce::String (typeOf (sel) == fge::lanes::ClassicKick ? "CLASSIC KICK = the whole old 4GE kick in this lane (TOK / PUNCH / BODY / TAIL / SUB, SCREECH, SAMPLES, LAYERS, OSC, DIST / EQ / DYN)."
+                                                                                            : "A part of the old 4GE kick in this lane.")
+                                      + " Edit its sound on the pages at the top (Synthesis, Processing); this lane's own FX / MOD / ENV tabs, START / LEVEL / PAN / ADSR, groups and the effect pages at LANE "
+                                      + juce::String (sel + 1) + " work on it like on any lane. Up to 4 CLASSIC lanes play.",
                                       inspArea.getX() + 12, inspQuickY - 4, inspArea.getWidth() - 24, 70, juce::Justification::topLeft, 5);
                 }
                 g.drawText (juce::String (fge::lanes::type (typeOf (sel)).name) + (showAll ? " ENGINE - ALL SETTINGS (" + juce::String (allPanel.count()) + ")" : juce::String (" ENGINE")), inspArea.getX() + 12, inspQuickY - 16, 360, 14, juce::Justification::left);
@@ -642,19 +644,7 @@ namespace fge::gui
                 else { ax.label = [] (float v) { return (v >= 0.f ? "+" : "") + juce::String (v * 24.f, 1) + " st"; }; ax.unit = "st"; ax.toUser = [] (float v) { return v * 24.f; }; ax.fromUser = [] (float x) { return x / 24.f; }; }
                 envEd[(size_t) w]->setAxis (ax);
                 envEd[(size_t) w]->setColour (colourOf (typeOf (sel)));
-                env::Shape sh;
-                const auto txt = fge::lanepatch::laneEnv (proc.apvts, sel, w);
-                if (txt.isEmpty() || ! env::Shape::fromString (txt, sh, w == 0 ? 0.f : -1.f, 1.f))
-                {   // not drawn yet: AMP = the ADSR as points, PITCH = flat
-                    sh = env::Shape();
-                    if (w == 0)
-                    {
-                        const float a = proc.apvts.getRawParameterValue (def (fge::lanes::slotParam (sel, fge::lanes::FAttack)).id)->load();
-                        const float su = proc.apvts.getRawParameterValue (def (fge::lanes::slotParam (sel, fge::lanes::FSustain)).id)->load();
-                        sh.n = 3; sh.p[0].t = 0.f; sh.p[0].v = a > 0.5f ? 0.f : 1.f; sh.p[1].t = juce::jlimit (0.001f, 0.9f, a / len); sh.p[1].v = 1.f; sh.p[2].t = 1.f; sh.p[2].v = su;
-                    }
-                    else { sh.n = 2; sh.p[0].t = 0.f; sh.p[0].v = 0.f; sh.p[1].t = 1.f; sh.p[1].v = 0.f; }
-                }
+                const auto sh = fge::lanepatch::laneEnvShape (proc.apvts, sel, w);
                 envEd[(size_t) w]->setShape (sh, w == 0 ? 0.f : -1.f, 1.f);
             }
             if (any && tab == 1) buildFx();

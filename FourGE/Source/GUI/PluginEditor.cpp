@@ -146,6 +146,8 @@ GeCanvas::GeCanvas (GeProcessor& p) : proc (p), presetBar (p, true)
         ovBack.setTooltip ("Back to the overview: PUNCH | TAIL, the strip, MASTER.");
         for (auto* b : { &ovAllP, &ovAllT, &ovBack, &ovDiceP, &ovDiceT }) addChildComponent (b);
     }
+    laneHintBtn.onClick = [this] { if (laneHintType > 0) { proc.laneAdd (laneHintType); updateLaneHint(); } };
+    addChildComponent (laneHintBtn);
     // module 17: the navigation + the interface settings
     uiSet = fge::ui::Settings::load();
     fge::gui::setTheme (uiSet.theme);
@@ -844,7 +846,7 @@ void GeCanvas::applyOverview()                                                  
     const bool lm = lanesModeShown;
     const bool con = ov && ! lm && uiSet.mainView == 0, ln = ov && ! lm && uiSet.mainView == 1;
     if (lanePg != nullptr) { lanePg->setVisible (ov && lm); lanePg->setConsole (uiSet.mainView == 0); lanePg->setBounds (X0, Y0, CW, CH); }
-    wave.setVisible (true);
+    wave.setVisible (pageIdx < 2);                                                   // (only the KICK pages show the waveform - it leaked onto the other pages)
     if (ov && lm && lanePg != nullptr) { wave.setBounds (lanePg->waveSlot() + lanePg->getPosition()); wave.toFront (false); }   // LANES: the kick above the lanes
     for (auto& st : strips)
     {
@@ -941,6 +943,7 @@ void GeCanvas::showPage (int i)
     if (pageIdx == 15) varPg->sync();
     wave.setVisible (kick);
     nav.setCurrent (pageIdx);
+    updateLaneHint();
     if (pageIdx != uiSet.lastPage && pageIdx != 12) { uiSet.lastPage = pageIdx; if (isShowing()) uiSet.save(); }
     applyOverview();
     repaint();
@@ -1026,6 +1029,8 @@ void GeCanvas::resized()
     }
     layoutDetail();
     ovBack.setBounds (X0 + CW - 130, Y0 + 8, 120, 24);
+    laneHintArea = { 470, 57, 520, 26 };
+    laneHintBtn.setBounds (laneHintArea.getRight() - 170, laneHintArea.getY() + 1, 170, 24);
     layoutConsole();
     applyOverview();
     const Rectangle<int> pageArea (X0, Y0, CW, CH);
@@ -1160,6 +1165,12 @@ void GeCanvas::paint (Graphics& g)
     g.setColour (c.glass ? Colours::black.withAlpha (0.35f) : c.panel.darker (0.12f)); g.fillRect (headerArea);
     g.setColour (c.line); g.drawHorizontalLine (headerArea.getBottom(), 0.f, (float) W);
     doomsday::brand::drawBadge (g, doomsday::brand::headerBadgeArea (1.f, 26.f), 0.55f, RectanglePlacement::xLeft | RectanglePlacement::yMid);
+    if (laneHint.isNotEmpty())
+    {
+        g.setFont (FontOptions (11.5f, Font::bold));
+        g.setColour (laneHintBtn.isVisible() ? c.hot : c.silver);
+        g.drawText (laneHint, laneHintArea.withTrimmedRight (laneHintBtn.isVisible() ? 178 : 0), Justification::centredLeft);
+    }
     const int tx = roundToInt (doomsday::brand::headerTextX (1.f));
     g.setColour (c.silver); g.setFont (lnf.head (24.f, 0.02f));
     g.drawText ("4GE", tx, 10, 90, 32, Justification::centredLeft);
@@ -1776,6 +1787,36 @@ bool GeCanvas::hiddenByVariant (Component* c) const
     }
     return false;
 }
+void GeCanvas::updateLaneHint()
+{
+    // which lane plays this page: OSC / LAYERS / SAMPLES = any CLASSIC lane (their sound goes into the classic parts; SAMPLES + LAYERS plays
+    // them alone), SCREECH = a SCREECH or CLASSIC KICK lane
+    // (the OSCILLATORS feed the classic parts by their routing: a PUNCH / BODY / TAIL / SUB (CLASSIC) lane or the CLASSIC KICK plays them)
+    int want = -1; String what;
+    if (pageIdx == 2) { want = fge::lanes::PartTail; what = "OSC"; }
+    else if (pageIdx == 3 || pageIdx == 9) { want = fge::lanes::Samples; what = pageIdx == 3 ? "LAYERS" : "SAMPLES"; }
+    else if (pageIdx == 5) { want = fge::lanes::Screech; what = "SCREECH"; }
+    String txt, list;
+    if (want >= 0)
+    {
+        for (int k = 0; k < fge::lanes::numSlots; ++k)
+        {
+            const int ty = (int) std::lround (raw (proc, fge::lanes::slotParam (k, fge::lanes::FType)));
+            const bool plays = want == fge::lanes::Screech ? (ty == fge::lanes::Screech || ty == fge::lanes::ClassicKick)
+                             : want == fge::lanes::PartTail ? (ty == fge::lanes::ClassicKick || (ty >= fge::lanes::PartPunch && ty <= fge::lanes::PartSub))
+                             : fge::lanes::isClassic (ty) && ty != fge::lanes::Screech;
+            if (plays) list << (list.isEmpty() ? "" : ", ") << (k + 1) << " " << fge::lanes::type (ty).name;
+        }
+        txt = list.isNotEmpty() ? what + " plays in lane " + list : "No lane plays " + what + ":";
+    }
+    const bool btn = want >= 0 && list.isEmpty();
+    laneHintType = btn ? want : -1;
+    laneHintBtn.setButtonText (want == fge::lanes::Screech ? "+ SCREECH lane" : want == fge::lanes::PartTail ? "+ TAIL (CLASSIC) lane" : "+ SAMPLES + LAYERS lane");
+    laneHintBtn.setTooltip ("Add the lane that plays this page (it goes through the lane's own FX / ENV / MOD like any lane).");
+    if (btn != laneHintBtn.isVisible()) laneHintBtn.setVisible (btn);
+    if (txt != laneHint) { laneHint = txt; repaint (laneHintArea); }
+}
+
 void GeCanvas::timerCallback()
 {
     {   // the TYPE changed (a click, undo, a preset): show its tabs
@@ -1788,6 +1829,7 @@ void GeCanvas::timerCallback()
     }
     presetBar.refresh();
     syncTokNote();
+    updateLaneHint();
     styleStrip.setLit (proc.currentStyle());                                       // module 13: the STYLE shown (undo / presets change it too)
     {
         const auto f = proc.frame();                                               // module 14: the length category (none while SYNC decides)

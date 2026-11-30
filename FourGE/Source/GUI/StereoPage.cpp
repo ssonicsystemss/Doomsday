@@ -11,6 +11,25 @@ namespace fge::gui
         int idOf (const String& id) { for (int i = 0; i < P::count; ++i) if (id == def (i).id) return i; return -1; }
         const char* targetKey[7] { "punch", "body", "tail", "sub", "texture", "custom", "master" };
         const char* targetName[7] { "PUNCH", "BODY", "TAIL", "SUB", "TEXTURE", "CUSTOM", "MASTER" };
+        // LANES: which lanes this unit works on (a lane uses its ROLE's unit; a CLASSIC part lane its part's; MASTER = all)
+        String lanesOf (GeProcessor& p, int t)
+        {
+            if (t == 6) return "all lanes";
+            static constexpr int roleT[5] { 0, 1, 2, 3, 4 };
+            String out;
+            for (int k = 0; k < fge::lanes::numSlots; ++k)
+            {
+                auto* a = p.apvts.getRawParameterValue (def (fge::lanes::slotParam (k, fge::lanes::FType)).id);
+                const int ty = a != nullptr ? (int) std::lround (a->load()) : 0;
+                if (ty == fge::lanes::Empty) continue;
+                int u = -1;
+                if (fge::lanes::isClassic (ty)) u = ty == fge::lanes::PartPunch ? 0 : ty == fge::lanes::PartBody ? 1 : ty == fge::lanes::PartTail ? 2 : ty == fge::lanes::PartSub ? 3
+                                                 : ty == fge::lanes::ClassicKick && t < 6 ? t : -1;
+                else if (const int r = fge::lanes::roleOf (ty); r >= 0) u = roleT[r];
+                if (u == t) out << (out.isEmpty() ? "" : ", ") << (k + 1);
+            }
+            return out.isEmpty() ? String ("no lane") : "lane " + out;
+        }
         Colour targetCol (int t) { const auto& c = palette(); return t < 4 ? c.part[(size_t) t] : t == 4 ? c.part[5] : t == 5 ? c.part[4] : c.silver; }
     }
 
@@ -86,7 +105,7 @@ namespace fge::gui
         {
             tabBtn[(size_t) i].setButtonText (targetName[i]);
             tabBtn[(size_t) i].onClick = [this, i] { select (i); };
-            tabBtn[(size_t) i].setTooltip (i < 6 ? String ("The stereo unit of the ") + targetName[i] + " group (after its distortion / filters / EQ / dynamics)."
+            tabBtn[(size_t) i].setTooltip (i < 6 ? String ("The stereo unit of the ") + targetName[i] + " group (after its distortion / filters / EQ / dynamics). LANES: every lane of this role uses it (PUNCH / BODY / TAIL lanes, SUB = WEIGHT lanes, TEXTURE = screech)."
                                                  : String ("MASTER STEREO: the whole kick, before the output dynamics."));
             addAndMakeVisible (tabBtn[(size_t) i]);
         }
@@ -221,16 +240,16 @@ namespace fge::gui
         g.setFont (FontOptions (12.f));
         const String w = warning();
         g.setColour (w.startsWith ("HAAS") ? c.hot : c.silver);
-        g.drawText (targetName[sel] + String ("  -  ") + w, ctlArea.getX(), ctlArea.getBottom() + 18, ctlArea.getWidth(), 16, Justification::left);
+        g.drawText (targetName[sel] + String ("  (") + lanesOf (proc, sel) + ")  -  " + w, ctlArea.getX(), ctlArea.getBottom() + 18, ctlArea.getWidth(), 16, Justification::left);
         // ALL UNITS at a glance (click a row = open it)
         auto ov = overviewArea();
         g.setColour (c.panel); g.fillRoundedRectangle (ov.toFloat(), 6.f);
         g.setColour (c.textDim); g.setFont (FontOptions (11.f, Font::bold));
         g.drawText ("ALL UNITS", ov.getX() + 10, ov.getY() + 4, 200, 14, Justification::left);
-        const char* head[6] { "UNIT", "ON", "WIDTH", "ALGORITHM", "PAN", "LOW MONO" };
-        const int cx[6] { 10, 130, 200, 290, 430, 510 };
+        const char* head[7] { "UNIT", "ON", "WIDTH", "ALGORITHM", "PAN", "LOW MONO", "LANES" };
+        const int cx[7] { 10, 110, 160, 240, 380, 440, 590 };
         g.setFont (FontOptions (10.f));
-        for (int k = 0; k < 6; ++k) g.drawText (head[k], ov.getX() + cx[k], ov.getY() + 22, 120, 14, Justification::left);
+        for (int k = 0; k < 7; ++k) g.drawText (head[k], ov.getX() + cx[k], ov.getY() + 22, 120, 14, Justification::left);
         auto raw = [this] (int t, const char* k) { auto* a = proc.apvts.getRawParameterValue ("spc_" + String (targetKey[t]) + "_" + k); return a != nullptr ? a->load() : 0.f; };
         g.setFont (FontOptions (12.f));
         for (int t = 0; t < 7; ++t)
@@ -248,7 +267,8 @@ namespace fge::gui
             g.drawText (std::abs (pn) < 0.005f ? String ("C") : String (roundToInt (std::abs (pn) * 100.f)) + (pn < 0 ? " L" : " R"), ov.getX() + cx[4], y, 70, 16, Justification::left);
             const bool lock = (t == 3 || t == 6) && proc.apvts.getRawParameterValue ("spc_sub_mono_lock")->load() > 0.5f;
             g.drawText (raw (t, "low_mono") > 0.5f ? String (roundToInt (raw (t, "crossover"))) + " Hz" + (lock ? "  (LOCK)" : "") : lock ? String ("LOCK") : String ("-"),
-                        ov.getX() + cx[5], y, 200, 16, Justification::left);
+                        ov.getX() + cx[5], y, 150, 16, Justification::left);
+            g.drawText (lanesOf (proc, t), ov.getX() + cx[6], y, ov.getWidth() - cx[6] - 6, 16, Justification::left);
         }
     }
     void StereoPage::mouseDown (const MouseEvent& e)

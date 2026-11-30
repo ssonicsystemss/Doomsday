@@ -137,6 +137,22 @@ namespace fge::lanepatch
         auto t = laneTree (s, slot, false, nullptr);
         return t.isValid() ? t.getProperty (which == 0 ? "envAmp" : "envPitch").toString() : juce::String();
     }
+    // the shape an editor shows: the drawn one, else AMP = the lane's ADSR as points / PITCH = flat (the lane panel's ENV tab, the ENVELOPES page)
+    inline env::Shape laneEnvShape (juce::AudioProcessorValueTreeState& s, int slot, int which)
+    {
+        env::Shape sh;
+        const auto txt = laneEnv (s, slot, which);
+        if (txt.isNotEmpty() && env::Shape::fromString (txt, sh, which == 0 ? 0.f : -1.f, 1.f)) return sh;
+        sh = env::Shape();
+        if (which == 0)
+        {
+            auto raw = [&] (int field) { auto* a = s.getRawParameterValue (def (slotParam (slot, field)).id); return a != nullptr ? a->load() : 0.f; };
+            const float len = juce::jmax (5.f, raw (FLength)), a = raw (FAttack), su = raw (FSustain);
+            sh.n = 3; sh.p[0].t = 0.f; sh.p[0].v = a > 0.5f ? 0.f : 1.f; sh.p[1].t = juce::jlimit (0.001f, 0.9f, a / len); sh.p[1].v = 1.f; sh.p[2].t = 1.f; sh.p[2].v = su;
+        }
+        else { sh.n = 2; sh.p[0].t = 0.f; sh.p[0].v = 0.f; sh.p[1].t = 1.f; sh.p[1].v = 0.f; }
+        return sh;
+    }
 
     // ---- the effect PAGES on a lane (owner 2026-11-30): a free stage of DIST (16) / FILTER (8) / EQ (16) / COMP (4) placed at LANE k, switched on
     //      module 0 DIST 1 FILTER 2 EQ 3 COMP; -> the stage index (0-based), -1 = none free

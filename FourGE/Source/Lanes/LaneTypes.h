@@ -71,6 +71,8 @@ namespace fge::lanes
             default: return -1;
         }
     }
+    // the CLASSIC lane types: an inner engine of the old kick is the lane's source (the classic pages edit it), the lane's path is the same
+    inline bool isClassic (int t) { return t == ClassicKick || (t >= PartPunch && t <= Samples); }
     // does a registry parameter belong to a type (its stored, per-lane parameters)?
     inline bool belongs (int type, const char* id)
     {

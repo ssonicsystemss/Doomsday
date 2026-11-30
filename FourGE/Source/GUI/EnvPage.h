@@ -22,7 +22,8 @@ namespace fge::gui
         ~EnvPage() override;
         void paint (juce::Graphics&) override;
         void resized() override;
-        void select (int part, int view);
+        void select (int part, int view);                       // a classic PART x VIEW (leaves the lane)
+        void selectView (int view);                             // the VIEW (lane or part)
         int slot() const;                                      // env::Slot of the current PART x VIEW (-1 = none)
         static int slotOf (int part, int view);
         EnvEditor& editor() { return ed; }
@@ -31,6 +32,9 @@ namespace fge::gui
         void copyShape();
         bool pasteShape();
         void resetShape();
+        // LANES (owner 2026-11-30 "wszystko ma działać na lanes"): EDIT = the classic parts or one LANE (its drawn AMP / PITCH + ADSR knobs)
+        void selectLane (int slot);                             // -1 = the classic parts
+        int lane() const { return laneSel; }
 
     private:
         void timerCallback() override;
@@ -46,6 +50,12 @@ namespace fge::gui
         GeProcessor& proc;
         doomsday::flat::FlatLookAndFeel& lnf;
         EnvEditor ed;
+        void refreshLaneBox();
+        void applySelect (int part, int view);
+        bool laneMode() const { return laneSel >= 0; }
+        int laneWhich() const { return view == Amp ? 0 : 1; }
+        juce::ComboBox laneBox;
+        int laneSel = -1; bool laneAuto = true; uint32_t laneSeen = ~0u; juce::String laneSig;
         fge::Engine cooker;                                     // computes the time / pitch axes from the parameters (no audio)
         int part = 2, view = Pitch;
         uint32_t lastVersion = 0;

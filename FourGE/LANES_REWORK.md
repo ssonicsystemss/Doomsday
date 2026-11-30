@@ -136,4 +136,16 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   - ENV na LANE: zakładka ENV = rysowana obwiednia AMP (zastępuje ADSR) i PITCH (±24 st), czas = długość LANE, stan „envAmp” / „envPitch”.
   - STEREO per LANE: typ FX **STEREO** w racku LANE (WIDTH 0..200 % M/S, HAAS 0..20 ms, MONO BELOW 20..500 Hz), działa na L / R po racku.
   - SCOPY stron DIST / EQ / COMP renderują LANE (`Request::lanes`, odświeżenie po `laneVersion`), nie stary kick.
-  - Dalej: scope FILTER / SCREECH i analizator, OSC / LAYERS / SMP tylko dla LANE CLASSIC.
+- **2026-11-30 (owner: „zrób żeby wszystko działało na lanes”):**
+  - LANE CLASSIC (CLASSIC KICK / PUNCH / BODY / TAIL / SUB (CLASSIC) / SCREECH / SAMPLES + LAYERS) = źródło LANE jak każde inne:
+    wewnętrzny silnik daje surowy blok (`LaneEngine::setExternal`), a LANE robi resztę – ADSR / rysowany AMP, drive / cuty, rack FX + STEREO,
+    LEVEL × velocity, moduły stron na LANE k, PAN / GRUPA, MUTE / SOLO. SUB (CLASSIC) i CLASSIC KICK wychodzą ZA master clipem
+    (`postL / postR`), chyba że idą do GRUPY. Makra GRIT / poziomy ról / CHAOS nie działają podwójnie (silnik klasyczny gra je sam). Do 4 LANE CLASSIC.
+    Konwersja starych presetów dalej 75 / 75 < -20 dB.
+  - STRONA STEREO na LANE: LANE używa jednostki swojej ROLI (PUNCH / BODY / TAIL, SUB = WEIGHT, TEXTURE = SCREECH), każdy LANE swój stan
+    (`Engine::laneSpc`); LANE CLASSIC ma jednostki swoich części w silniku klasycznym. Strona pokazuje kolumnę LANES (które LANE używają jednostki).
+  - STRONA ENVELOPES: lista EDIT (CLASSIC PARTS / LANE k): LANE = rysowany AMP (zastępuje ADSR) i PITCH (±24 st) + gałki START / LENGTH / ADSR /
+    LEVEL / PITCH; strona otwiera się na pierwszym LANE. `lanepatch::laneEnvShape` = wspólny kształt dla zakładki ENV i strony.
+  - OSC / LAYERS / SCREECH / SAMPLES: linia w nagłówku „LANES: ... play in lane k” albo „no lane plays ...” + przycisk dodający LANE, który gra tę stronę
+    (OSC → TAIL (CLASSIC), routing OSC do części; LAYERS / SAMPLES → SAMPLES + LAYERS; SCREECH → SCREECH).
+  - Dalej: KICK ANALYSIS `suggest` zmienia klasyczne parametry (nie LANE); scope SCREECH (filtr + sam screech) dalej klasyczny.

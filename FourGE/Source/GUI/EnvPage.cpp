@@ -50,7 +50,7 @@ namespace fge::gui
         {
             auto& b = viewBtn[(size_t) v];
             b.setButtonText (viewName[v]);
-            b.onClick = [this, v] { select (part, v); };
+            b.onClick = [this, v] { selectView (v); };
             addAndMakeVisible (b);
         }
         copyBtn.onClick  = [this] { copyShape(); };
@@ -86,7 +86,11 @@ namespace fge::gui
             if (auto* k = dynamic_cast<doomsday::flat::Knob*> (comp)) k->slider.setTooltip (tip);
             else if (auto* t = dynamic_cast<SettableTooltipClient*> (comp)) t->setTooltip (tip);
         }
-        select (2, Pitch);
+        laneBox.setTooltip ("EDIT: the classic parts (PUNCH / BODY / TAIL / SUB of the CLASSIC lanes) or one LANE - its drawn AMP (replaces its ADSR) and PITCH (+-24 st) over the lane's LENGTH.");
+        laneBox.onChange = [this] { const int id = laneBox.getSelectedId(); if (id > 0) { laneAuto = false; selectLane (id - 2); } };
+        addAndMakeVisible (laneBox);
+        applySelect (2, Pitch);
+        refreshLaneBox();
         startTimerHz (15);
     }
 
@@ -96,28 +100,66 @@ namespace fge::gui
 
     void EnvPage::select (int p, int v)
     {
+        laneAuto = false; laneSel = -1; laneBox.setSelectedId (1, dontSendNotification);
+        applySelect (p, v);
+    }
+    void EnvPage::selectView (int v) { applySelect (part, v); }
+    void EnvPage::applySelect (int p, int v)
+    {
         part = jlimit (0, 3, p); view = jlimit (0, NumViews - 1, v);
         if (slotOf (part, view) < 0) view = Pitch;                           // FILTER has no SUB, RESONANCE only BODY / TAIL
+        if (laneMode() && view != Pitch && view != Amp) view = Amp;          // (a lane: AMP + PITCH)
         const auto& c = palette();
         for (int i = 0; i < 4; ++i)
         {
-            partBtn[(size_t) i].setColour (TextButton::buttonColourId, i == part ? c.part[(size_t) i].withAlpha (0.85f) : c.control);
-            partBtn[(size_t) i].setColour (TextButton::textColourOffId, i == part ? c.ground : c.silver);
+            partBtn[(size_t) i].setColour (TextButton::buttonColourId, i == part && ! laneMode() ? c.part[(size_t) i].withAlpha (0.85f) : c.control);
+            partBtn[(size_t) i].setColour (TextButton::textColourOffId, i == part && ! laneMode() ? c.ground : (laneMode() ? c.textDim : c.silver));
         }
         for (int k = 0; k < NumViews; ++k)
         {
-            const bool ok = slotOf (part, k) >= 0;
+            const bool ok = laneMode() ? (k == Pitch || k == Amp) : slotOf (part, k) >= 0;
             viewBtn[(size_t) k].setEnabled (ok);
             viewBtn[(size_t) k].setColour (TextButton::buttonColourId, k == view ? c.silver.withAlpha (0.85f) : c.control);
             viewBtn[(size_t) k].setColour (TextButton::textColourOffId, k == view ? c.ground : (ok ? c.silver : c.textDim));
         }
-        ed.setColour (c.part[(size_t) part]);
+        ed.setColour (laneMode() ? c.silver : c.part[(size_t) part]);
         ed.fit();
         rebuildControls();
-        lastVersion = 0;
+        lastVersion = 0; laneSeen = ~0u;
         lastFrame.fill (std::numeric_limits<float>::quiet_NaN());
         refreshEditor();
         repaint();
+    }
+
+    void EnvPage::selectLane (int k)
+    {
+        laneSel = isPositiveAndBelow (k, fge::lanes::numSlots) ? k : -1;
+        laneSig.clear(); refreshLaneBox();                                   // (the list holds the new lane before it shows it)
+        laneBox.setSelectedId (laneSel + 2, dontSendNotification);
+        applySelect (part, laneMode() && view != Pitch ? Amp : view);
+    }
+    // the EDIT list follows the lanes (their types); a removed lane falls back to the parts
+    void EnvPage::refreshLaneBox()
+    {
+        String sig; Array<int> used;
+        for (int k = 0; k < fge::lanes::numSlots; ++k)
+        {
+            const int ty = roundToInt (rawParam (def (fge::lanes::slotParam (k, fge::lanes::FType)).id));
+            if (ty != fge::lanes::Empty) { used.add (k); sig << k << ":" << ty << ";"; }
+        }
+        if (sig == laneSig) return;
+        laneSig = sig;
+        laneBox.clear (dontSendNotification);
+        laneBox.addItem ("CLASSIC PARTS", 1);
+        for (int k : used)
+        {
+            const int ty = roundToInt (rawParam (def (fge::lanes::slotParam (k, fge::lanes::FType)).id));
+            laneBox.addItem ("LANE " + String (k + 1) + "  " + fge::lanes::type (ty).name, k + 2);
+        }
+        int want = laneSel;
+        if (want >= 0 && ! used.contains (want)) want = -1;
+        if (laneAuto && want < 0 && ! used.isEmpty()) want = used.getFirst();       // (lane mode: the page opens on the first lane)
+        if (want != laneSel) selectLane (want); else laneBox.setSelectedId (laneSel + 2, dontSendNotification);
     }
 
     // the real parameters of the selected envelope (every one is wired to the engine; the every-parameter test covers them)
@@ -162,7 +204,16 @@ namespace fge::gui
             byId.insert ({ id, s.get() }); addAndMakeVisible (*s); slotCtl.push_back (std::move (s));
         };
 
-        if (view == Pitch)
+        if (laneMode())
+        {   // a LANE: its envelope knobs (the drawn AMP replaces the ADSR while it exists)
+            const String pre = "ln" + String (laneSel + 1) + "_";
+            if (view == Amp)
+                for (auto [s, lab] : std::initializer_list<std::pair<const char*, const char*>> { { "start", "START" }, { "length", "LENGTH" }, { "attack", "ATTACK" }, { "decay", "DECAY" },
+                                                                                                 { "sustain", "SUSTAIN" }, { "release", "RELEASE" }, { "level", "LEVEL" } })
+                    knob (pre + s, lab);
+            else { knob (pre + "pitch", "PITCH", true); knob (pre + "length", "LENGTH"); }
+        }
+        else if (view == Pitch)
         {
             combo (pitchModeId (part), "PITCH MODE");
             toggle (pk + "_penv_on", "PITCH ENV ON");
@@ -207,6 +258,12 @@ namespace fge::gui
 
     bool EnvPage::slotActive (String& why) const
     {
+        if (laneMode())
+        {
+            if (fge::lanepatch::laneEnv (const_cast<GeProcessor&> (proc).apvts, laneSel, laneWhich()).isNotEmpty()) return true;
+            why = view == Amp ? "The lane's ADSR plays - drawing replaces it" : "No pitch curve - drawing adds one (+-24 st)";
+            return false;
+        }
         const String pk (partKey[part]);
         if (view == Pitch)
         {
@@ -223,6 +280,7 @@ namespace fge::gui
 
     void EnvPage::commitShape (const env::Shape& s)
     {
+        if (laneMode()) { proc.laneSetEnv (laneSel, laneWhich(), s.toString()); laneSeen = ~0u; refreshEditor(); return; }
         const int sl = slot();
         if (sl < 0) return;
         proc.setShape (sl, s);                                   // opens the undo step; the switches below join it
@@ -244,25 +302,31 @@ namespace fge::gui
 
     void EnvPage::copyShape()
     {
-        if (slot() >= 0) SystemClipboard::copyTextToClipboard ("4GE-ENV " + proc.shape (slot()).toString());
+        if (laneMode()) SystemClipboard::copyTextToClipboard ("4GE-ENV " + fge::lanepatch::laneEnvShape (proc.apvts, laneSel, laneWhich()).toString());
+        else if (slot() >= 0) SystemClipboard::copyTextToClipboard ("4GE-ENV " + proc.shape (slot()).toString());
     }
     bool EnvPage::pasteShape()
     {
         auto t = SystemClipboard::getTextFromClipboard().trim();
-        if (! t.startsWith ("4GE-ENV ") || slot() < 0) return false;
+        if (! t.startsWith ("4GE-ENV ") || (slot() < 0 && ! laneMode())) return false;
         env::Shape s;
-        if (! env::Shape::fromString (t.fromFirstOccurrenceOf (" ", false, false), s, GeProcessor::slotMin (slot()), 1.f)) return false;
+        const float vMin = laneMode() ? (laneWhich() == 0 ? 0.f : -1.f) : GeProcessor::slotMin (slot());
+        if (! env::Shape::fromString (t.fromFirstOccurrenceOf (" ", false, false), s, vMin, 1.f)) return false;
         commitShape (s);
         return true;
     }
-    void EnvPage::resetShape() { if (slot() >= 0) { proc.setShape (slot(), env::defaultShape (slot())); refreshEditor(); } }
+    void EnvPage::resetShape()
+    {
+        if (laneMode()) { proc.laneSetEnv (laneSel, laneWhich(), {}); laneSeen = ~0u; refreshEditor(); return; }
+        if (slot() >= 0) { proc.setShape (slot(), env::defaultShape (slot())); refreshEditor(); }
+    }
 
     void EnvPage::saveShapeFile()
     {
-        if (slot() < 0) return;
-        const String name = String (partName[part]) + " " + viewName[view];
+        if (slot() < 0 && ! laneMode()) return;
+        const String name = (laneMode() ? "LANE " + String (laneSel + 1) : String (partName[part])) + " " + viewName[view];
         chooser = std::make_unique<FileChooser> ("Save envelope", files::folder ("Envelopes").getChildFile (name + ".4genv"), "*.4genv");
-        const auto shape = proc.shape (slot());
+        const auto shape = laneMode() ? fge::lanepatch::laneEnvShape (proc.apvts, laneSel, laneWhich()) : proc.shape (slot());
         chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [shape] (const FileChooser& fc)
         {
             auto f = fc.getResult();
@@ -271,19 +335,38 @@ namespace fge::gui
     }
     void EnvPage::loadShapeFile()
     {
-        if (slot() < 0) return;
+        if (slot() < 0 && ! laneMode()) return;
         chooser = std::make_unique<FileChooser> ("Load envelope", files::folder ("Envelopes"), "*.4genv");
         SafePointer<EnvPage> self (this);
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [self] (const FileChooser& fc)
         {
             env::Shape s;
-            if (self != nullptr && files::readShape (fc.getResult(), s, GeProcessor::slotMin (self->slot()))) self->commitShape (s);
+            if (self == nullptr) return;
+            const float vMin = self->laneMode() ? (self->laneWhich() == 0 ? 0.f : -1.f) : GeProcessor::slotMin (self->slot());
+            if (files::readShape (fc.getResult(), s, vMin)) self->commitShape (s);
         });
     }
 
     // the editor follows the processor (undo, presets, another view) and the axes follow the parameters
     void EnvPage::refreshEditor()
     {
+        if (laneMode())
+        {   // a LANE: the axis = its LENGTH, AMP 0..100 % / PITCH +-24 st; follows the lane's state (undo, presets) and its LENGTH
+            const float len = jmax (5.f, rawParam (def (fge::lanes::slotParam (laneSel, fge::lanes::FLength)).id));
+            const uint32_t v = proc.laneVersion() * 31u + (uint32_t) roundToInt (len * 10.f) + (uint32_t) view * 7919u;
+            if (v != laneSeen && ! ed.isDragging())
+            {
+                laneSeen = v;
+                EnvEditor::Axis ax; ax.spanMs = len;
+                if (view == Amp) { ax.label = [] (float x) { return String (roundToInt (x * 100.f)) + " %"; }; ax.unit = "%"; ax.toUser = [] (float x) { return x * 100.f; }; ax.fromUser = [] (float x) { return x / 100.f; }; }
+                else { ax.label = [] (float x) { return (x >= 0.f ? "+" : "") + String (x * 24.f, 1) + " st"; }; ax.unit = "st"; ax.toUser = [] (float x) { return x * 24.f; }; ax.fromUser = [] (float x) { return x / 24.f; }; }
+                ed.setAxis (ax);
+                ed.setShape (fge::lanepatch::laneEnvShape (proc.apvts, laneSel, laneWhich()), view == Amp ? 0.f : -1.f, 1.f);
+            }
+            String why;
+            ed.setActive (slotActive (why), why);
+            return;
+        }
         const int sl = slot();
         if (sl < 0) return;
         auto f = proc.frame();
@@ -333,7 +416,7 @@ namespace fge::gui
         ed.setActive (on, why);
     }
 
-    void EnvPage::timerCallback() { if (isShowing()) { refreshEditor(); repaint (top); } }
+    void EnvPage::timerCallback() { if (isShowing()) { refreshLaneBox(); refreshEditor(); repaint (top); } }
 
     void EnvPage::resized()
     {
@@ -352,6 +435,7 @@ namespace fge::gui
             globalCtl[2]->setBounds (left.getX() + 12, gy + 98, 70, 22);
             globalCtl[3]->setBounds (left.getX() + 86, gy + 74, 76, doomsday::flat::Knob::heightFor (34));
         }
+        laneBox.setBounds (left.getX() + 12, 484, left.getWidth() - 24, 24);
         int bx = top.getRight();
         for (auto* b : { &loadBtn, &saveBtn, &snapBtn, &fitBtn, &resetBtn, &pasteBtn, &copyBtn })
         {
@@ -389,6 +473,19 @@ namespace fge::gui
         g.drawText ("PART", left.getX() + 14, 8, 100, 18, Justification::left);
         g.drawText ("VIEW", left.getX() + 14, 144, 100, 18, Justification::left);
         g.drawText ("ALL ENVELOPES", left.getX() + 14, 312, 150, 18, Justification::left);
+        g.drawText ("EDIT", left.getX() + 14, 462, 150, 18, Justification::left);
+        if (laneMode())
+        {
+            g.setColour (c.silver); g.fillRoundedRectangle ((float) top.getX() + 10.f, (float) top.getY() + 13.f, 8.f, 8.f, 2.f);
+            String why;
+            const bool drawn = slotActive (why);
+            const int ty = roundToInt (rawParam (def (fge::lanes::slotParam (laneSel, fge::lanes::FType)).id));
+            const String what = "LANE " + String (laneSel + 1) + "  " + fge::lanes::type (ty).name + "  " + viewName[view]
+                              + (view == Amp ? (drawn ? "  (DRAWN)" : "  (ADSR)") : (drawn ? "  (DRAWN, +-24 st)" : "  (none)"));
+            g.setFont (lnf.font (14.f, doomsday::flat::Bold, 0.04f));
+            g.drawText (what, top.getX() + 22, top.getY() + 6, 560, 22, Justification::left);
+            return;
+        }
         // which envelope is being edited
         const auto col = c.part[(size_t) part];
         g.setColour (col); g.fillRoundedRectangle ((float) top.getX() + 10.f, (float) top.getY() + 13.f, 8.f, 8.f, 2.f);

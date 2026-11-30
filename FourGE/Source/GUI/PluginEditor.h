@@ -180,6 +180,10 @@ private:
     void typeValue (doomsday::flat::Knob&);
     int pageBeforePresets = 0;
     juce::TextButton lengthBtn;
+    // LANES (owner 2026-11-30 "wszystko ma działać na lanes"): on the classic sound pages (OSC / LAYERS / SCREECH / SAMPLES) a line says which
+    // lane plays the page; with none, a button adds the lane that does
+    juce::TextButton laneHintBtn; juce::String laneHint; juce::Rectangle<int> laneHintArea; int laneHintType = -1;
+    void updateLaneHint();
     // LENGTH = a slider (owner 2026-11-15: any length, automatable); right-click = the SHORT / MEDIUM / LONG / EXTRA LONG shortcuts + the LENGTH panel
     struct LengthSlider : juce::Slider
     {

@@ -828,6 +828,31 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             check (s1 > s0 + 10.0 && lo2 < lo1 - 3.0, "LANES STEREO: the STEREO FX widens a lane, MONO BELOW keeps its low end mono",
                    "side/mid " + String (s0, 1) + " -> " + String (s1, 1) + " dB, low side " + String (lo1, 1) + " -> " + String (lo2, 1) + " dB");
         }
+        {   // owner 2026-11-30 "zrób żeby wszystko działało na lanes": a CLASSIC lane has the lane's whole path (FX rack, drawn AMP),
+            // the STEREO page works on a lane by its ROLE, the SAMPLES + LAYERS lane plays the OSC page
+            auto chE = [] (const juce::AudioBuffer<float>& b, int ch) { double e = 0.0; for (int i = 0; i < b.getNumSamples(); ++i) e += (double) b.getSample (ch, i) * b.getSample (ch, i); return 10.0 * std::log10 (e + 1e-12); };
+            GeProcessor c1; fresh (c1); c1.laneAdd (fge::lanes::PartTail); setP (c1, "core_master", -12.f);
+            const auto cDry = hitProc (c1, hit, 0.4);
+            setP (c1, "ln1_fx1_type", (float) fge::dsp::lanes::FxLowPass); setP (c1, "ln1_fx1_a", 0.15f); setP (c1, "ln1_fx1_mix", 1.f);
+            const auto cFx = hitProc (c1, hit, 0.4);
+            setP (c1, "ln1_fx1_type", 0.f);
+            c1.laneSetEnv (0, 0, env::Shape::make ({ { 0.f, 1.f }, { 0.1f, 1.f }, { 0.12f, 0.f }, { 1.f, 0.f } }).toString());
+            const auto cEnv = hitProc (c1, hit, 0.4);
+            const double rFx = rel (cFx, cDry), rEnv = rel (cEnv, cDry);
+            GeProcessor s1; fresh (s1); s1.laneAdd (fge::lanes::Hardcore); setP (s1, "core_master", -12.f);
+            const auto sMid = hitProc (s1, hit, 0.4);
+            setP (s1, "spc_tail_on", 1.f); setP (s1, "spc_tail_pan", 1.f);
+            const auto sPan = hitProc (s1, hit, 0.4);
+            const double lr0 = chE (sMid, 0) - chE (sMid, 1), lr1 = chE (sPan, 0) - chE (sPan, 1);
+            GeProcessor o1; fresh (o1); o1.laneAdd (fge::lanes::PartTail); setP (o1, "core_master", -12.f); setP (o1, "tail_level", -30.f);
+            const auto oOff = hitProc (o1, hit, 0.4);
+            setP (o1, "osc1_on", 1.f); setP (o1, "osc1_to_tail", 12.f);
+            const auto oOn = hitProc (o1, hit, 0.4);
+            const double oLvl = rel (oOn, oOff);                          // (the osc goes INTO the tail's chain: it changes it, the drive keeps the level)
+            check (rFx > -30.0 && rEnv > -30.0 && lr1 < lr0 - 10.0 && oLvl > -20.0,
+                   "LANES: a CLASSIC lane has the FX rack + drawn AMP, the STEREO page works on lanes by role, a TAIL (CLASSIC) lane plays the OSC page",
+                   "classic fx " + String (rFx, 1) + " env " + String (rEnv, 1) + " dB, L-R " + String (lr0, 1) + " -> " + String (lr1, 1) + " dB, osc " + String (oLvl, 1) + " dB");
+        }
         {   // CLASSIC KICK lane: the whole old kick (its own parameters, the classic pages) inside LANE MODE = the old kick (null), START delays it
             GeProcessor o; setP (o, "core_master", -6.f);
             const auto old = hitProc (o, hit, 0.6);
@@ -4967,6 +4992,20 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             PNGImageFormat png;
             FileOutputStream os (outDir.getChildFile ("gui_envelopes.png"));
             if (os.openedOk()) { os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
+            {   // LANES on the ENVELOPES page: EDIT = a lane, drawing = that lane's AMP (one undo), RESET = back to its ADSR
+                const int k = p.laneAdd (fge::lanes::Sine);
+                env.selectLane (k); env.selectView (gui::EnvPage::Amp);
+                env.commitShape (env::Shape::make ({ { 0.f, 1.f }, { 0.5f, 0.3f }, { 1.f, 0.f } }));
+                const bool drawnL = fge::lanepatch::laneEnv (p.apvts, k, 0).isNotEmpty();
+                auto limg = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
+                FileOutputStream los (outDir.getChildFile ("gui_envelopes_lane.png"));
+                if (los.openedOk()) { los.setPosition (0); los.truncate(); png.writeImageToStream (limg, los); }
+                env.resetShape();
+                const bool resetL = fge::lanepatch::laneEnv (p.apvts, k, 0).isEmpty();
+                p.laneRemove (k);
+                env.select (2, gui::EnvPage::Pitch);
+                check (drawnL && resetL && env.lane() < 0, "M02 GUI LANES: the ENVELOPES page edits a lane's drawn AMP, RESET = its ADSR again", String (drawnL ? "" : "no-draw ") + (resetL ? "" : "no-reset"));
+            }
             ge->canvas.showPage (0);
         }
         // OSCILLATORS page (module 03): every tab wired, the scope shows the REAL spectrum

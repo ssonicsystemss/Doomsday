@@ -1321,6 +1321,7 @@ void GeCanvas::buildConsole()
     help = std::make_unique<fge::gui::HelpPanel> (lnf, String ("v") + versionText);
     addChildComponent (help.get());
     wave.onRendered = [this] { if (lanesShown()) repaint(); };
+    wave.onNote = [this] (int n) { proc.setKickNote (n); };                          // the KICK NOTE (drag WAV / EXPORT / audition)
 }
 
 void GeCanvas::openHelp()

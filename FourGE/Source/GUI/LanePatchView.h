@@ -599,7 +599,14 @@ namespace fge::gui
             {
                 const auto r = stripRect (i);
                 int y = r.getY() + 44;
-                for (auto& kn : stripKnobs[i]) { kn->setBounds (r.getX() + 2, y, r.getWidth() - 4, Knob::heightFor (30)); y += Knob::heightFor (30) + 2; }
+                const int step = Knob::heightFor (30) + 2;
+                for (auto& kn : stripKnobs[i])
+                {   // only what fits in the strip (owner 2026-12-01: the strip knobs ran into the GROUP knobs) - the rest is in the lane panel
+                    const bool fits = y + Knob::heightFor (30) <= r.getBottom() - 2;
+                    kn->setVisible (fits);
+                    if (fits) kn->setBounds (r.getX() + 2, y, r.getWidth() - 4, Knob::heightFor (30));
+                    y += step;
+                }
             }
         }
 

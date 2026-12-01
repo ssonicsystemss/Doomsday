@@ -532,10 +532,12 @@ void GeProcessor::storeTouched()
 {
     StringArray ids; for (int i = 0; i < P::count; ++i) if (touched[(size_t) i].load()) ids.add (def (i).id);
     if (ids.isEmpty()) apvts.state.removeProperty ("touched", nullptr); else apvts.state.setProperty ("touched", ids.joinIntoString (","), nullptr);
+    apvts.state.setProperty ("kickNote", auditionNote.load(), nullptr);              // the KICK NOTE of the drag WAV / export (saved with the project)
 }
 void GeProcessor::restoreTouched()
 {
     forgetTouched();
+    if (apvts.state.hasProperty ("kickNote")) setKickNote ((int) apvts.state.getProperty ("kickNote"));
     StringArray ids; ids.addTokens (apvts.state.getProperty ("touched").toString(), ",", {});
     for (auto& id : ids) for (int i = 0; i < P::count; ++i) if (id == def (i).id) { touched[(size_t) i].store (true); break; }
 }

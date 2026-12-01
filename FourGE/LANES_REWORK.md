@@ -149,3 +149,6 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   - OSC / LAYERS / SCREECH / SAMPLES: linia w nagłówku „LANES: ... play in lane k” albo „no lane plays ...” + przycisk dodający LANE, który gra tę stronę
     (OSC → TAIL (CLASSIC), routing OSC do części; LAYERS / SAMPLES → SAMPLES + LAYERS; SCREECH → SCREECH).
   - Dalej: KICK ANALYSIS `suggest` zmienia klasyczne parametry (nie LANE); scope SCREECH (filtr + sam screech) dalej klasyczny.
+- **2026-12-01:** KICK NOTE nad falą (owner: „brakuje możliwości wyboru nuty kicka do exportu”): lista C0..B2 w `WaveView` → `GeProcessor::setKickNote`
+  (`auditionNote`, atomic, zapisany w projekcie jako `kickNote`); drag WAV gra na tej nucie i ma ją w nazwie („4GE Kick C2.wav”), EXPORT / odsłuch
+  też. CONSOLE: pasek kanału pokazuje tyle gałek, ile się mieści (wcześniej 6. gałka wchodziła na GROUP).

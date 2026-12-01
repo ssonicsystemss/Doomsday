@@ -6007,6 +6007,19 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
         }
         auto wav = ge->canvas.waveView().writeWav (outDir);
         check (wav.existsAsFile() && wav.getSize() > 20000, "EXPORT: the waveform writes the kick as a WAV (drag into FL)", wav.getFileName());
+        {   // the KICK NOTE (owner 2026-12-01): the box sets the processor's note, the drag WAV renders on it and is named after it, the project keeps it
+            auto& wv = ge->canvas.waveView();
+            wv.noteBox().setSelectedId (36 + 1, sendNotificationSync);                   // C2 (65.4 Hz)
+            wv.update (p.frame(), p.auditionNote);
+            for (int i = 0; i < 300; ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (10); if (wv.writeWav (outDir).getFileName().contains ("C2")) break; }
+            const auto w2 = wv.writeWav (outDir);
+            MemoryBlock mb; p.getStateInformation (mb);
+            GeProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+            const bool ok = p.auditionNote.load() == 36 && w2.getFileName() == "4GE Kick C2.wav" && w2.getSize() > 20000 && q.auditionNote.load() == 36;
+            check (ok, "EXPORT: KICK NOTE - the note box sets the note, the drag WAV plays and is named on it, the project keeps it",
+                   w2.getFileName() + " / " + String (p.auditionNote.load()) + " / restored " + String (q.auditionNote.load()));
+            wv.noteBox().setSelectedId (31 + 1, sendNotificationSync);
+        }
     }
     printf ("%s\n", ok ? "ALL OK" : "SOMETHING FAILED");
     return ok ? 0 : 1;

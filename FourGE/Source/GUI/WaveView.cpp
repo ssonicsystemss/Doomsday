@@ -7,7 +7,23 @@ using namespace juce;
 
 namespace fge::gui
 {
-    WaveView::WaveView() : Thread ("4GE wave") { startThread (Thread::Priority::low); }
+    namespace { String noteNameOf (int n, bool fileSafe) { static const char* nm[12] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                                                           const String x = String (nm[n % 12]) + String (n / 12 - 1); return fileSafe ? x.replace ("#", "s") : x; } }
+    WaveView::WaveView() : Thread ("4GE wave")
+    {
+        for (int n = 12; n <= 59; ++n)                                                    // C0 .. B2 (30 .. 123 Hz: every kick key)
+            noteSel.addItem ("NOTE " + noteNameOf (n, false) + "  " + String (440.0 * std::pow (2.0, (n - 69) / 12.0), 1) + " Hz", n + 1);
+        noteSel.setSelectedId (31 + 1, dontSendNotification);
+        noteSel.setTooltip ("KICK NOTE: the note the kick plays in the WAV you drag into FL (and on the EXPORT page). The file name gets the note.");
+        noteSel.onChange = [this] { if (onNote) onNote (noteSel.getSelectedId() - 1); };
+        addAndMakeVisible (noteSel);
+        startThread (Thread::Priority::low);
+    }
+    void WaveView::resized()
+    {
+        const auto plot = plotArea().toNearestInt();
+        noteSel.setBounds (plot.getRight() - 132 - 150, plot.getY(), 150, 18);
+    }
     WaveView::~WaveView() { signalThreadShouldExit(); wake.signal(); stopThread (3000); }
 
     void WaveView::update (const ParamFrame& f, int note, const env::Bank* shapes, uint32_t shapesVersion, const Tables* tb, const dsp::dist::DistData* dist, uint32_t distVersion,
@@ -21,6 +37,7 @@ namespace fge::gui
         if (! tablesChanged && ! distChanged && ! modChanged && lastNote == note && shapesVersion == lastVersion && std::equal (f.v.begin(), f.v.end(), lastAsked.v.begin())) return;
         if (tb != nullptr) lastTables = *tb;
         lastAsked = f; lastNote = note;
+        if (noteSel.getSelectedId() != note + 1) noteSel.setSelectedId (note + 1, dontSendNotification);
         std::unique_ptr<env::Bank> copy;
         if (shapes != nullptr && shapesVersion != lastVersion) copy = std::make_unique<env::Bank> (*shapes);
         lastVersion = shapesVersion;
@@ -85,7 +102,7 @@ namespace fge::gui
             {
                 std::lock_guard<std::mutex> l (lock);
                 if (wanted) continue;          // already out of date: render the newer one first
-                shown = std::move (r);
+                shown = std::move (r); shownNote = note;
             }
             ready.store (true);
             triggerAsyncUpdate();
@@ -214,13 +231,14 @@ namespace fge::gui
     File WaveView::writeWav (const File& folder)
     {
         std::vector<float> L, R;
-        { std::lock_guard<std::mutex> l (lock); L = shown.stereoL; R = shown.stereoR; }
+        int fnote = 31;
+        { std::lock_guard<std::mutex> l (lock); L = shown.stereoL; R = shown.stereoR; fnote = shownNote; }
         if (L.empty()) return {};
         // trim the silence at the end
         int n = (int) L.size();
         while (n > 1 && std::abs (L[(size_t) n - 1]) < 1.0e-5f && std::abs (R[(size_t) n - 1]) < 1.0e-5f) --n;
         folder.createDirectory();
-        auto f = folder.getChildFile ("4GE Kick.wav");
+        auto f = folder.getChildFile ("4GE Kick " + noteNameOf (fnote, true) + ".wav");
         f.deleteFile();
         AudioBuffer<float> b (2, n);
         b.copyFrom (0, 0, L.data(), n); b.copyFrom (1, 0, R.data(), n);

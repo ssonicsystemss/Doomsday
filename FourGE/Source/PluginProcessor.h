@@ -171,7 +171,8 @@ public:
     float samplePlayPos (int slot) const { return engine.smpPosMon[(size_t) juce::jlimit (0, fge::dsp::numSampleSlots - 1, slot)].load (std::memory_order_relaxed); }
     std::function<void (int slot, const juce::String& error)> onSampleImported;   // (GUI)
     static float slotMin (int slot) { return fge::env::isBipolar (slot) ? -1.f : 0.f; }
-    int auditionNote = 31;          // G1 in FL (49 Hz)
+    std::atomic<int> auditionNote { 31 };   // the KICK NOTE (G1 in FL = 49 Hz): the drag WAV, EXPORT, the audition, the page scopes (saved, owner 2026-12-01)
+    void setKickNote (int n) { auditionNote.store (juce::jlimit (0, 127, n)); }
     // ---- LANES (LANES_REWORK.md): the KICK PATCH = up to 16 lanes (message thread; each call = one undo step)
     void laneSetEnv (int slot, int which, const juce::String& shapeText) { undo.beginNewTransaction ("Lane envelope"); fge::lanepatch::setLaneEnv (apvts, slot, which, shapeText, &undo); }
     int laneAddTemplate (int index)       { undo.beginNewTransaction ("Add lane"); return fge::lanepatch::addTemplate (apvts, index, &undo); }

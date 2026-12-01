@@ -53,6 +53,10 @@ namespace fge::gui
         // GUI v2 LANES: the peak envelope of a part (0 PUNCH 1 BODY 2 TAIL 3 SUB) of the last render, 'points' bins, 0..1 of the full kick's peak
         std::vector<float> partEnvelope (int part, int points, float& msOut) const;
         juce::File writeWav (const juce::File& folder);      // the full kick as 24-bit WAV (also the drag-and-drop file)
+        // the KICK NOTE of the drag WAV (owner 2026-12-01: "brakuje możliwości wyboru nuty kicka do exportu"); the editor stores it
+        std::function<void (int note)> onNote;
+        juce::ComboBox& noteBox() { return noteSel; }
+        void resized() override;
         std::function<void()> onRendered;
         static constexpr double rate = 44100.0;
 
@@ -64,6 +68,7 @@ namespace fge::gui
         juce::Rectangle<float> plotArea() const;
         float handleX() const;
         bool draggingHandle = false;
+        juce::ComboBox noteSel; int shownNote = 31;   // (the note of the shown render)
         std::mutex lock;
         ParamFrame pending; int pendingNote = 31; bool wanted = false;
         ParamFrame lastAsked; int lastNote = -1; uint32_t lastVersion = 0;

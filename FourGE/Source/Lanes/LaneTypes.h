@@ -85,6 +85,8 @@ namespace fge::lanes
                        FLowCut, FHighCut, FGroup, FQ1, NumFields = FQ1 + numQuick };
     inline int slotParam (int slot, int field) { return P::ln1Type + slot * (P::ln2Type - P::ln1Type) + field; }
     inline int fxParam (int slot, int fxSlot) { return P::ln1Fx1Type + slot * (P::ln2Fx1Type - P::ln1Fx1Type) + fxSlot * (P::ln1Fx2Type - P::ln1Fx1Type); }   // + 0 type 1 a 2 b 3 c 4 mix
+    inline int stickParam (int slot, int field) { return P::ln1Stick + slot * (P::ln2Stick - P::ln1Stick) + field; }   // 0 STICK TO on 1 its NOTE (index + 12 = MIDI)
+    inline constexpr int stickNoteBase = 12;
     inline int groupParam (int g, int field) { return P::lg1Drive + g * (P::lg2Drive - P::lg1Drive) + field; }   // 0 drive 1 shape 2 asym 3 tone 4 level
 
     // QUICK knob <-> the target parameter (0..1 over its range)

@@ -152,3 +152,7 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
 - **2026-12-01:** KICK NOTE nad falą (owner: „brakuje możliwości wyboru nuty kicka do exportu”): lista C0..B2 w `WaveView` → `GeProcessor::setKickNote`
   (`auditionNote`, atomic, zapisany w projekcie jako `kickNote`); drag WAV gra na tej nucie i ma ją w nazwie („4GE Kick C2.wav”), EXPORT / odsłuch
   też. CONSOLE: pasek kanału pokazuje tyle gałek, ile się mieści (wcześniej 6. gałka wchodziła na GROUP).
+- **2026-12-01: STICK TO** (owner: „blokowanie fragmentów na wybranej nucie – STICK TO, lista nut, przycisk wł / wył”): parametry `ln<k>_stick` +
+  `ln<k>_stick_note` (C0..B4, domyślnie G1; dopisane na końcu rejestru). ON = LANE gra na swojej nucie, niezależnie od nuty z MIDI
+  (`LaneEngine` hz / CLASSIC: nuta silnika wewnętrznego); PITCH LANE i makro PITCH dalej przesuwają. Panel LANE: przycisk STICK TO + lista;
+  nazwa LANE pokazuje „@C2”. DELETE czyści, DUPLICATE kopiuje (teraz też rack FX - wcześniej DELETE zostawiał stary rack w slocie).

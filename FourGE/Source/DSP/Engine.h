@@ -568,7 +568,8 @@ namespace fge
                 if (at > 0 && st.on) raw (0, at);
                 if (at >= 0)
                 {
-                    const int nt = juce::jlimit (0, 127, classicNote + (int) std::lround (frame[lanes::slotParam (k, lanes::FPitch)]));   // (the lane's PITCH in semitones)
+                    const int played = frame.on (lanes::stickParam (k, 0)) ? frame.idx (lanes::stickParam (k, 1)) + lanes::stickNoteBase : classicNote;   // STICK TO: the lane's own note
+                    const int nt = juce::jlimit (0, 127, played + (int) std::lround (frame[lanes::slotParam (k, lanes::FPitch)]));   // (the lane's PITCH in semitones)
                     ce.trigger (nt, 1.f); st.pending = false; st.on = true; st.t0 = ms0 + 1000.0 * at / sr;
                     raw (at, n - at);
                 }

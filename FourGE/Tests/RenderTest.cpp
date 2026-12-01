@@ -967,6 +967,27 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             const bool pit = std::abs (pitchAt (up, 44100.0, 0.1, 0.08) / noteHz (33) - 2.0) < 0.05;
             check (amp && pit, "LANES: DRAWN lane envelopes - AMP replaces the ADSR, PITCH moves the lane's note", String (amp ? "" : "AMP! ") + (pit ? "" : "PITCH! ") + String (pitchAt (up, 44100.0, 0.1, 0.08), 1) + " Hz");
         }
+        {   // STICK TO (owner 2026-12-01): a stuck lane plays its NOTE whatever note plays the kick; OFF = it follows the note; its PITCH moves it;
+            // a CLASSIC lane sticks too; DELETE / DUPLICATE take the STICK TO (and the FX rack) along
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Sine); setP (q, "ln1_length", 300.f); setP (q, "core_master", -12.f);
+            auto at = [&] (int note) { return pitchAt (hitProc (q, { { 0, MidiMessage::noteOn (1, note, 1.f) } }, 0.4), 44100.0, 0.1, 0.08); };
+            const double free1 = at (33), free2 = at (38);
+            setP (q, "ln1_stick", 1.f); setP (q, "ln1_stick_note", 36.f - 12.f);              // C2 = 65.4 Hz
+            const double st1 = at (33), st2 = at (38);
+            setP (q, "ln1_pitch", 12.f);
+            const double stUp = at (38);
+            setP (q, "ln1_pitch", 0.f);
+            const bool follows = std::abs (free2 / free1 - std::exp2 (5.0 / 12.0)) < 0.03;
+            const bool sticks = std::abs (st1 / noteHz (36) - 1.0) < 0.03 && std::abs (st2 / noteHz (36) - 1.0) < 0.03 && std::abs (stUp / noteHz (48) - 1.0) < 0.03;
+            const int d = q.laneDuplicate (0);
+            const bool dupOk = d == 1 && q.apvts.getRawParameterValue ("ln2_stick")->load() > 0.5f && (int) q.apvts.getRawParameterValue ("ln2_stick_note")->load() == 24;
+            setP (q, "ln1_fx1_type", 6.f);
+            q.laneRemove (0);
+            const bool remOk = q.apvts.getRawParameterValue ("ln1_stick")->load() < 0.5f && q.apvts.getRawParameterValue ("ln1_fx1_type")->load() < 0.5f;
+            check (follows && sticks && dupOk && remOk, "LANES: STICK TO - a stuck lane plays its NOTE whatever note plays, PITCH moves it, DUPLICATE / DELETE carry / clear it",
+                   "free " + String (free1, 1) + " / " + String (free2, 1) + " Hz, stuck " + String (st1, 1) + " / " + String (st2, 1) + " (+12: " + String (stUp, 1) + ") Hz"
+                   + (dupOk ? "" : " DUP!") + (remOk ? "" : " DELETE!"));
+        }
         {   // the patch is saved: state round trip + undo of ADD
             GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);
             MemoryBlock mb; q.getStateInformation (mb);

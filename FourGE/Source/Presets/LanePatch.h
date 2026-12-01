@@ -60,6 +60,8 @@ namespace fge::lanepatch
     inline void resetSlot (juce::AudioProcessorValueTreeState& s, int slot, juce::UndoManager* um)
     {
         for (int f = 0; f < NumFields; ++f) setParam (s, slotParam (slot, f), def (slotParam (slot, f)).def);
+        for (int f = 0; f < 2; ++f) setParam (s, stickParam (slot, f), def (stickParam (slot, f)).def);              // STICK TO off
+        for (int sl = 0; sl < 6; ++sl) for (int f = 0; f < 5; ++f) setParam (s, fxParam (slot, sl) + f, def (fxParam (slot, sl) + f).def);   // its FX rack empty
         if (auto t = laneTree (s, slot, false, um); t.isValid()) t.getParent().removeChild (t, um);
     }
     // ADD: the first free slot, the type's defaults (its QUICK knobs at their targets' defaults); -1 = all 16 used
@@ -81,6 +83,8 @@ namespace fge::lanepatch
         const int k = freeSlot (s);
         if (k < 0) return -1;
         for (int f = 0; f < NumFields; ++f) setParam (s, slotParam (k, f), getParam (s, slotParam (from, f)));
+        for (int f = 0; f < 2; ++f) setParam (s, stickParam (k, f), getParam (s, stickParam (from, f)));
+        for (int sl = 0; sl < 6; ++sl) for (int f = 0; f < 5; ++f) setParam (s, fxParam (k, sl) + f, getParam (s, fxParam (from, sl) + f));     // + its FX rack
         auto src = laneTree (s, from, false, um);
         auto dst = laneTree (s, k, true, um);
         if (src.isValid())

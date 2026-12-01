@@ -96,7 +96,9 @@ namespace fge::dsp::lanes
                 const bool classic = isClassic (type);
                 const float chaos = classic ? 0.f : f[P::macro_chaos];     // (a CLASSIC lane's inner engine plays the macros itself)                       // MACROS (LANE MODE): PITCH = the whole kick up to +12 st, CHAOS = a per-hit drift
                 const float jit = chaos > 0.f ? chaos * (float) ((((hits * 2654435761u) ^ (uint32_t) (k * 40503)) >> 8 & 0xffff) / 32767.5 - 1.0) : 0.f;
-                const float hz = note * std::exp2 ((f[slotParam (k, FPitch)] + 12.f * f[P::macro_pitch] + 0.5f * jit) / 12.f);
+                // STICK TO (owner 2026-12-01): the lane plays on its own NOTE, whatever note plays the kick (PITCH / the PITCH macro still move it)
+                const float base = f.on (stickParam (k, 0)) ? 440.f * std::exp2 ((float) (f.idx (stickParam (k, 1)) + stickNoteBase - 69) / 12.f) : note;
+                const float hz = base * std::exp2 ((f[slotParam (k, FPitch)] + 12.f * f[P::macro_pitch] + 0.5f * jit) / 12.f);
                 const float aMs = std::max (0.f, f[slotParam (k, FAttack)]), dMs = std::max (1.f, f[slotParam (k, FDecay)]), sus = std::clamp (f[slotParam (k, FSustain)], 0.f, 1.f);
                 for (int i = 0; i < n; ++i)
                 {

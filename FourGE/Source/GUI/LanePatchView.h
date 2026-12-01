@@ -204,7 +204,12 @@ namespace fge::gui
             addChildComponent (allView);
             typeBox.addItemList (fge::Choices::laneTypes(), 1);
             groupBox.addItemList (fge::Choices::laneGroups(), 1);
-            for (auto* c : { &typeBox, &groupBox }) addChildComponent (c);
+            stickBox.addItemList (fge::Choices::stickNotes(), 1);
+            stickBtn.setClickingTogglesState (true);
+            stickBtn.setColour (juce::TextButton::buttonOnColourId, palette().red); stickBtn.setColour (juce::TextButton::textColourOnId, palette().ground);
+            stickBtn.setTooltip ("STICK TO: ON = this lane always plays on the NOTE chosen next to it, whatever note plays the kick (its PITCH knob still moves it from there). OFF = it follows the played note.");
+            stickBox.setTooltip ("The note this lane sticks to (STICK TO on).");
+            for (auto* c : { (juce::Component*) &typeBox, (juce::Component*) &groupBox, (juce::Component*) &stickBtn, (juce::Component*) &stickBox }) addChildComponent (c);
             typeBox.setTooltip ("The lane's TYPE = which engine makes this layer.");
             groupBox.setTooltip ("DIRECT = straight to the mix; GROUP 1-4 = through that group's shared drive (lanes of one group are distorted together).");
             for (int g = 0; g < fge::lanes::numGroups; ++g)
@@ -219,7 +224,7 @@ namespace fge::gui
             select (firstUsed());
             startTimerHz (15);
         }
-        ~LanePatchView() override { stopTimer(); allView.setViewedComponent (nullptr, false); typeAtt.reset(); groupAtt.reset(); for (auto& a : groupShapeAtt) a.reset(); coreKnobs.clear(); quickKnobs.clear(); stripKnobs.clear(); owned.clear(); }
+        ~LanePatchView() override { stopTimer(); allView.setViewedComponent (nullptr, false); typeAtt.reset(); groupAtt.reset(); stickAtt.reset(); stickNoteAtt.reset(); for (auto& a : groupShapeAtt) a.reset(); coreKnobs.clear(); quickKnobs.clear(); stripKnobs.clear(); owned.clear(); }
 
         void setConsole (bool c) { if (c != console) { console = c; rebuildStrips(); resized(); repaint(); } }
         bool isConsole() const { return console; }
@@ -341,7 +346,9 @@ namespace fge::gui
             inspCoreY = ia.getY() + 50;
             const int kw = ia.getWidth() / 6, kh = Knob::heightFor (34);
             for (size_t i = 0; i < coreKnobs.size(); ++i) coreKnobs[i]->setBounds (ia.getX() + (int) (i % 6) * kw, inspCoreY + (int) (i / 6) * (kh + 4), kw - 2, kh);
-            inspQuickY = inspCoreY + 2 * (kh + 4) + 26;
+            const int stickY = inspCoreY + 2 * (kh + 4) + 2;                       // STICK TO [ON] [NOTE]
+            stickBtn.setBounds (ia.getX(), stickY, 100, 24); stickBox.setBounds (ia.getX() + 106, stickY, 90, 24);
+            inspQuickY = stickY + 24 + 30;
             const int qw = ia.getWidth() / 4;
             for (size_t i = 0; i < quickKnobs.size(); ++i) quickKnobs[i]->setBounds (ia.getX() + (int) (i % 4) * qw, inspQuickY + (int) (i / 4) * (kh + 4), qw - 2, kh);
             allBtn.setBounds (ia.getRight() - 120, ia.getY(), 120, 24);
@@ -443,6 +450,7 @@ namespace fge::gui
 
         int typeOf (int k) const { return k < 0 ? 0 : (int) std::lround (proc.apvts.getRawParameterValue (def (fge::lanes::slotParam (k, fge::lanes::FType)).id)->load()); }
         float value (int k, int field) const { return proc.apvts.getRawParameterValue (def (fge::lanes::slotParam (k, field)).id)->load(); }
+        float stickVal (int k, int field) const { return proc.apvts.getRawParameterValue (def (fge::lanes::stickParam (k, field)).id)->load(); }
         juce::RangedAudioParameter* param (int k, int field) const { return proc.apvts.getParameter (def (fge::lanes::slotParam (k, field)).id); }
         void set (int k, int field, float v) { if (auto* p = param (k, field)) p->setValueNotifyingHost (p->convertTo0to1 (v)); }
         void flip (int k, int field)
@@ -454,8 +462,10 @@ namespace fge::gui
         juce::String laneName (int k) const
         {
             auto t = proc.apvts.state.getChildWithName (fge::lanepatch::tag);
-            for (auto c : t) if ((int) c.getProperty ("slot", -1) == k) return c.getProperty ("name", fge::lanes::type (typeOf (k)).name).toString();
-            return fge::lanes::type (typeOf (k)).name;
+            juce::String n = fge::lanes::type (typeOf (k)).name;
+            for (auto c : t) if ((int) c.getProperty ("slot", -1) == k) { n = c.getProperty ("name", n).toString(); break; }
+            if (stickVal (k, 0) > 0.5f) n << " @" << fge::Choices::stickNotes()[(int) std::lround (stickVal (k, 1))];   // STICK TO: the lane's note
+            return n;
         }
         int firstUsed() const { const auto u = usedLanes(); return u.empty() ? -1 : u.front(); }
         juce::Colour colourOf (int type) const
@@ -632,11 +642,11 @@ namespace fge::gui
         }
         void rebuildInspector()
         {
-            typeAtt.reset(); groupAtt.reset();
+            typeAtt.reset(); groupAtt.reset(); stickAtt.reset(); stickNoteAtt.reset();
             coreKnobs.clear(); quickKnobs.clear(); fxRows.clear(); modRows.clear();
             const bool any = sel >= 0 && typeOf (sel) != fge::lanes::Empty;
             const bool has = any && tab == 0;
-            typeBox.setVisible (has); groupBox.setVisible (has);
+            typeBox.setVisible (has); groupBox.setVisible (has); stickBtn.setVisible (has); stickBox.setVisible (has);
             dupBtn.setEnabled (any); delBtn.setEnabled (any);
             for (int t = 0; t < numTabs; ++t) { tabBtn[(size_t) t].setVisible (any && t < numTabs); tabBtn[(size_t) t].setColour (juce::TextButton::buttonColourId, t == tab ? palette().control.brighter (0.3f) : palette().control); }
             addModBtn.setVisible (any && tab == 2);
@@ -661,6 +671,8 @@ namespace fge::gui
                 const juce::String pre = "ln" + juce::String (sel + 1) + "_";
                 typeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "type", typeBox);
                 groupAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "group", groupBox);
+                stickAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "stick", stickBtn);
+                stickNoteAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "stick_note", stickBox);
                 const auto col = colourOf (typeOf (sel));
                 for (auto [id, lab] : { std::pair { "start", "START" }, { "length", "LENGTH" }, { "level", "LEVEL" }, { "pan", "PAN" }, { "pitch", "PITCH" }, { "drive", "LANE DRIVE" },
                                         { "attack", "ATTACK" }, { "decay", "DECAY" }, { "sustain", "SUSTAIN" }, { "release", "RELEASE" }, { "lowcut", "LOW CUT" }, { "highcut", "HIGH CUT" } })
@@ -908,7 +920,9 @@ namespace fge::gui
         juce::Viewport allView;
         bool showAll = false;
         juce::ComboBox typeBox, groupBox;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAtt, groupAtt;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAtt, groupAtt, stickNoteAtt;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> stickAtt;
+        juce::TextButton stickBtn { "STICK TO" }; juce::ComboBox stickBox;
         std::vector<std::unique_ptr<Knob>> owned, coreKnobs, quickKnobs;
         std::vector<std::vector<std::unique_ptr<Knob>>> stripKnobs;
         std::vector<int> stripFor, lastSig;

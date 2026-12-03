@@ -207,7 +207,7 @@ namespace upd
           << "start \"\" \"" << exe.getFullPathName() << "\"" << (showWindow ? "" : " --background") << "\r\n"
           << "del /Q \"%~f0\" >nul 2>&1\r\n";
         if (! bat.replaceWithText (s, false, false, "\r\n")) return "cannot write the helper script";
-        std::wstring cmd = (L"cmd.exe /c \"" + bat.getFullPathName().toWideCharPointer() + std::wstring (L"\""));
+        std::wstring cmd = std::wstring (L"cmd.exe /c \"") + bat.getFullPathName().toWideCharPointer() + L"\"";
         STARTUPINFOW si {}; si.cb = sizeof (si); PROCESS_INFORMATION pi {};
         if (! CreateProcessW (nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
                               exe.getParentDirectory().getFullPathName().toWideCharPointer(), &si, &pi))

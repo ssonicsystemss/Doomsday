@@ -10,5 +10,8 @@ INSTALACJA (raz): rozpakuj caly folder, dwuklik "Zainstaluj_4GE_Updater.bat", zg
 - Prawy klik na ikonce: Open / Check now / Quit.
 - FL Studio otwarte = nowy 4GE czeka; podmienia go sam, gdy zamkniesz FL.
 - Uruchamia sie sam z Windows. Ikona "4GE Updater" na pulpicie otwiera okno (Windows zapyta o zgode).
+- Sam sie aktualizuje: przy kazdym sprawdzeniu patrzy tez, czy na GitHubie jest nowszy 4GE Updater. Jesli tak, pobiera go,
+  zamyka sie na kilka sekund i wlacza juz nowy (wiersz UPDATER w oknie pokazuje jego build). Nic nie trzeba klikac.
+  (Wersja 1.0 tego nie umiala - ja trzeba raz zainstalowac recznie, potem juz sama.)
 - Dziennik: %LOCALAPPDATA%\4GE_Updater\log.txt (wyslij go, gdy cos nie dziala).
 - Usuniecie: "Odinstaluj_4GE_Updater.bat" (plugin zostaje).

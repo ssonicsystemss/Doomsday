@@ -4,7 +4,7 @@
 #  Built by .github/workflows/build-4ge-updater.yml; JUCE 8.0.10 like the plugins.
 # =====================================================================
 cmake_minimum_required(VERSION 3.22)
-project(FourGEUpdater VERSION 1.0.0)
+project(FourGEUpdater VERSION 1.1.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -17,14 +17,17 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-juce_add_gui_app(FourGEUpdater PRODUCT_NAME "4GE Updater" COMPANY_NAME "sonicsystems" VERSION 1.0.0)
+juce_add_gui_app(FourGEUpdater PRODUCT_NAME "4GE Updater" COMPANY_NAME "sonicsystems" VERSION 1.1.0)
 juce_add_binary_data(FourGEUpdaterData SOURCES
     ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Medium.ttf
     ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Bold.ttf)
 target_sources(FourGEUpdater PRIVATE Source/Main.cpp)
+# the updater's own build (CI = the commit sha; a local build = "dev" and never replaces itself)
+set(UPDATER_BUILD "dev" CACHE STRING "4GE Updater build id (CI: the commit sha)")
 target_include_directories(FourGEUpdater PRIVATE ${SHARED}/Source)
 target_compile_definitions(FourGEUpdater PRIVATE JUCE_WEB_BROWSER=0 $<$<NOT:$<PLATFORM_ID:Windows>>:JUCE_USE_CURL=0> JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:FourGEUpdater,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:FourGEUpdater,JUCE_VERSION>" JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:FourGEUpdater,JUCE_VERSION>" JUCE_DISPLAY_SPLASH_SCREEN=0
+    UPDATER_BUILD="${UPDATER_BUILD}")
 target_link_libraries(FourGEUpdater PRIVATE FourGEUpdaterData juce::juce_gui_extra juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 if(MSVC)
     # writing into Program Files needs administrator rights: the app always asks Windows for them (the logon task runs it with

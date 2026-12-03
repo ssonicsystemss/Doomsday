@@ -7,6 +7,10 @@
 //     FL without 4GE); FL open -> waits and swaps after FL closes;
 //   - NEVER a pop-up: the state is in the tray icon's tooltip and in the window (click the tray icon);
 //   - %LOCALAPPDATA%\4GE_Updater: settings.xml (installed build, AUTO) + log.txt.
+//  SELF-UPDATE (owner 2026-12-03: "aktualizator ktory bedzie updateowal aktualizator"): CI stamps the exe with its commit
+//  (UPDATER_BUILD) and puts 4GE-Updater-version.txt (the same commit) into the release next to 4GE-Updater-Windows.zip.
+//  Another id on GitHub -> download the zip, take "4GE Updater.exe", a hidden helper script waits until this exe quits,
+//  copies the new one over it and starts it again. A "dev" build (local) never replaces itself.
 //  Started at logon by a scheduled task with the highest rights (Zainstaluj_4GE_Updater.bat), --background = tray only.
 // =====================================================================
 #include <juce_gui_extra/juce_gui_extra.h>
@@ -26,6 +30,13 @@ namespace upd
     static const char* repo = "ssonicsystemss/Doomsday";
     static const char* tag = "4ge-latest";
     static const char* assetName = "4GE-VST3-Windows.zip";
+    static const char* selfZipName = "4GE-Updater-Windows.zip";
+    static const char* selfVersionName = "4GE-Updater-version.txt";
+   #ifndef UPDATER_BUILD
+    #define UPDATER_BUILD "dev"
+   #endif
+    static String ownBuild() { return String (UPDATER_BUILD).trim(); }
+    static String shortId (const String& s) { return s.length() == 40 ? s.substring (0, 7) : s; }
 
     // ---- 4GE palette (FourGE/Source/GUI/Palette.h)
     namespace col
@@ -76,7 +87,7 @@ namespace upd
        #endif
     }
 
-    struct Release { bool ok = false; String id, sha, url, date, msg, error; };
+    struct Release { bool ok = false; String id, sha, url, date, msg, error, selfZip, selfVersionUrl; };
 
     static std::unique_ptr<InputStream> open (const String& address, int timeoutMs = 30000)
     {
@@ -93,7 +104,12 @@ namespace upd
         const var j = JSON::parse (in->readEntireStreamAsString());
         if (auto* assets = j["assets"].getArray())
             for (auto& a : *assets)
-                if (a["name"].toString() == assetName) { r.url = a["browser_download_url"].toString(); r.date = a["updated_at"].toString(); }
+            {
+                const String n = a["name"].toString();
+                if (n == assetName) { r.url = a["browser_download_url"].toString(); r.date = a["updated_at"].toString(); }
+                else if (n == selfZipName) r.selfZip = a["browser_download_url"].toString();
+                else if (n == selfVersionName) r.selfVersionUrl = a["browser_download_url"].toString();
+            }
         if (r.url.isEmpty()) { r.error = "no 4GE package in the release"; return r; }
         const String body = j["body"].toString();
         const int c = body.indexOf ("commit ");
@@ -139,6 +155,71 @@ namespace upd
         return {};
     }
 
+    // ---------------------------------------------------------------- SELF-UPDATE
+    // the updater's build on GitHub ("" = unknown / not published yet)
+    static String fetchSelfVersion (const Release& r)
+    {
+        if (r.selfVersionUrl.isEmpty() || r.selfZip.isEmpty()) return {};
+        auto in = open (r.selfVersionUrl);
+        if (in == nullptr) return {};
+        const String s = in->readEntireStreamAsString().trim();
+        return s.length() >= 7 && s.length() <= 64 && s.containsOnly ("0123456789abcdefABCDEF") ? s : String();
+    }
+    static bool selfUpdateWanted (const String& remote) { return remote.isNotEmpty() && ownBuild() != "dev" && ! remote.equalsIgnoreCase (ownBuild()); }
+
+    // download the updater zip, take the new exe and hand it to a hidden helper that swaps it after this process quits.
+    // Returns "" (the caller quits now) or the error.
+    static String prepareSelfUpdate (const Release& r, bool showWindow)
+    {
+        auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("4GE_updater_self");
+        tmp.deleteRecursively(); tmp.createDirectory();
+        auto zip = tmp.getChildFile ("updater.zip");
+        {
+            auto in = open (r.selfZip, 60000);
+            if (in == nullptr) return "the download did not start";
+            FileOutputStream out (zip);
+            if (! out.openedOk()) return "cannot write " + zip.getFullPathName();
+            if (out.writeFromInputStream (*in, -1) < 1000) return "the download is empty";
+        }
+        { ZipFile z (zip); const auto res = z.uncompressTo (tmp, true); if (res.failed()) return "unzip: " + res.getErrorMessage(); }
+        Array<File> found = tmp.findChildFiles (File::findFiles, true, "4GE Updater.exe");
+        if (found.isEmpty()) return "no 4GE Updater.exe in the package";
+        {
+            FileInputStream fin (found[0]); char mz[2] {};
+            if (found[0].getSize() < 100 * 1024 || fin.read (mz, 2) != 2 || mz[0] != 'M' || mz[1] != 'Z') return "the new exe looks broken";
+        }
+        const File exe = File::getSpecialLocation (File::currentExecutableFile);
+        const File neu = exe.getSiblingFile ("4GE Updater.new.exe");
+        neu.deleteFile();
+        if (! found[0].copyFileTo (neu)) return "cannot write next to " + exe.getFullPathName();
+       #if JUCE_WINDOWS
+        // the helper: wait until this exe is free (up to ~40 s), copy the new one over it, start it again, clean up
+        const File bat = exe.getSiblingFile ("self_update.bat");
+        String s;
+        s << "@echo off\r\n"
+          << "set n=0\r\n"
+          << ":retry\r\n"
+          << "ping -n 2 127.0.0.1 >nul\r\n"
+          << "set /a n+=1\r\n"
+          << "copy /Y \"" << neu.getFullPathName() << "\" \"" << exe.getFullPathName() << "\" >nul 2>&1\r\n"
+          << "if errorlevel 1 if %n% lss 40 goto retry\r\n"
+          << "del /Q \"" << neu.getFullPathName() << "\" >nul 2>&1\r\n"
+          << "start \"\" \"" << exe.getFullPathName() << "\"" << (showWindow ? "" : " --background") << "\r\n"
+          << "del /Q \"%~f0\" >nul 2>&1\r\n";
+        if (! bat.replaceWithText (s, false, false, "\r\n")) return "cannot write the helper script";
+        std::wstring cmd = (L"cmd.exe /c \"" + bat.getFullPathName().toWideCharPointer() + std::wstring (L"\""));
+        STARTUPINFOW si {}; si.cb = sizeof (si); PROCESS_INFORMATION pi {};
+        if (! CreateProcessW (nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
+                              exe.getParentDirectory().getFullPathName().toWideCharPointer(), &si, &pi))
+            return "cannot start the helper script";
+        CloseHandle (pi.hThread); CloseHandle (pi.hProcess);
+       #else
+        (void) showWindow;
+       #endif
+        tmp.deleteRecursively();
+        return {};
+    }
+
     // ---------------------------------------------------------------- the window
     struct Look : LookAndFeel_V4
     {
@@ -162,10 +243,10 @@ namespace upd
             checkBtn.onClick = [this] { if (onCheck) onCheck(); };
             updateBtn.onClick = [this] { if (onUpdate) onUpdate(); };
             autoBtn.onClick = [this] { if (onAuto) onAuto(); };
-            setSize (620, 330);
+            setSize (620, 344);
             startTimerHz (2);
         }
-        String installed = "-", latest = "-", latestMsg, status = "starting...", lastCheck = "-";
+        String installed = "-", latest = "-", latestMsg, status = "starting...", lastCheck = "-", updater = "build " + shortId (ownBuild());
         Colour statusColour = col::dim;
         void setAuto (bool on) { autoBtn.setToggleState (on, dontSendNotification); autoBtn.setButtonText (on ? "AUTO: ON" : "AUTO: OFF"); }
         void paint (Graphics& g) override
@@ -176,7 +257,7 @@ namespace upd
             g.setColour (col::red); g.setFont (barlow (15.f, true)); g.drawText ("UPDATER", 156, 18, 120, 20, Justification::left);
             g.setColour (col::dim); g.setFont (barlow (13.f, false));
             g.drawText ("keeps the newest 4GE test build in your VST3 folder - silently", 104, 38, 480, 16, Justification::left);
-            auto card = juce::Rectangle<float> (18.f, 66.f, (float) getWidth() - 36.f, 190.f);
+            auto card = juce::Rectangle<float> (18.f, 66.f, (float) getWidth() - 36.f, 202.f);
             g.setColour (col::panel); g.fillRoundedRectangle (card, 5.f);
             g.setColour (col::line); g.drawRoundedRectangle (card.reduced (0.5f), 5.f, 1.f);
             int y = 78;
@@ -191,13 +272,14 @@ namespace upd
             row ("ON GITHUB", latest, col::silver);
             row ("CHANGE", latestMsg.isEmpty() ? "-" : latestMsg, col::dim, 13.f);
             row ("LAST CHECK", lastCheck, col::dim, 13.f);
+            row ("UPDATER", updater, col::dim, 13.f);
             row ("FL STUDIO", flOpen() ? "open (4GE is swapped after FL closes)" : "closed", col::dim, 13.f);
             g.setColour (col::dim.withAlpha (0.7f)); g.setFont (barlow (11.f, false));
             g.drawText ("closing the window keeps it running in the tray (right-click the tray icon: QUIT)", 18, getHeight() - 20, getWidth() - 36, 14, Justification::left);
         }
         void resized() override
         {
-            const int y = 268, h = 30;
+            const int y = 282, h = 30;
             checkBtn.setBounds (18, y, 150, h); updateBtn.setBounds (176, y, 170, h); autoBtn.setBounds (getWidth() - 18 - 130, y, 130, h);
         }
     private:
@@ -324,11 +406,33 @@ namespace upd
                         else if (err == "FL") { setStatus ("a new build is waiting - it is installed when FL Studio closes", col::amber); pendingId = r.id; }
                         else { setStatus ("not installed: " + err, col::red); log ("install failed: " + err); }
                     }
+                    if (r.ok) checkSelf (r);
                     busy = false;
                 }
                 wait (-1);
             }
         }
+        void checkSelf (const Release& r)
+        {
+            const String remote = fetchSelfVersion (r);
+            MessageManager::callAsync ([this, remote]
+            {
+                panel.updater = "build " + shortId (ownBuild()) + (ownBuild() == "dev" ? String ("  (local build: never replaces itself)")
+                                : remote.isEmpty() || remote.equalsIgnoreCase (ownBuild()) ? String ("  (newest)") : "  ->  " + shortId (remote));
+                panel.repaint();
+            });
+            if (! selfUpdateWanted (remote)) return;
+            if (remote == failedSelf) return;                    // (one try per new build: no download every 10 minutes after an error)
+            setStatus ("updating the updater...", col::dim);
+            log ("self-update " + ownBuild() + " -> " + remote);
+            const bool showWindow = MessageManager::getInstance()->callFunctionOnMessageThread (
+                [] (void* w) -> void* { return ((Window*) w)->isVisible() ? w : nullptr; }, window.get()) != nullptr;   // (the window stays open after the restart)
+            const String err = prepareSelfUpdate (r, showWindow);
+            if (err.isNotEmpty()) { failedSelf = remote; log ("self-update failed: " + err); setStatus ("updater update failed: " + err, col::red); return; }
+            log ("self-update: restarting");
+            MessageManager::callAsync ([] { JUCEApplication::getInstance()->systemRequestedQuit(); });
+        }
+        String failedSelf;
         Panel panel;
         std::unique_ptr<Window> window;
         Tray tray;
@@ -342,7 +446,7 @@ namespace upd
     {
     public:
         const String getApplicationName() override { return "4GE Updater"; }
-        const String getApplicationVersion() override { return "1.0.0"; }
+        const String getApplicationVersion() override { return "1.1.0"; }
         bool moreThanOneInstanceAllowed() override { return false; }
         void initialise (const String& cmd) override
         {

@@ -274,7 +274,8 @@ namespace fge::gui
 
     void DynPage::timerCallback()
     {
-        if (! isShowing() && lastKind != -2) return;
+        if (! isShowing() && laidOut) return;
+        laidOut = true;
         const auto& pc = palette();
         for (int i = 0; i < 5; ++i)
         {
@@ -291,6 +292,7 @@ namespace fge::gui
         pasteBtn.setEnabled (clip != nullptr && clip->getIntAttribute ("kind", -1) == kind());
         updateEnabled();
         if (kind() == m08t::KClp && proc.distDataVersion() != lastDist) clipEd.setCurve (proc.distData().clip[(size_t) sel]);
+        if (! isShowing()) return;                                       // (a hidden page never renders its preview kick: opening 4GE stays light)
         const auto& f = proc.frame();
         if (kind() != lastKind || sel != lastSel || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist || proc.laneVersion() != lastLaneV || ! std::equal (f.v.begin(), f.v.end(), lastAsked.v.begin()))
         {

@@ -313,6 +313,7 @@ namespace fge::gui
             }
             else if (! liveShow.empty()) { liveShow.clear(); repaint(); }
         }
+        if (! isShowing()) return;                                       // (a hidden page never renders its preview kick: opening 4GE stays light)
         const auto& f = proc.frame();
         const int loc = viewLoc(), ff = fftBox.getSelectedId();
         if (loc != lastLoc || bandSel != lastBandAsk || ff != lastFft || proc.shapesVersion() != lastShapes || proc.distDataVersion() != lastDist || proc.laneVersion() != lastLaneV

@@ -347,6 +347,7 @@ namespace fge::gui
             oscBtn[(size_t) i].setColour (TextButton::textColourOffId, i == oscSel ? palette().ground : palette().silver);
         }
         for (int i = 0; i < 5; ++i) { viewBtn[(size_t) i].setColour (TextButton::buttonColourId, i == scrView ? palette().silver : palette().control); viewBtn[(size_t) i].setColour (TextButton::textColourOffId, i == scrView ? palette().ground : palette().silver); }
+        if (! isShowing()) return;                                       // (a hidden page never renders its preview kick: opening 4GE stays light)
         const auto& f = proc.frame();
         if (proc.shapesVersion() != lastShapes || fltSel != lastF || resSel != lastR || ! std::equal (f.v.begin(), f.v.end(), lastAsked.v.begin()))
         {

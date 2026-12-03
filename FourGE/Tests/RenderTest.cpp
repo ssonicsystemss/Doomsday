@@ -295,6 +295,24 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
         printf ("GUISTRESS OK\n");
         return 0;
     }
+    if (argc > 2 && String (argv[2]) == "--openbench")                        // (owner 2026-12-03: opening another 4GE stalls FL) - what an instance costs
+    {
+        auto ms = [] (double t0) { return Time::getMillisecondCounterHiRes() - t0; };
+        for (int run = 0; run < 3; ++run)
+        {
+            double t = Time::getMillisecondCounterHiRes();
+            auto p = std::make_unique<GeProcessor>();                       const double tCtor = ms (t); t = Time::getMillisecondCounterHiRes();
+            p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);   const double tPrep = ms (t); t = Time::getMillisecondCounterHiRes();
+            std::unique_ptr<AudioProcessorEditor> ed (p->createEditor()); ed->setSize (GeCanvas::W, GeCanvas::H); const double tEd = ms (t); t = Time::getMillisecondCounterHiRes();
+            double worst = 0.0;
+            for (int i = 0; i < 60; ++i) { const double a = Time::getMillisecondCounterHiRes(); juce::detail::dispatchNextMessageOnSystemQueue (true); worst = jmax (worst, ms (a)); Thread::sleep (5); }
+            const double tPump = ms (t); t = Time::getMillisecondCounterHiRes();
+            ed.reset(); p.reset();                                          const double tDel = ms (t);
+            printf ("run %d: ctor %.1f ms, prepare %.1f ms, editor %.1f ms, first 60 messages %.1f ms (worst one %.1f ms), delete %.1f ms\n", run, tCtor, tPrep, tEd, tPump, worst, tDel);
+            fflush (stdout);
+        }
+        return 0;
+    }
     if (argc > 2 && String (argv[2]) == "--guisnap")                          // module 17: a PNG of every page (look at them)
     {
         GeProcessor p; std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); auto* ge = dynamic_cast<GeEditor*> (ed.get());

@@ -99,7 +99,10 @@ namespace doomsday::flat
         // a right-click on any knob (e.g. a plugin's "modulate with ..." menu); empty = nothing happens
         inline static std::function<void (Knob&, const juce::MouseEvent&)> onContextMenu;
         void mouseDown (const juce::MouseEvent& e) override { if (e.mods.isPopupMenu() && onContextMenu) onContextMenu (*this, e); }
-        juce::Slider slider;
+        // (owner 2026-12-03: every slider.setColour rebuilt the value box - hundreds of knobs per editor = FL stalled while it opened;
+        //  'quiet' skips that while the knob sets its colours, then ONE refresh)
+        struct QuietSlider : juce::Slider { bool quiet = false; void colourChanged() override { if (! quiet) juce::Slider::colourChanged(); } };
+        QuietSlider slider;
     private:
         juce::String label, paramId;
         int diameter;

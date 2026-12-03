@@ -74,7 +74,7 @@ namespace fge::gui
         m08t::Compare compare;
         std::unique_ptr<juce::XmlElement> clip;
         std::unique_ptr<juce::FileChooser> chooser;
-        ParamFrame lastAsked; uint32_t lastShapes = 0, lastDist = 0xffffffffu, lastLaneV = 0xffffffffu; int lastKind = -2, lastSel = -2;
+        ParamFrame lastAsked; uint32_t lastShapes = 0, lastDist = 0xffffffffu, lastLaneV = 0xffffffffu; int lastKind = -2, lastSel = -2; bool laidOut = false;
         juce::Rectangle<int> curveArea, histArea, meterArea;
     };
 }

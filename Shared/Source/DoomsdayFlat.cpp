@@ -240,10 +240,13 @@ Knob::Knob (AudioProcessorValueTreeState& apvts, const String& paramId, const St
     slider.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (Slider::TextBoxBelow, false, jmax (d + 30, 72), d >= 80 ? 24 : 18);
     slider.setMouseDragSensitivity (d >= 80 ? 320 : 220);
+    slider.quiet = true;
     slider.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
     slider.setColour (Slider::textBoxBackgroundColourId, Colours::transparentBlack);
     slider.setColour (Slider::textBoxTextColourId, tokens().text);
     slider.setColour (Slider::textBoxHighlightColourId, accent.withAlpha (0.35f));
+    slider.quiet = false;
+    slider.colourChanged();                                 // (one value-box refresh instead of four)
     addAndMakeVisible (slider);
 
     attachment = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (apvts, paramId, slider);

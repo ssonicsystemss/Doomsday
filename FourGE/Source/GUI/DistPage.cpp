@@ -401,6 +401,7 @@ namespace fge::gui
         }
         updateEnabled();
         if (stageSel >= 0 && proc.distDataVersion() != lastDist) { curveEd.setCurve (proc.distData().curve[(size_t) stageSel]); }
+        if (! isShowing()) return;                                       // (a hidden page never renders its preview kick: opening 4GE stays light)
         // the visualizer: ask again when anything that changes it moved
         const auto& f = proc.frame();
         const int ch = channelBox.getSelectedId();

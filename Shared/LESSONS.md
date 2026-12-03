@@ -573,3 +573,10 @@ bitcrush na ogonie, punch strojony do ogona, ogon ściszany od punchu.** **Pełn
   The foot had to be the consonant "T" = a hard CLICK + a 25 ms falling tone (not a harder / fatter sine: both "nie ta strona").
   Registry trap: a CHOICE's ParamDef has min = max = 0 - its real range is 0..choices-1 (lanes::rangeMax); a QUICK knob mapped with
   def.min/max silently stuck every choice on its first item.
+- **4GE opening stalls FL (owner 2026-12-03: "przy otwieraniu kolejnych 4ge mocno zacina calego fl"):** `RenderTest <out> --openbench`
+  measures ctor / prepare / editor / delete. Causes found: (1) the editor compiled std::regex per param x 17 rules (now once, static,
+  only `_on` params); (2) every Knob's 4 setColour calls rebuilt the Slider text box 4x (DoomsdayFlat `QuietSlider` = 1x);
+  (3) the 4 inner CLASSIC engines each prepared 16 empty lanes with every tail unit (inner engines never play lanes: skipped);
+  (4) hidden scope pages (DIST / EQ / DYN / SCREECH) each rendered a kick at editor open and the editor's delete waited for them
+  (now only when the page is shown). Editor open 1.4 s -> ~0.2 s, prepare 0.3 s -> 0.05-0.13 s. Rule: no heavy work in hidden pages,
+  no per-instance work that scales with lanes x engines.

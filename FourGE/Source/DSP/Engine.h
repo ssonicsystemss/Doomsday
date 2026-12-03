@@ -449,7 +449,7 @@ namespace fge
             os->reset();
             os->initProcessing ((size_t) maxBlockSize);
             bus.setSize (numBusCh, maxBlockSize * osFactor);
-            lanesE.prepare (sampleRate * osFactor, maxBlockSize * osFactor);
+            if (! innerEngine) lanesE.prepare (sampleRate * osFactor, maxBlockSize * osFactor);   // (an inner engine never plays lanes: its frame has LANES off)
             for (auto& ch : rawOut) ch.assign ((size_t) (maxBlockSize * osFactor) + 8, 0.f);
             rawDummy.setSize (2, maxBlockSize, false, true, true);
             if (! innerEngine)                                                // LANES: the CLASSIC lanes (the old kick / one of its parts) = inner engines

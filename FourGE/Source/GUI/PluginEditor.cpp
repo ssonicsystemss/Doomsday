@@ -164,9 +164,21 @@ GeCanvas::GeCanvas (GeProcessor& p) : proc (p), presetBar (p, true)
             { "^eq[0-9]+_on$", 6 }, { "^deq[0-9]+_on$", 6 }, { "^mb_on$", 6 }, { "^sp_on$", 6 }, { "^stw_on$", 6 },
             { "^cmp[0-9]+_on$", 7 }, { "^ts[0-9]+_on$", 7 }, { "^clp[0-9]+_on$", 7 }, { "^lim[0-9]+_on$", 7 }, { "^crest_on$", 7 },
             { "^spc_(punch|body|tail|sub|texture|custom|master)_on$", 10 } };
-        for (int i = 0; i < P::count; ++i)
-            for (auto& [re, pg] : rules)
-                if (std::regex_match (def (i).id, std::regex (re))) { activeParams.push_back ({ pg, i }); break; }
+        // (owner 2026-12-03 "kolejne 4GE zacina FL": the 17 patterns were compiled again for EVERY parameter = tens of thousands of regex
+        //  compilations on every editor open - now once per process, and only the "_on" IDs are tested)
+        static const std::vector<std::pair<std::regex, int>> compiled = [&] { std::vector<std::pair<std::regex, int>> v; for (auto& [re, pg] : rules) v.push_back ({ std::regex (re), pg }); return v; }();
+        static const std::vector<std::pair<int, int>> found = [&]
+        {
+            std::vector<std::pair<int, int>> out;
+            for (int i = 0; i < P::count; ++i)
+            {
+                const std::string id = def (i).id;
+                if (id.size() < 3 || id.compare (id.size() - 3, 3, "_on") != 0) continue;
+                for (auto& [re, pg] : compiled) if (std::regex_match (id, re)) { out.push_back ({ pg, i }); break; }
+            }
+            return out;
+        }();
+        for (auto& [pg, i] : found) activeParams.push_back ({ pg, i });
     }
     addAndMakeVisible (wave);
 

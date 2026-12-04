@@ -350,12 +350,8 @@ namespace upd
         std::function<void()> onOpen, onCheck, onQuit;
         Tray()
         {
-            Image img (Image::ARGB, 32, 32, true);
-            {
-                Graphics g (img);
-                g.setColour (col::ground); g.fillRoundedRectangle (0.f, 0.f, 32.f, 32.f, 6.f);
-                g.setColour (col::red); g.setFont (barlow (24.f, true)); g.drawText ("u4", 0, 0, 32, 32, Justification::centred);
-            }
+            // the hidden-icons / tray icon = the app icon "u4d" (white letters, a red 4 - owner 2026-12-04)
+            const auto img = ImageCache::getFromMemory (BinaryData::up4date_icon_png, BinaryData::up4date_icon_pngSize).rescaled (32, 32, Graphics::highResamplingQuality);
             setIconImage (img, img);
             setIconTooltip ("up4date");
         }

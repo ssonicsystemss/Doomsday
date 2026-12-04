@@ -17,10 +17,12 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-juce_add_gui_app(FourGEUpdater PRODUCT_NAME "up4date" COMPANY_NAME "sonicsystems" VERSION 2.0.0)
+juce_add_gui_app(FourGEUpdater PRODUCT_NAME "up4date" COMPANY_NAME "sonicsystems" VERSION 2.0.0
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/up4date_icon.png")   # "u4d": white letters, a red 4 (owner 2026-12-04) - the exe, the shortcut, the window
 juce_add_binary_data(FourGEUpdaterData SOURCES
     ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Medium.ttf
-    ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Bold.ttf)
+    ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Bold.ttf
+    Resources/up4date_icon.png)
 target_sources(FourGEUpdater PRIVATE Source/Main.cpp)
 # the updater's own build (CI = the commit sha; a local build = "dev" and never replaces itself)
 set(UPDATER_BUILD "dev" CACHE STRING "4GE Updater build id (CI: the commit sha)")

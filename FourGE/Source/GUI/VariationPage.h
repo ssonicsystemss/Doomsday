@@ -32,10 +32,7 @@ namespace fge::gui
                 r.dir->onPick = [this, g] (int i) { auto s = load (proc); s.dir[(size_t) g] = i - 1; save (proc, s); sync(); };
                 addAndMakeVisible (*r.dir);
             }
-            styleStrip.tipFor = [] (int i) { return fge::style::names()[i] + ": " + fge::style::description (i) + "  - the sound world MUTATE and NEW KICK IN STYLE draw from."; };
-            styleStrip.onPick = [this] (int st) { fge::kv::setStyle (proc, st); sync(); };
-            addAndMakeVisible (styleStrip);
-            freshBtn.setTooltip ("NEW KICK IN STYLE: 7 kicks built from scratch within the STYLE (its template + a roll of its ranges) - not variations of your kick. Your length and the BASE stay.");
+            freshBtn.setTooltip ("NEW KICK: 7 kicks built from scratch, each from any of the 7 styles (EARLY ... ZAAG) - not variations of your kick. Your length and the BASE stay.");
             freshBtn.onClick = [this] { worker.submit (fge::kv::makeRequest (proc, true)); syncMorph(); repaint(); };
             addAndMakeVisible (freshBtn);
             mutateBtn.getProperties().set ("primary", true);
@@ -87,7 +84,6 @@ namespace fge::gui
                 r.dir->setAlpha (ev ? 1.f : 0.3f); r.dir->setInterceptsMouseClicks (ev, false);
             }
             variation.setValue (s.variation * 100.0, juce::dontSendNotification);
-            styleStrip.setLit (fge::kv::styleOf (proc));
             syncMorph();
             repaint();
         }
@@ -117,7 +113,6 @@ namespace fge::gui
             const int bottomY = verArea.getBottom() + 12, bottomH = getHeight() - bottomY;
             humArea = { verArea.getRight() - 250, bottomY, 250, bottomH };
             morphArea = { verArea.getX(), bottomY, verArea.getWidth() - 262, bottomH };
-            styleStrip.setBounds (verArea.getX() + 86, 46, verArea.getWidth() - 86 - 16 - 190, 28);
             freshBtn.setBounds (verArea.getRight() - 196, 46, 180, 28);
             const int tw = (verArea.getWidth() - 32 - 3 * 10) / 4, th = 126;
             for (int i = 0; i < 8; ++i) tile[(size_t) i] = { verArea.getX() + 16 + (i % 4) * (tw + 10), 112 + (i / 4) * (th + 10), tw, th };
@@ -165,10 +160,9 @@ namespace fge::gui
             g.drawText ("Bar = how far each part is from the BASE now", dnaArea.getX() + 16, dnaArea.getBottom() - 20, dnaArea.getWidth() - 32, 14, juce::Justification::left);
             // ---- VERSIONS
             title (verArea, "VERSIONS", "Click one to hear it - padlock = keep it at the next MUTATE, disk = save it as a preset");
-            g.setColour (c.textDim); g.setFont (lnf.head (10.f)); g.drawText ("STYLE", verArea.getX() + 16, 46, 70, 28, juce::Justification::centredLeft);
-            g.setFont (barlow.withHeight (13.f));
-            g.drawText ("The sound world MUTATE and NEW KICK IN STYLE draw from", verArea.getX() + 86, 78, 420, 18, juce::Justification::centredLeft);
-            g.drawText ("build from scratch within STYLE", freshBtn.getX(), 78, freshBtn.getWidth(), 18, juce::Justification::centredRight);
+            g.setColour (c.textDim); g.setFont (barlow.withHeight (13.f));
+            g.drawText ("MUTATE and NEW KICK draw from every style (EARLY ... ZAAG) - no style to pick", verArea.getX() + 16, 46, verArea.getWidth() - 230, 28, juce::Justification::centredLeft);
+            g.drawText ("build from scratch, any style", freshBtn.getX(), 78, freshBtn.getWidth(), 18, juce::Justification::centredRight);
             const bool busy = worker.busy();
             float top = 1.0e-6f;
             for (size_t i = 0; i < w.waveHi.size(); ++i) for (size_t k = 0; k < w.waveHi[i].size(); ++k) top = juce::jmax (top, w.waveHi[i][k], -w.waveLo[i][k]);
@@ -205,7 +199,7 @@ namespace fge::gui
                 }
                 if (! exists)
                 {
-                    if (i == 1) { g.setFont (barlow.withHeight (13.f)); g.setColour (c.textDim); g.drawFittedText ("MUTATE = 7 versions of this kick, NEW KICK IN STYLE = 7 new ones", t.reduced (14, 30), juce::Justification::centred, 3); }
+                    if (i == 1) { g.setFont (barlow.withHeight (13.f)); g.setColour (c.textDim); g.drawFittedText ("MUTATE = 7 versions of this kick, NEW KICK = 7 new ones", t.reduced (14, 30), juce::Justification::centred, 3); }
                     continue;
                 }
                 if (i < (int) w.waveHi.size())
@@ -229,7 +223,7 @@ namespace fge::gui
             if (savedMsg.isNotEmpty() && ! busy)
             { g.setColour (c.silver); g.drawText (savedMsg, verArea.getX() + 16, verArea.getBottom() - 24, verArea.getWidth() - 32, 16, juce::Justification::left, true); g.setColour (c.textDim); }
             else if (! w.versions.empty() && ! busy)
-                g.drawText ((w.fresh ? juce::String ("New kicks in ") + fge::style::names()[fge::kv::styleOf (proc)] : juce::String ("Versions of your BASE")) + " - "
+                g.drawText ((w.fresh ? juce::String ("New kicks from every style") : juce::String ("Versions of your BASE")) + " - "
                               + juce::String (w.passed) + " of " + juce::String (w.tried) + " candidates passed the checks" + (w.relaxed ? " (tolerances relaxed)" : "") + " - your sound changes only when you click one",
                             verArea.getX() + 16, verArea.getBottom() - 24, verArea.getWidth() - 32, 16, juce::Justification::left, true);
             g.setFont (lnf.font (10.5f, doomsday::flat::SemiBold, 0.02f)); g.setColour (lnf.knobLabelColour (variation.isMouseOverOrDragging()));
@@ -338,8 +332,7 @@ namespace fge::gui
         std::array<float, fge::kv::NumGenes> geneAway {};
         std::array<juce::Rectangle<int>, 8> tile;
         juce::Rectangle<int> dnaArea, verArea, morphArea, humArea, dirLabel;
-        ChoiceStrip styleStrip { juce::StringArray { "EARLY", "MODERN", "RAW", "EXP", "EUPHORIC", "PVC", "ZAAG" } };
-        juce::TextButton mutateBtn { "MUTATE" }, freshBtn { "New kick in style" }, setBase { "Set as base" }, backBase { "Back to base" };
+        juce::TextButton mutateBtn { "MUTATE" }, freshBtn { "New kick" }, setBase { "Set as base" }, backBase { "Back to base" };
         juce::Slider variation, morph;
         std::unique_ptr<doomsday::flat::Knob> humanize;
         fge::kv::VariationWorker worker;

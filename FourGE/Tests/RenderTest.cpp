@@ -3799,7 +3799,7 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             auto qf = kv::makeRequest (p, true);
             const auto rf = kv::VariationWorker::process (*qf);
             kv::accept (p, rf);
-            int zaag = 0; for (auto& v : p.kvWork.versions) zaag += v.idx (P::tailEngine) == 2 ? 1 : 0;
+            int zaag = 0; { std::set<int> eng; for (auto& v : p.kvWork.versions) eng.insert (v.idx (P::tailEngine)); zaag = (int) eng.size(); }   // ALL STYLES: the new kicks come from different styles (tail types)
             // LOCK (owner 2026-12-04): V5 locked -> the next NEW KICK keeps V5 at its place, the other 6 are new
             bool lockOk = false;
             {
@@ -3838,10 +3838,10 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             };
             const double h0 = hits (0.f), h1 = hits (1.f);
             check (keep && same && differ && anyDealt && seven && noteOk && keepOk && brighter && notCopies && picked && undone && back && between
-                       && rf.picked.size() == 7 && zaag >= 4 && h1 > h0 * 2.0 + 1.0e-3 && lockOk,
-                   "KICK VARIATION: KEEP (knobs + measured), the note locked, TAIL BRIGHTER measured, ANY dealt both ways, 7 different picks, pick / undo / morph / back, NEW KICK IN STYLE, a LOCKED version stays, SAVE a version as a preset, HUMANIZE per hit",
+                       && rf.picked.size() == 7 && zaag >= 3 && h1 > h0 * 2.0 + 1.0e-3 && lockOk,
+                   "KICK VARIATION: KEEP (knobs + measured), the note locked, TAIL BRIGHTER measured, ANY dealt both ways, 7 different picks, pick / undo / morph / back, NEW KICK from every style, a LOCKED version stays, SAVE a version as a preset, HUMANIZE per hit",
                    String (r.passed) + " of " + String (r.tried) + " passed" + (r.relaxed ? " (relaxed)" : "") + ", " + String (ms / 1000.0, 1) + " s; rejects: "
-                       + r.rejects.joinIntoString (", ").substring (0, 160) + "; zaag tails " + String (zaag) + "/7; humanize " + String (h0, 4) + " -> " + String (h1, 3)
+                       + r.rejects.joinIntoString (", ").substring (0, 160) + "; tail types " + String (zaag) + "; humanize " + String (h0, 4) + " -> " + String (h1, 3)
                        + (noteOk ? "" : " NOTE!") + (keepOk ? "" : " KEEP!") + (brighter ? "" : " BRIGHT!") + (notCopies ? "" : " COPIES!") + (anyDealt ? "" : " ANY!") + (lockOk ? "" : " LOCK!"));
         }
         // part 2 - VARIANT RANDOMIZER: styles keep their ranges, seed repeatable, locks, level matched, one undo step, regenerate

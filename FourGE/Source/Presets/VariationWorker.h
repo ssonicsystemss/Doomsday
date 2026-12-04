@@ -293,13 +293,17 @@ namespace fge::kv
         const auto cur = p.frame();
         if (! w.hasBase || w.selected == -1) { w.base = cur; w.hasBase = true; }      // on the base: your latest edits ARE the base
         auto s = load (p); s.seed = s.seed % 99991 + 1; save (p, s);
-        const int style = styleOf (p);
+        // ALL STYLES (owner 2026-12-04 "wszystko z wszystkiego"): no STYLE on this page - every candidate draws from one of the 7 styles,
+        // dealt evenly (a shuffled deck), and nothing pulls the versions toward one style
         auto q = std::make_unique<VariationWorker::Request>();
         q->tag = ++w.generation; q->base = w.base; q->variation = s.variation; q->fresh = fresh;
         q->dna = s.mode;
         if (fresh) { q->dna.fill (Free); q->dna[GLength] = Keep; }
-        q->hasStyleRef = true; q->styleRef = fge::style::onFrame (w.base, style);
+        q->hasStyleRef = false;
         juce::Random r ((juce::int64) s.seed * 104729 + 7);
+        std::vector<int> styles;
+        while ((int) styles.size() < candidates) for (int st = 0; st < fge::variant::NumStyles; ++st) styles.push_back (st);
+        for (int k = (int) styles.size() - 1; k > 0; --k) std::swap (styles[(size_t) k], styles[(size_t) r.nextInt (k + 1)]);
         // ANY: deal the directions so the set covers both ways (about 3 -, 3 +, 1 none per 7), pulled back toward the STYLE
         std::array<std::vector<int>, NumGenes> deck;
         for (int i = 0; i < candidates; ++i)
@@ -312,8 +316,7 @@ namespace fge::kv
                 if (s.dir[(size_t) g] != 0) { sg[(size_t) g] = s.dir[(size_t) g]; continue; }
                 if (deck[(size_t) g].empty())
                 {
-                    const float pUp = 0.5f - 0.35f * outsideStyle (w.base, g, style);    // (above the style -> more versions go down)
-                    const int ups = juce::jlimit (0, 6, juce::roundToInt (6.f * pUp));
+                    const int ups = 3;                                                  // (half up, half down: no style pulls)
                     for (int k = 0; k < 6; ++k) deck[(size_t) g].push_back (k < ups ? 1 : -1);
                     deck[(size_t) g].push_back (0);
                     for (int k = 6; k > 0; --k) std::swap (deck[(size_t) g][(size_t) k], deck[(size_t) g][(size_t) r.nextInt (k + 1)]);
@@ -321,6 +324,7 @@ namespace fge::kv
                 sg[(size_t) g] = deck[(size_t) g].back(); deck[(size_t) g].pop_back();
             }
             si.dir = sg;
+            const int style = styles[(size_t) i];
             q->cands.push_back (fresh ? freshOne (cur, style, (uint32_t) s.seed * 131u + (uint32_t) i) : mutateOne (w.base, si, style, (uint32_t) s.seed * 31u + (uint32_t) i));
             q->signs.push_back (sg);
         }

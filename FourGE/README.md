@@ -12,6 +12,8 @@ Syntezator kicków hardstyle (instrument VST3, FL Studio). **Nowy 4GE zbudowany 
   MUTATE / NEW KICK IN STYLE, losują się tylko pozostałe (i tak, żeby różniły się też od zablokowanych).
 - **KICK VARIATION – dyskietka:** obok kłódki. Klik = ta wersja zapisuje się jako preset (`Dokumenty\4GE\Presets`, nazwa "<preset> V5"),
   bez przełączania dźwięku – możesz dalej słuchać i szukać.
+- **KICK VARIATION – bez STYLE:** pasek odmian (EARLY … ZAAG) zniknął. MUTATE i NEW KICK losują ze wszystkich odmian naraz
+  i nic nie ciągnie wersji w stronę jednej odmiany.
 
 ## REVERSE BASS w 4GE (2026-12-04)
 Reverse bass z RE4GE jest teraz **typem lane** w 4GE: **+ Add lane → REVERSE** (3 warianty) albo typ **REVERSE BASS** w lane.

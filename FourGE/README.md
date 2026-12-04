@@ -4,6 +4,19 @@ Syntezator kicków hardstyle (instrument VST3, FL Studio). **Nowy 4GE zbudowany 
 17 modułów (`SPEC.md`, `MODULE01.md`…`MODULE12.md`, `MODULES13-17_overview.md`, zasady nadrzędne w `RULES.md`, plan w `PLAN.md`).
 **v0.6 = wszystkie 17 modułów** – od CORE KICK ENGINE (moduł 01) po docelowy interfejs (moduł 17).
 
+## REVERSE BASS w 4GE (2026-12-04)
+Reverse bass z RE4GE jest teraz **typem lane** w 4GE: **+ Add lane → REVERSE** (3 warianty) albo typ **REVERSE BASS** w lane.
+- Gra **jeden beat po kicku, w tempie FL** (bez tempa: LOCAL BPM). Długość = **REVERSE LENGTH**: 1/4, 1/2, 1 BEAT (domyślnie), 2 BEATS
+  albo LANE LENGTH (wtedy działa gałka LEN lane; w trybie beatów LEN jest wyszarzona). KICK END = NOTE go nie ucina.
+- Obwiednia na beacie: cisza przez **DELAY** (% beatu, domyślnie 28 % – wcześniej „wchodził za szybko”), **SWELL** + **CURVE** (późne narastanie),
+  **DECAY** do **SUSTAIN**, wyciszenie **GAP** przed następną stopą. Przester jest PO obwiedni – bas brudnieje, gdy rośnie.
+- **PITCH**: STABLE / DROP / RISE / BOUNCE (domyślnie Twoje BOUNCE −24 st: start z dołu, szybki podjazd, zjazd na końcu), **TUNE** +12 (oktawa wyżej).
+- Źródło SAW ↔ PULSE (**WAVE**) + **PHASE WARP** (BEND / SQUEEZE / SYNC / MIRROR), **UNISON** 1 / 3 / 5 / 7 + **DETUNE**, **WIDTH** tylko powyżej 350 Hz.
+- **DRIVE** + **ASYM** + **CLIP**, **BITE** (bell ~2 kHz, jasno – tak jak lubisz), **HIGH CUT**.
+- **SUB**: czysty sinus na nucie (40–100 Hz, bez oktawy z TUNE), bas odcięty nad nim (**SUB CUT**) – dół mono i czysty. SUB −60 dB = wyłączony.
+- 8 gałek na panelu lane: DELAY, SWELL, CURVE, PITCH AMT, DRIVE, BITE, SUB, WIDTH; reszta w **All settings**.
+- Pod reverse bassem kick powinien być krótki (~170–200 ms). Sekwencera z RE4GE tu nie ma (na razie niepotrzebny).
+
 ## KICK VARIATION – projektowanie kolejnych wersji kicka (2026-11-20/21)
 Zakładka **VARIATION** (blok KICK). To nie jest losowanie gałek: każda wersja jest renderowana, mierzona i sprawdzana.
 - **DNA** – co może się zmieniać i w jakim kierunku. Każda część (PITCH, PUNCH, BODY, TAIL, WEIGHT, DIRT, LENGTH, SPACE, SCREECH) ma

@@ -1006,6 +1006,52 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
                    "free " + String (free1, 1) + " / " + String (free2, 1) + " Hz, stuck " + String (st1, 1) + " / " + String (st2, 1) + " (+12: " + String (stUp, 1) + ") Hz"
                    + (dupOk ? "" : " DUP!") + (remOk ? "" : " DELETE!"));
         }
+        {   // REVERSE BASS lane (owner 2026-12-04: the RE4GE reverse bass in 4GE): one beat on the BPM grid - silent at the start of the beat
+            // (DELAY 28 %), grows, quiet again before the next kick (GAP); the low end mono (width only above 350 Hz); the length follows the tempo;
+            // KICK END = NOTE never cuts it; every rb_ control changes the sound (min vs max)
+            auto make = [&] (GeProcessor& q, float bpm) { fresh (q); q.laneAdd (fge::lanes::ReverseBass); setP (q, "core_master", -12.f); setP (q, "env_local_bpm", bpm); };
+            const int S = 44100 / 1000;                                                               // samples per ms (44.1 -> 44)
+            GeProcessor q; make (q, 150.f);
+            const auto o = hitProc (q, hit, 0.45);
+            const double early = rms (o, 5 * S, 70 * S), grow = rms (o, 130 * S, 40 * S), full = rms (o, 240 * S, 60 * S), gap = rms (o, 392 * S, 6 * S);
+            const bool shape = early < 0.02 * full && grow < full && gap < 0.1 * full && full > 0.01;
+            // the low end mono: the side (L - R) low-passed at ~100 Hz is tiny next to the mid; the side above is there (WIDTH)
+            double sLo = 0, mLo = 0, sAll = 0, mAll = 0; float a1 = 0, a2 = 0, b1 = 0, b2 = 0; const float c = 1.f - std::exp (-6.2831853f * 100.f / 44100.f);
+            for (int i = 200 * S; i < 380 * S; ++i)
+            {
+                const float m = 0.5f * (o.getSample (0, i) + o.getSample (1, i)), sd = 0.5f * (o.getSample (0, i) - o.getSample (1, i));
+                a1 += c * (sd - a1); a2 += c * (a1 - a2); b1 += c * (m - b1); b2 += c * (b1 - b2);
+                sLo += a2 * a2; mLo += b2 * b2; sAll += sd * sd; mAll += m * m;
+            }
+            const bool mono = sLo < 0.01 * mLo && sAll > 0.001 * mAll;
+            GeProcessor q2; make (q2, 120.f);
+            const auto o2 = hitProc (q2, hit, 0.55);
+            const bool tempo = rms (o2, 420 * S, 40 * S) > 5.0 * rms (o, 405 * S, 40 * S);            // 120 BPM = a 500 ms beat: still playing at 420 ms
+            GeProcessor q3; make (q3, 150.f); setP (q3, "core_note_cut", 1.f);
+            const auto o3 = hitProc (q3, { { 0, MidiMessage::noteOn (1, 33, 1.f) }, { (int) (0.05 * 44100), MidiMessage::noteOff (1, 33) } }, 0.45);
+            const bool noCut = rel (o3, o) < -30.0;
+            StringArray dead;
+            for (int i = 0; i < P::count; ++i)
+            {
+                const String id (def (i).id);
+                if (! id.startsWith ("rb_")) continue;
+                GeProcessor a; make (a, 150.f); a.laneSet (0, id, fge::lanes::rangeMin (i)); const auto lo = hitProc (a, hit, 0.42);
+                GeProcessor b; make (b, 150.f); b.laneSet (0, id, fge::lanes::rangeMax (i)); const auto hi = hitProc (b, hit, 0.42);
+                if (! (rel (hi, lo) > -30.0) || ! std::isfinite (peak (hi)) || ! std::isfinite (peak (lo))) dead.add (id);
+            }
+            check (shape && mono && tempo && noCut && dead.isEmpty(), "LANES: REVERSE BASS - one beat on the tempo (silent start, swell, gap before the kick), mono low end, KICK END never cuts it, every rb_ control moves the sound",
+                   "early " + String (early / (full + 1e-12), 3) + " grow " + String (grow / (full + 1e-12), 2) + " gap " + String (gap / (full + 1e-12), 3) + " full " + String (full, 3)
+                   + " side lo " + String (sLo / (mLo + 1e-12), 4) + " side " + String (sAll / (mAll + 1e-12), 3)
+                   + (tempo ? "" : " TEMPO!") + (noCut ? "" : " CUT!") + (dead.isEmpty() ? "" : " dead: " + dead.joinIntoString (", ")));
+            // a listening file: a HARDCORE kick + the reverse bass, 4 beats at 150 BPM
+            // (the kick short under a reverse bass: ~180 ms, LESSONS "krótki kick (~170 ms) pod reverse bassem")
+            const std::vector<std::pair<int, MidiMessage>> beats4 { { 0, MidiMessage::noteOn (1, 33, 1.f) }, { (int) (0.4 * 44100), MidiMessage::noteOn (1, 33, 1.f) },
+                                                                    { (int) (0.8 * 44100), MidiMessage::noteOn (1, 33, 1.f) }, { (int) (1.2 * 44100), MidiMessage::noteOn (1, 33, 1.f) } };
+            GeProcessor d; make (d, 150.f); d.laneAdd (fge::lanes::Hardcore); setP (d, "ln2_length", 160.f); setP (d, "ln2_release", 25.f);
+            writeWav (outDir.getChildFile ("lanes_reverse_bass_150bpm.wav"), hitProc (d, beats4, 1.6));
+            GeProcessor d2; make (d2, 150.f);
+            writeWav (outDir.getChildFile ("lanes_reverse_bass_150bpm_solo.wav"), hitProc (d2, beats4, 1.6));
+        }
         {   // the patch is saved: state round trip + undo of ADD
             GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Hardcore); q.laneSet (0, "hc_eq_low_db", 5.f); q.laneAdd (fge::lanes::Sine); setP (q, "ln2_start", 33.f);
             MemoryBlock mb; q.getStateInformation (mb);
@@ -5659,6 +5705,11 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
                 lv->showTab (1); const int fxRows = lv->fxRowCount();                              // FX / MOD tabs of the lane
                 lv->showTab (0);
                 ok &= fxRows == 6;
+                {   // a REVERSE BASS lane on MAIN (look at it)
+                    const int r = p.laneAdd (fge::lanes::ReverseBass); lv->refresh(); lv->select (r);
+                    auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
+                    FileOutputStream os (outDir.getChildFile ("gui_lanes_reverse_bass.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os); }
+                }
                 p.lanesClear(); setP (p, "lanes_on", 0.f); cv.setMainView (0); cv.showPage (0);   // (the later page tests use the classic kick)
                 check (ok, "LANES GUI: lane patch on MAIN, drag START / LENGTH, ALL SETTINGS of the engine, FX tab",
                        "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!") + ", FX rows " + String (fxRows));

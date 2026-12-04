@@ -121,11 +121,15 @@ namespace fge
         const juce::StringArray& hcBursts()       { static const juce::StringArray a { "OFF", "SHORT", "PITCHED", "HEAVY", "BY VELOCITY" }; return a; }
         const juce::StringArray& hcFdModes()      { static const juce::StringArray a { "A (DENSE)", "B (HARD)" }; return a; }
         const juce::StringArray& hcRvSrcs()       { static const juce::StringArray a { "NOISE", "PUNCH", "ALL" }; return a; }
-        const juce::StringArray& laneTypes()      { static const juce::StringArray a { "EMPTY", "SINE", "NOISE", "CLICK", "TOK", "HARDCORE", "CLASSIC PUNCH", "RAW TAIL", "ZAAG TAIL", "EXP TAIL", "PVC TAIL", "ZAAG PUNCH", "RAW PUNCH", "SUB PUNCH", "CRACK", "CLASSIC KICK", "CRUNCH", "PUNCH (CLASSIC)", "BODY (CLASSIC)", "TAIL (CLASSIC)", "SUB (CLASSIC)", "SCREECH", "SAMPLES + LAYERS" }; return a; }   // APPEND ONLY (saved by index)
+        const juce::StringArray& laneTypes()      { static const juce::StringArray a { "EMPTY", "SINE", "NOISE", "CLICK", "TOK", "HARDCORE", "CLASSIC PUNCH", "RAW TAIL", "ZAAG TAIL", "EXP TAIL", "PVC TAIL", "ZAAG PUNCH", "RAW PUNCH", "SUB PUNCH", "CRACK", "CLASSIC KICK", "CRUNCH", "PUNCH (CLASSIC)", "BODY (CLASSIC)", "TAIL (CLASSIC)", "SUB (CLASSIC)", "SCREECH", "SAMPLES + LAYERS", "REVERSE BASS" }; return a; }   // APPEND ONLY (saved by index)
         const juce::StringArray& stickNotes()     { static const juce::StringArray a = [] { juce::StringArray x; const char* nm[12] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
                                                                                 for (int n = 12; n <= 71; ++n) x.add (juce::String (nm[n % 12]) + juce::String (n / 12 - 1)); return x; }(); return a; }   // C0 .. B4 (index + 12 = MIDI note)
         const juce::StringArray& laneGroups()     { static const juce::StringArray a { "DIRECT", "GROUP 1", "GROUP 2", "GROUP 3", "GROUP 4" }; return a; }
         const juce::StringArray& lgShapes()       { static const juce::StringArray a { "SOFT", "HARD", "TUBE", "FOLD" }; return a; }
+        const juce::StringArray& rbLengths()      { static const juce::StringArray a { "1/4 BEAT", "1/2 BEAT", "1 BEAT", "2 BEATS", "LANE LENGTH" }; return a; }   // APPEND ONLY
+        const juce::StringArray& rbPitchModes()   { static const juce::StringArray a { "STABLE", "DROP", "RISE", "BOUNCE" }; return a; }
+        const juce::StringArray& rbWarpModes()    { static const juce::StringArray a { "OFF", "BEND", "SQUEEZE", "SYNC", "MIRROR" }; return a; }
+        const juce::StringArray& rbVoices()       { static const juce::StringArray a { "1", "3", "5", "7" }; return a; }
         const juce::StringArray& lsWaves()        { static const juce::StringArray a { "SINE", "TRIANGLE", "SAW", "SQUARE" }; return a; }
         const juce::StringArray& lzTypes()        { static const juce::StringArray a { "WHITE", "PINK", "CRUSHED" }; return a; }
         const juce::StringArray& lfxTypes()       { static const juce::StringArray a { "OFF", "DRIVE", "HARD CLIP", "TUBE", "FOLD", "BITCRUSH", "LOW-PASS", "HIGH-PASS", "BAND-PASS", "EQ BELL", "COMPRESSOR", "REVERB", "FAST DIST", "DIST (POOL)", "STEREO" }; return a; }   // APPEND ONLY

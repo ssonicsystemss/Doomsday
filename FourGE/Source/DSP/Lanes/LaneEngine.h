@@ -17,6 +17,7 @@
 #include "../Core/ClassicPunch.h"
 #include "LaneGen.h"
 #include "LaneFx.h"
+#include "../Tone/ReverseBass.h"
 #include <vector>
 #include <memory>
 
@@ -37,6 +38,7 @@ namespace fge::dsp::lanes
                 l->fx.prepare (fs);
                 l->fxR.prepare (fs);
                 l->rw.prepare (fs); l->ex.prepare (fs); l->zg.prepare (fs); l->pt.prepare (fs); l->zp.prepare (fs); l->rp.prepare (fs); l->sp.prepare (fs); l->cr.prepare (fs);
+                l->rb.prepare (fs);
                 l->hc.prepare (fs); l->tok.prepare (fs); l->clk.prepare (fs); l->cp.prepare (fs); l->sine.prepare (fs); l->noise.prepare (fs);
                 l->version = ~0u;
             }
@@ -49,6 +51,8 @@ namespace fge::dsp::lanes
             active = false;
         }
         void setData (const Data* d) { data = d; }
+        // the tempo (host BPM, else the LOCAL BPM): REVERSE BASS lanes last whole beats on it
+        void setTempo (double bpm) { beatMs = bpm > 20.0 && std::isfinite (bpm) ? (float) (60000.0 / std::min (400.0, bpm)) : 400.f; }
         // CLASSIC lanes: the engine hands in the inner engine's raw block (this block, oversampled) as the lane's source;
         // post = the lane leaves the mixer after the master clip (SUB (CLASSIC) / CLASSIC KICK), unless it goes to a GROUP
         void clearExternal() { for (auto& e : ext) e = {}; }
@@ -86,7 +90,8 @@ namespace fge::dsp::lanes
                 static const SlotData noData {};
                 const auto& sdat = data != nullptr ? data->slot[(size_t) k] : noData;
                 const bool silent = f.on (slotParam (k, FMute)) || (anySolo && ! f.on (slotParam (k, FSolo)));
-                const float startMs = f[slotParam (k, FStart)], lenMs = relAtMs >= 0.f ? std::min (f[slotParam (k, FLength)], std::max (0.f, relAtMs - startMs)) : f[slotParam (k, FLength)];
+                const bool rev = type == fge::lanes::ReverseBass;                  // (REVERSE BASS: its length = beats on the grid, never cut by KICK END = NOTE)
+                const float startMs = f[slotParam (k, FStart)], lenMs = rev ? l.rbS.lenMs : relAtMs >= 0.f ? std::min (f[slotParam (k, FLength)], std::max (0.f, relAtMs - startMs)) : f[slotParam (k, FLength)];
                 const float relMs = std::max (1.f, f[slotParam (k, FRelease)]);
                 if ((float) (t * 1000.0) > startMs + lenMs + relMs * 5.f + l.fxTailMs) continue;   // (this lane is over - its FX tail too)
                 anyPlaying = true;
@@ -176,6 +181,7 @@ namespace fge::dsp::lanes
             front::ClickSettings ckS; front::ClickUnit clk;
             classicpunch::Settings cpS; classicpunch::Unit cp;
             SineSettings snS; SineGen sine;
+            revbass::Settings rbS; revbass::Unit rb;
             NoiseSettings nzS; NoiseGen noise;
             float drive = 1.f, level = 0.f, levelTarget = 1.f;
             bool lowOn = false, highOn = false;
@@ -259,6 +265,22 @@ namespace fge::dsp::lanes
                 case fge::lanes::Crack: cookCrackFrame (w, l.crS); l.crS.on = true; l.crS.gain = 1.f; l.crS.punchAmt = 1.f; l.crS.listen = 0; break;
                 case fge::lanes::Sine:  l.snS = { w.idx (P::lsWave), w[P::lsStart], w[P::lsTime], w[P::lsCurve], w[P::lsHarm], w[P::lsPhase] / 360.f }; break;
                 case fge::lanes::Noise: l.nzS = { w.idx (P::lzType), w[P::lzTone], w[P::lzWidth], w[P::lzGrain] }; break;
+                case fge::lanes::ReverseBass:
+                {
+                    auto& s = l.rbS;
+                    static const float beats[4] { 0.25f, 0.5f, 1.f, 2.f };
+                    const int li = w.idx (P::rbLength);
+                    s.lenMs = li >= 0 && li < 4 ? beatMs * beats[li] : f[slotParam (k, FLength)];
+                    s.delay = w[P::rbDelay]; s.swell = w[P::rbSwell]; s.curve = w[P::rbCurve]; s.sustain = w[P::rbSustain]; s.decay = w[P::rbDecay]; s.gap = w[P::rbGap];
+                    s.pitchMode = w.idx (P::rbPitchMode); s.pitchSt = w[P::rbPitchAmt]; s.pitchMs = w[P::rbPitchTime]; s.tuneSt = w[P::rbTune];
+                    s.wave = w[P::rbWave]; s.warpMode = w.idx (P::rbWarpMode); s.warp = w[P::rbWarp];
+                    static const int nv[4] { 1, 3, 5, 7 };
+                    s.voices = nv[std::clamp (w.idx (P::rbVoices), 0, 3)]; s.detuneCt = w[P::rbDetune]; s.width = w[P::rbWidth];
+                    s.driveDb = w[P::rbDrive]; s.asym = w[P::rbAsym]; s.clip = w[P::rbClip]; s.biteDb = w[P::rbBite]; s.biteHz = w[P::rbBiteHz]; s.highCut = w[P::rbHighCut];
+                    s.subDb = w[P::rbSub]; s.subCut = w[P::rbSubCut];
+                    l.rb.cook (s);
+                    break;
+                }
                 default: if (! isClassic (type)) return false; break;      // (CLASSIC: the source comes from the engine, setExternal)
             }
             // the lane's FX RACK (6 slots in order)
@@ -297,6 +319,7 @@ namespace fge::dsp::lanes
             l.rw.reset(); l.zg.reset(); l.pt.reset(); l.zp.reset(); l.rp.reset(); l.sp.reset(); l.cr.reset();
             l.ex.resetFor (l.exS); l.ex.seedFor (noteNum, l.exS.fixedSeed, hits);
             for (auto* b : { &l.hp1R, &l.hp2R, &l.lp1R, &l.lp2R }) b->clear();
+            l.rb.reset();
             l.hc.reset(); l.tok.reset(); l.clk.reset(); l.cp.reset(); l.sine.reset (l.snS); l.noise.reset();
             for (auto* b : { &l.hp1, &l.hp2, &l.lp1, &l.lp2 }) b->clear();
             l.envLast = 0.f; l.relFrom = -1.f; l.level = l.levelTarget;
@@ -347,6 +370,7 @@ namespace fge::dsp::lanes
                 case fge::lanes::RawPunch:     x = y = l.rp.process (l.rpS, ms, hz) + l.rp.lastCrunch(); break;
                 case fge::lanes::Crunch:       (void) l.rp.process (l.rpS, ms, hz); x = y = l.rp.lastCrunch(); break;
                 case fge::lanes::SubPunch:     x = y = l.sp.process (l.spS, ms); break;
+                case fge::lanes::ReverseBass:  l.rb.process (l.rbS, ms, hz, x, y); break;
                 case fge::lanes::Crack:        x = y = l.cr.process (l.crS, ms, 0.f, hz * 8.f, 0.f, hz); break;
                 default:                       x = y = 0.f;
             }
@@ -382,7 +406,7 @@ namespace fge::dsp::lanes
         }
 
         double fs = 48000.0, t = 0.0;
-        float note = 55.f, vel = 1.f;
+        float note = 55.f, vel = 1.f, beatMs = 400.f;
         bool active = false;
         const Data* data = nullptr;
         std::array<std::unique_ptr<Lane>, numSlots> lane {};

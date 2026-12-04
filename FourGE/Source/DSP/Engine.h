@@ -1388,7 +1388,7 @@ namespace fge
                         }
                     if (lanesMode)                                                   // LANES: the LANE MIXER (+ the CLASSIC parts) into the kick's processing
                     {
-                        lanesE.setData (laneData); lanesE.render (frame, on);
+                        lanesE.setData (laneData); lanesE.setTempo (tempo()); lanesE.render (frame, on);
                         laneModules (on, m6, m7, m8, b);                             // the pages' DIST / FILTER / EQ / DYN at LANE k
                         lanesE.mix (frame, L, R, on);
                     }

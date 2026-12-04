@@ -156,3 +156,13 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
   `ln<k>_stick_note` (C0..B4, domyślnie G1; dopisane na końcu rejestru). ON = LANE gra na swojej nucie, niezależnie od nuty z MIDI
   (`LaneEngine` hz / CLASSIC: nuta silnika wewnętrznego); PITCH LANE i makro PITCH dalej przesuwają. Panel LANE: przycisk STICK TO + lista;
   nazwa LANE pokazuje „@C2”. DELETE czyści, DUPLICATE kopiuje (teraz też rack FX - wcześniej DELETE zostawiał stary rack w slocie).
+
+## REVERSE BASS lane (owner 2026-12-04: "wazne zeby wprowadzic reverse bass do 4ge", no sequencer for now)
+- Type `ReverseBass` (appended, laneTypes "REVERSE BASS"), params `rb_*` (appended after the STICK TO block), engine `DSP/Tone/ReverseBass.h`
+  (the RE4GE synth source + phase warp + unison / width above 350 Hz + drive / clip / bite / high cut + clean sub on the note, LR24 crossover).
+- Length = beats on the tempo: `LaneEngine::setTempo` (Engine passes `tempo()`), `rb_length` 1/4 / 1/2 / 1 / 2 beats / LANE LENGTH; KICK END = NOTE
+  never cuts it (the lane's `relAtMs` is ignored for this type); the LENGTH knob is dimmed while synced (`LanePatchView::syncLengthKnob`).
+- Envelope on the beat (DELAY % / SWELL % of the rest + CURVE / DECAY to SUSTAIN / GAP before the kick, cosine fade), before the drive.
+- Defaults = the owner's RE4GE preset OWNER - 1 / 2 (BOUNCE -24 st, TUNE +12, ~140 ms late swell, decay to 40 %, TUBE ~15 dB + ASYM 0.3 + CLIP 65 %,
+  bell +8 dB at 2 kHz, SYNC warp 0.17) and the 28 % start (LESSONS).
+- Templates: REVERSE (default / later 38 % / clean). Test: "LANES: REVERSE BASS ..." + `lanes_reverse_bass_150bpm(_solo).wav`, `gui_lanes_reverse_bass.png`.

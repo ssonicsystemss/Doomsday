@@ -640,6 +640,16 @@ namespace fge::gui
             addAndMakeVisible (kn);
             return kn;
         }
+        // REVERSE BASS: its length = whole beats on the tempo (RB LENGTH) - the lane's LENGTH knob only counts in RB LENGTH = LANE LENGTH
+        void syncLengthKnob()
+        {
+            if (coreKnobs.size() < 2 || sel < 0) return;
+            const bool synced = typeOf (sel) == fge::lanes::ReverseBass && fge::lanepatch::getValue (proc.apvts, sel, "rb_length") < 3.5f;
+            auto& kn = *coreKnobs[1];
+            if (kn.isEnabled() == ! synced) return;
+            kn.setEnabled (! synced); kn.setAlpha (synced ? 0.35f : 1.f);
+            kn.slider.setTooltip (synced ? "REVERSE BASS: the length is whole beats on the tempo (REVERSE LENGTH in All settings). Set it to LANE LENGTH to use this knob." : juce::String());
+        }
         void rebuildInspector()
         {
             typeAtt.reset(); groupAtt.reset(); stickAtt.reset(); stickNoteAtt.reset();
@@ -681,6 +691,7 @@ namespace fge::gui
                     for (int q = 0; q < fge::lanes::numQuick; ++q)
                         if (fge::lanepatch::laneQuickTarget (proc.apvts, sel, q) >= 0) quickKnobs.push_back (std::unique_ptr<Knob> (makeQuick (sel, q, col, 34)));
             }
+            syncLengthKnob();
             allBtn.setVisible (has); allView.setVisible (has && showAll);
             fxSig = fxSignature(); modSig = modSignature();
             allBtn.setColour (juce::TextButton::buttonColourId, showAll ? palette().control.brighter (0.25f) : palette().control);
@@ -897,6 +908,7 @@ namespace fge::gui
                 rebuildInspector(); resized();
             }
             if (showAll && allView.isVisible()) allPanel.sync();
+            syncLengthKnob();
             if (tab == 2 && ! modRows.empty()) repaint (inspArea);
             if ((tab == 1 && fxSignature() != fxSig) || (tab == 2 && modSignature() != modSig)) { rebuildInspector(); repaint(); }
             repaint (area);

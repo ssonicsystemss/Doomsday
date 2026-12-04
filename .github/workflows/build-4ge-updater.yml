@@ -47,3 +47,12 @@ jobs:
           # the version file goes up AFTER the zip: an installed updater only replaces itself when both match this build
           Set-Content -Path up4date-version.txt -Value "${{ github.sha }}" -NoNewline
           gh release upload 4ge-latest up4date-version.txt --clobber
+          # the OLD "4GE Updater" 1.1 still looks for 4GE-Updater-Windows.zip with "4GE Updater.exe" inside: give it up4date under its old
+          # name, so it replaces itself with up4date (which then keeps 4GE + 4TUNE and updates itself as up4date from now on)
+          New-Item -ItemType Directory -Force "legacy/4GE Updater" | Out-Null
+          Copy-Item "build/FourGEUpdater_artefacts/Release/up4date.exe" "legacy/4GE Updater/4GE Updater.exe"
+          Compress-Archive -Path "legacy/4GE Updater" -DestinationPath 4GE-Updater-Windows.zip -Force
+          gh release upload 4ge-latest 4GE-Updater-Windows.zip --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Set-Content -Path 4GE-Updater-version.txt -Value "${{ github.sha }}" -NoNewline
+          gh release upload 4ge-latest 4GE-Updater-version.txt --clobber

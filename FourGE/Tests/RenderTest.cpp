@@ -1027,7 +1027,7 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
         }
         {   // REVERSE BASS lane (owner 2026-12-04: the RE4GE reverse bass in 4GE): one beat on the BPM grid - silent at the start of the beat
             // (DELAY 28 %), grows, quiet again before the next kick (GAP); the low end mono (width only above 350 Hz); the length follows the tempo;
-            // KICK END = NOTE never cuts it; every rb_ control changes the sound (min vs max)
+            // the end of the note cuts it; every rb_ control changes the sound (min vs max)
             auto make = [&] (GeProcessor& q, float bpm) { fresh (q); q.laneAdd (fge::lanes::ReverseBass); setP (q, "core_master", -12.f); setP (q, "env_local_bpm", bpm); };
             const int S = 44100 / 1000;                                                               // samples per ms (44.1 -> 44)
             GeProcessor q; make (q, 150.f);
@@ -1046,9 +1046,17 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             GeProcessor q2; make (q2, 120.f);
             const auto o2 = hitProc (q2, hit, 0.55);
             const bool tempo = rms (o2, 420 * S, 40 * S) > 5.0 * rms (o, 405 * S, 40 * S);            // 120 BPM = a 500 ms beat: still playing at 420 ms
-            GeProcessor q3; make (q3, 150.f); setP (q3, "core_note_cut", 1.f);
-            const auto o3 = hitProc (q3, { { 0, MidiMessage::noteOn (1, 33, 1.f) }, { (int) (0.05 * 44100), MidiMessage::noteOff (1, 33) } }, 0.45);
-            const bool noCut = rel (o3, o) < -30.0;
+            // the END OF THE NOTE cuts it (owner 2026-12-04 "reverse nie ucina sie przy koncu dzwieku w piano rollu"), whatever KICK END is:
+            // the same up to the note-off, silent one lane RELEASE (50 ms) after it
+            bool noCut = true;
+            for (float cut : { 0.f, 1.f })
+            {
+                GeProcessor q3; make (q3, 150.f); setP (q3, "core_note_cut", cut);
+                const auto o3 = hitProc (q3, { { 0, MidiMessage::noteOn (1, 33, 1.f) }, { 200 * S, MidiMessage::noteOff (1, 33) } }, 0.45);
+                const double before = rms (o3, 120 * S, 70 * S) / (rms (o, 120 * S, 70 * S) + 1.0e-12), after = rms (o3, 290 * S, 60 * S) / (rms (o, 290 * S, 60 * S) + 1.0e-12);
+                noCut &= std::abs (before - 1.0) < 0.05 && after < 0.03;
+                if (! noCut) printf ("   note end (KICK END %d): before %.3f after %.4f\n", (int) cut, before, after);
+            }
             StringArray dead;
             for (int i = 0; i < P::count; ++i)
             {
@@ -1058,7 +1066,7 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
                 GeProcessor b; make (b, 150.f); b.laneSet (0, id, fge::lanes::rangeMax (i)); const auto hi = hitProc (b, hit, 0.42);
                 if (! (rel (hi, lo) > -30.0) || ! std::isfinite (peak (hi)) || ! std::isfinite (peak (lo))) dead.add (id);
             }
-            check (shape && mono && tempo && noCut && dead.isEmpty(), "LANES: REVERSE BASS - one beat on the tempo (silent start, swell, gap before the kick), mono low end, KICK END never cuts it, every rb_ control moves the sound",
+            check (shape && mono && tempo && noCut && dead.isEmpty(), "LANES: REVERSE BASS - one beat on the tempo (silent start, swell, gap before the kick), mono low end, the END OF THE NOTE cuts it, every rb_ control moves the sound",
                    "early " + String (early / (full + 1e-12), 3) + " grow " + String (grow / (full + 1e-12), 2) + " gap " + String (gap / (full + 1e-12), 3) + " full " + String (full, 3)
                    + " side lo " + String (sLo / (mLo + 1e-12), 4) + " side " + String (sAll / (mAll + 1e-12), 3)
                    + (tempo ? "" : " TEMPO!") + (noCut ? "" : " CUT!") + (dead.isEmpty() ? "" : " dead: " + dead.joinIntoString (", ")));

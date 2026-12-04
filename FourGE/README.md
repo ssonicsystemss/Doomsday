@@ -18,7 +18,7 @@ Syntezator kicków hardstyle (instrument VST3, FL Studio). **Nowy 4GE zbudowany 
 ## REVERSE BASS w 4GE (2026-12-04)
 Reverse bass z RE4GE jest teraz **typem lane** w 4GE: **+ Add lane → REVERSE** (3 warianty) albo typ **REVERSE BASS** w lane.
 - Gra **jeden beat po kicku, w tempie FL** (bez tempa: LOCAL BPM). Długość = **REVERSE LENGTH**: 1/4, 1/2, 1 BEAT (domyślnie), 2 BEATS
-  albo LANE LENGTH (wtedy działa gałka LEN lane; w trybie beatów LEN jest wyszarzona). KICK END = NOTE go nie ucina.
+  albo LANE LENGTH (wtedy działa gałka LEN lane; w trybie beatów LEN jest wyszarzona). Koniec nuty w piano rollu go ucina (zawsze, niezależnie od KICK END; wyciszenie = RELEASE lane).
 - Obwiednia na beacie: cisza przez **DELAY** (% beatu, domyślnie 28 % – wcześniej „wchodził za szybko”), **SWELL** + **CURVE** (późne narastanie),
   **DECAY** do **SUSTAIN**, wyciszenie **GAP** przed następną stopą. Przester jest PO obwiedni – bas brudnieje, gdy rośnie.
 - **PITCH**: STABLE / DROP / RISE / BOUNCE (domyślnie Twoje BOUNCE −24 st: start z dołu, szybki podjazd, zjazd na końcu), **TUNE** +12 (oktawa wyżej).

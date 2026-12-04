@@ -735,6 +735,7 @@ namespace fge
         }
         void release (int note)
         {
+            if (frame.on (P::lanesOn) && (note < 0 || note >= 128 || keyDown[(size_t) note] <= 1)) lanesE.noteEnd();   // LANES: the note's end (REVERSE BASS stops)
             if (frame.on (P::lanesOn) && frame.idx (P::coreNoteCut) >= 1 && (note < 0 || note >= 128 || keyDown[(size_t) note] <= 1))   // LANES: KICK END = NOTE
             {
                 lanesE.noteOff();

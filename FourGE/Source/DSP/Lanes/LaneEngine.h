@@ -63,11 +63,12 @@ namespace fge::dsp::lanes
 
         void trigger (float noteHz, float velocityGain, int midiNote = 33, uint32_t hitCount = 0)
         {
-            note = noteHz; vel = velocityGain; t = 0.0; active = true; noteNum = midiNote; hits = hitCount; relAtMs = -1.f;
+            note = noteHz; vel = velocityGain; t = 0.0; active = true; noteNum = midiNote; hits = hitCount; relAtMs = -1.f; noteEndMs = -1.f;
             for (auto& l : lane) l->restart = true;
         }
 
         void noteOff() { if (active && relAtMs < 0.f) relAtMs = (float) (t * 1000.0); }       // KICK END = NOTE: every lane releases now
+        void noteEnd() { if (active && noteEndMs < 0.f) noteEndMs = (float) (t * 1000.0); }    // the note ends in the piano roll (any KICK END): REVERSE BASS stops here (owner 2026-12-04)
         // adds the lanes into L / R (n samples at the oversampled rate); f = the plugin's frame (the lane slots' own knobs)
         // the whole lane path in one call (render -> mix): the pages' modules are applied between the two by the engine (render / mix)
         void process (const ParamFrame& f, float* L, float* R, int n) { render (f, n); mix (f, L, R, n); }
@@ -90,8 +91,8 @@ namespace fge::dsp::lanes
                 static const SlotData noData {};
                 const auto& sdat = data != nullptr ? data->slot[(size_t) k] : noData;
                 const bool silent = f.on (slotParam (k, FMute)) || (anySolo && ! f.on (slotParam (k, FSolo)));
-                const bool rev = type == fge::lanes::ReverseBass;                  // (REVERSE BASS: its length = beats on the grid, never cut by KICK END = NOTE)
-                const float startMs = f[slotParam (k, FStart)], lenMs = rev ? l.rbS.lenMs : relAtMs >= 0.f ? std::min (f[slotParam (k, FLength)], std::max (0.f, relAtMs - startMs)) : f[slotParam (k, FLength)];
+                const bool rev = type == fge::lanes::ReverseBass;                  // (REVERSE BASS: its length = beats on the grid, cut at the END OF THE NOTE in the piano roll whatever KICK END is)
+                const float startMs = f[slotParam (k, FStart)], lenMs = rev ? (noteEndMs >= 0.f ? std::min (l.rbS.lenMs, std::max (0.f, noteEndMs - startMs)) : l.rbS.lenMs) : relAtMs >= 0.f ? std::min (f[slotParam (k, FLength)], std::max (0.f, relAtMs - startMs)) : f[slotParam (k, FLength)];
                 const float relMs = std::max (1.f, f[slotParam (k, FRelease)]);
                 if ((float) (t * 1000.0) > startMs + lenMs + relMs * 5.f + l.fxTailMs) continue;   // (this lane is over - its FX tail too)
                 anyPlaying = true;
@@ -414,7 +415,7 @@ namespace fge::dsp::lanes
         std::array<std::vector<float>, numGroups> grp {};
         std::array<GroupState, numGroups> gstate {}, gstateR {};
         std::array<std::vector<float>, numGroups> grpR {};
-        int noteNum = 33; uint32_t hits = 0; float relAtMs = -1.f; int nNow = 0;
+        int noteNum = 33; uint32_t hits = 0; float relAtMs = -1.f, noteEndMs = -1.f; int nNow = 0;
         std::array<std::array<std::vector<float>, 2>, numSlots> laneBuf {};
         std::array<bool, numSlots> laneLive {}, laneSilent {};
     };

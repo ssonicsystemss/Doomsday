@@ -1,17 +1,18 @@
-4GE UPDATER
-===========
-Program w tle: ikonka "4GE" przy zegarze. Co 10 minut sprawdza GitHuba i sam podmienia
-C:\Program Files\Common Files\VST3\4GE.vst3 na najnowszy testowy build. Bez wyskakujacych okienek.
+up4date (dawniej "4GE Updater")
+===============================
+Program w tle: ikonka "u4" przy zegarze. Co 10 minut sprawdza GitHuba i sam podmienia na najnowsze testowe buildy:
+  C:\Program Files\Common Files\VST3\4GE.vst3
+  C:\Program Files\Common Files\VST3\4TUNE.vst3
+Bez wyskakujacych okienek.
 
-INSTALACJA (raz): rozpakuj caly folder, dwuklik "Zainstaluj_4GE_Updater.bat", zgoda administratora.
-  (Usuwa tez stary updater z PowerShella i jego okienka.)
+INSTALACJA (raz): rozpakuj caly folder, dwuklik "Zainstaluj_up4date.bat", zgoda administratora.
+  (Usuwa stary "4GE Updater" - up4date go zastepuje i przejmuje jego ustawienia.)
 
-- Klik w ikonke przy zegarze = okno: status, zainstalowany build, co nowego, CHECK NOW, UPDATE NOW, AUTO ON / OFF.
+- Klik w ikonke przy zegarze = okno: status 4GE i 4TUNE, zainstalowane buildy, co nowego, CHECK NOW, UPDATE NOW, AUTO ON / OFF.
 - Prawy klik na ikonce: Open / Check now / Quit.
-- FL Studio otwarte = nowy 4GE czeka; podmienia go sam, gdy zamkniesz FL.
-- Uruchamia sie sam z Windows. Ikona "4GE Updater" na pulpicie otwiera okno (Windows zapyta o zgode).
-- Sam sie aktualizuje: przy kazdym sprawdzeniu patrzy tez, czy na GitHubie jest nowszy 4GE Updater. Jesli tak, pobiera go,
-  zamyka sie na kilka sekund i wlacza juz nowy (wiersz UPDATER w oknie pokazuje jego build). Nic nie trzeba klikac.
-  (Wersja 1.0 tego nie umiala - ja trzeba raz zainstalowac recznie, potem juz sama.)
-- Dziennik: %LOCALAPPDATA%\4GE_Updater\log.txt (wyslij go, gdy cos nie dziala).
-- Usuniecie: "Odinstaluj_4GE_Updater.bat" (plugin zostaje).
+- FL Studio otwarte = nowe buildy czekaja; podmienia je sam, gdy zamkniesz FL.
+- Sam sie aktualizuje: gdy na GitHubie jest nowszy up4date, pobiera go, znika na kilka sekund i wlacza sie juz nowy
+  (wiersz UPDATER w oknie pokazuje jego build).
+- Uruchamia sie sam z Windows. Ikona "up4date" na pulpicie otwiera okno (Windows zapyta o zgode).
+- Dziennik: %LOCALAPPDATA%\up4date\log.txt (wyslij go, gdy cos nie dziala).
+- Usuniecie: "Odinstaluj_up4date.bat" (pluginy zostaja).

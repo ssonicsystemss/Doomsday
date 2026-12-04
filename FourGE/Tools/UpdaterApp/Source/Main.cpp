@@ -1,17 +1,17 @@
 // =====================================================================
-//  4GE UPDATER (owner 2026-11-24: "a program in the background with the 4GE look and the sonicsystems logo",
+//  up4date (was "4GE UPDATER"; renamed by the owner 2026-12-04; also keeps 4TUNE up to date) (owner 2026-11-24: "a program in the background with the 4GE look and the sonicsystems logo",
 //  "the box every 10 minutes annoys me"). A tray app:
 //   - every 10 minutes asks GitHub for the release "4ge-latest" (the CI build of every push to main);
 //   - a new build + AUTO on + FL Studio closed -> downloads the zip, unpacks it, swaps
 //     C:\Program Files\Common Files\VST3\4GE.vst3 (the new copy goes next to the old one first: a failed copy never leaves
 //     FL without 4GE); FL open -> waits and swaps after FL closes;
 //   - NEVER a pop-up: the state is in the tray icon's tooltip and in the window (click the tray icon);
-//   - %LOCALAPPDATA%\4GE_Updater: settings.xml (installed build, AUTO) + log.txt.
+//   - %LOCALAPPDATA%\up4date: settings.xml (installed build, AUTO) + log.txt.
 //  SELF-UPDATE (owner 2026-12-03: "aktualizator ktory bedzie updateowal aktualizator"): CI stamps the exe with its commit
 //  (UPDATER_BUILD) and puts 4GE-Updater-version.txt (the same commit) into the release next to 4GE-Updater-Windows.zip.
-//  Another id on GitHub -> download the zip, take "4GE Updater.exe", a hidden helper script waits until this exe quits,
+//  Another id on GitHub -> download the zip, take "up4date.exe", a hidden helper script waits until this exe quits,
 //  copies the new one over it and starts it again. A "dev" build (local) never replaces itself.
-//  Started at logon by a scheduled task with the highest rights (Zainstaluj_4GE_Updater.bat), --background = tray only.
+//  Started at logon by a scheduled task with the highest rights (Zainstaluj_up4date.bat), --background = tray only.
 // =====================================================================
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "BinaryData.h"
@@ -28,10 +28,14 @@ namespace upd
 {
     using namespace juce;
     static const char* repo = "ssonicsystemss/Doomsday";
-    static const char* tag = "4ge-latest";
-    static const char* assetName = "4GE-VST3-Windows.zip";
-    static const char* selfZipName = "4GE-Updater-Windows.zip";
-    static const char* selfVersionName = "4GE-Updater-version.txt";
+    // the plugins it keeps up to date (owner 2026-12-04: "zeby update robil tez do 4tune"); key = prefix of the saved settings
+    struct Product { const char* name; const char* tag; const char* asset; const char* vst3; const char* key; };
+    static const Product products[] {
+        { "4GE",   "4ge-latest",   "4GE-VST3-Windows.zip",   "4GE.vst3",   "" },          // (4GE keeps the old keys: installed / installedDate / installedMsg)
+        { "4TUNE", "4tune-latest", "4TUNE-VST3-Windows.zip", "4TUNE.vst3", "tune_" } };
+    static constexpr int numProducts = (int) std::size (products);
+    static const char* selfZipName = "up4date-Windows.zip";
+    static const char* selfVersionName = "up4date-version.txt";
    #ifndef UPDATER_BUILD
     #define UPDATER_BUILD "dev"
    #endif
@@ -51,17 +55,28 @@ namespace upd
         return Font (FontOptions (bold ? bld : med).withHeight (h));
     }
 
-    static File dataDir() { auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getParentDirectory().getChildFile ("Local").getChildFile ("4GE_Updater");
-                            #if ! JUCE_WINDOWS
-                            d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("4GE_Updater");
-                            #endif
-                            d.createDirectory(); return d; }
-    static File vst3Target()
+    // %LOCALAPPDATA%\up4date (owner 2026-12-04: the updater is called "up4date"; the old 4GE_Updater settings move over once)
+    static File dataDir()
+    {
+        auto base = File::getSpecialLocation (File::userApplicationDataDirectory).getParentDirectory().getChildFile ("Local");
+       #if ! JUCE_WINDOWS
+        base = File::getSpecialLocation (File::userApplicationDataDirectory);
+       #endif
+        auto d = base.getChildFile ("up4date");
+        if (! d.isDirectory())
+        {
+            d.createDirectory();
+            const auto old = base.getChildFile ("4GE_Updater").getChildFile ("settings.xml");
+            if (old.existsAsFile()) old.copyFileTo (d.getChildFile ("settings.xml"));
+        }
+        return d;
+    }
+    static File vst3Target (const Product& p)
     {
        #if JUCE_WINDOWS
-        return File ("C:\\Program Files\\Common Files\\VST3\\4GE.vst3");
+        return File ("C:\\Program Files\\Common Files\\VST3").getChildFile (p.vst3);
        #else
-        return dataDir().getChildFile ("VST3").getChildFile ("4GE.vst3");      // (Linux build = a compile check)
+        return dataDir().getChildFile ("VST3").getChildFile (p.vst3);           // (Linux build = a compile check)
        #endif
     }
     static void log (const String& m)
@@ -92,25 +107,25 @@ namespace upd
     static std::unique_ptr<InputStream> open (const String& address, int timeoutMs = 30000)
     {
         auto o = URL::InputStreamOptions (URL::ParameterHandling::inAddress)
-                    .withExtraHeaders ("User-Agent: 4GE-Updater\r\nAccept: application/vnd.github+json\r\n")
+                    .withExtraHeaders ("User-Agent: up4date\r\nAccept: application/vnd.github+json\r\n")
                     .withConnectionTimeoutMs (timeoutMs).withNumRedirectsToFollow (10);
         return URL (address).createInputStream (o);
     }
-    static Release fetchLatest()
+    static Release fetchLatest (const Product& p)
     {
         Release r;
-        auto in = open (String ("https://api.github.com/repos/") + repo + "/releases/tags/" + tag);
+        auto in = open (String ("https://api.github.com/repos/") + repo + "/releases/tags/" + p.tag);
         if (in == nullptr) { r.error = "no connection to GitHub"; return r; }
         const var j = JSON::parse (in->readEntireStreamAsString());
         if (auto* assets = j["assets"].getArray())
             for (auto& a : *assets)
             {
                 const String n = a["name"].toString();
-                if (n == assetName) { r.url = a["browser_download_url"].toString(); r.date = a["updated_at"].toString(); }
+                if (n == p.asset) { r.url = a["browser_download_url"].toString(); r.date = a["updated_at"].toString(); }
                 else if (n == selfZipName) r.selfZip = a["browser_download_url"].toString();
                 else if (n == selfVersionName) r.selfVersionUrl = a["browser_download_url"].toString();
             }
-        if (r.url.isEmpty()) { r.error = "no 4GE package in the release"; return r; }
+        if (r.url.isEmpty()) { r.error = String ("no ") + p.name + " package in the release"; return r; }
         const String body = j["body"].toString();
         const int c = body.indexOf ("commit ");
         if (c >= 0) { const String s = body.substring (c + 7, c + 47); if (s.containsOnly ("0123456789abcdef") && s.length() == 40) r.sha = s; }
@@ -125,11 +140,11 @@ namespace upd
     }
 
     // download + unpack + swap (background thread). Returns "" or the error.
-    static String install (const Release& r, std::function<void (const String&)> status)
+    static String install (const Product& p, const Release& r, std::function<void (const String&)> status)
     {
-        auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("4GE_update");
+        auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile (String (p.name) + "_update");
         tmp.deleteRecursively(); tmp.createDirectory();
-        auto zip = tmp.getChildFile ("4GE.zip");
+        auto zip = tmp.getChildFile ("plugin.zip");
         status ("downloading...");
         {
             auto in = open (r.url, 60000);
@@ -140,16 +155,16 @@ namespace upd
         }
         status ("unpacking...");
         { ZipFile z (zip); const auto res = z.uncompressTo (tmp, true); if (res.failed()) return "unzip: " + res.getErrorMessage(); }
-        Array<File> found = tmp.findChildFiles (File::findDirectories, true, "4GE.vst3");
-        if (found.isEmpty()) return "no 4GE.vst3 in the package";
+        Array<File> found = tmp.findChildFiles (File::findDirectories, true, p.vst3);
+        if (found.isEmpty()) return String ("no ") + p.vst3 + " in the package";
         if (flOpen()) return "FL";
         status ("installing...");
-        const File dst = vst3Target(), neu = dst.getSiblingFile ("4GE.vst3.new"), old = dst.getSiblingFile ("4GE.vst3.old");
+        const File dst = vst3Target (p), neu = dst.getSiblingFile (String (p.vst3) + ".new"), old = dst.getSiblingFile (String (p.vst3) + ".old");
         dst.getParentDirectory().createDirectory();
         neu.deleteRecursively(); old.deleteRecursively();
         if (! found[0].copyDirectoryTo (neu)) return "cannot write into " + dst.getParentDirectory().getFullPathName() + " (administrator rights?)";
-        if (dst.exists() && ! dst.moveFileTo (old)) { neu.deleteRecursively(); return "the old 4GE.vst3 is in use (FL / a scan?)"; }
-        if (! neu.moveFileTo (dst)) { old.moveFileTo (dst); return "cannot put the new 4GE.vst3 in place"; }
+        if (dst.exists() && ! dst.moveFileTo (old)) { neu.deleteRecursively(); return String ("the old ") + p.vst3 + " is in use (FL / a scan?)"; }
+        if (! neu.moveFileTo (dst)) { old.moveFileTo (dst); return String ("cannot put the new ") + p.vst3 + " in place"; }
         old.deleteRecursively();
         tmp.deleteRecursively();
         return {};
@@ -171,7 +186,7 @@ namespace upd
     // Returns "" (the caller quits now) or the error.
     static String prepareSelfUpdate (const Release& r, bool showWindow)
     {
-        auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("4GE_updater_self");
+        auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("up4date_self");
         tmp.deleteRecursively(); tmp.createDirectory();
         auto zip = tmp.getChildFile ("updater.zip");
         {
@@ -182,14 +197,14 @@ namespace upd
             if (out.writeFromInputStream (*in, -1) < 1000) return "the download is empty";
         }
         { ZipFile z (zip); const auto res = z.uncompressTo (tmp, true); if (res.failed()) return "unzip: " + res.getErrorMessage(); }
-        Array<File> found = tmp.findChildFiles (File::findFiles, true, "4GE Updater.exe");
-        if (found.isEmpty()) return "no 4GE Updater.exe in the package";
+        Array<File> found = tmp.findChildFiles (File::findFiles, true, "up4date.exe");
+        if (found.isEmpty()) return "no up4date.exe in the package";
         {
             FileInputStream fin (found[0]); char mz[2] {};
             if (found[0].getSize() < 100 * 1024 || fin.read (mz, 2) != 2 || mz[0] != 'M' || mz[1] != 'Z') return "the new exe looks broken";
         }
         const File exe = File::getSpecialLocation (File::currentExecutableFile);
-        const File neu = exe.getSiblingFile ("4GE Updater.new.exe");
+        const File neu = exe.getSiblingFile ("up4date.new.exe");
         neu.deleteFile();
         if (! found[0].copyFileTo (neu)) return "cannot write next to " + exe.getFullPathName();
        #if JUCE_WINDOWS
@@ -243,21 +258,26 @@ namespace upd
             checkBtn.onClick = [this] { if (onCheck) onCheck(); };
             updateBtn.onClick = [this] { if (onUpdate) onUpdate(); };
             autoBtn.onClick = [this] { if (onAuto) onAuto(); };
-            setSize (620, 344);
+            setSize (620, 370);
             startTimerHz (2);
         }
-        String installed = "-", latest = "-", latestMsg, status = "starting...", lastCheck = "-", updater = "build " + shortId (ownBuild());
+        String installed[numProducts], latest[numProducts], latestMsg[numProducts];
+        String status = "starting...", lastCheck = "-", updater = "build " + shortId (ownBuild());
         Colour statusColour = col::dim;
         void setAuto (bool on) { autoBtn.setToggleState (on, dontSendNotification); autoBtn.setButtonText (on ? "AUTO: ON" : "AUTO: OFF"); }
         void paint (Graphics& g) override
         {
             g.fillAll (col::ground);
             doomsday::brand::drawBadge (g, { 18.f, 14.f, 70.f, 36.f }, 0.55f, RectanglePlacement::xLeft | RectanglePlacement::yMid);
-            g.setColour (col::silver); g.setFont (barlow (26.f, true)); g.drawText ("4GE", 104, 12, 70, 30, Justification::left);
-            g.setColour (col::red); g.setFont (barlow (15.f, true)); g.drawText ("UPDATER", 156, 18, 120, 20, Justification::left);
+            {
+                // the name: up 4 date (the 4 in red, like 4GE / 4TUNE)
+                const auto f = barlow (28.f, true); g.setFont (f); float x = 104.f;
+                for (auto [t, c] : { std::pair<const char*, Colour> { "up", col::silver }, { "4", col::red }, { "date", col::silver } })
+                { g.setColour (c); g.drawText (t, (int) x, 10, 80, 32, Justification::left); x += GlyphArrangement::getStringWidth (f, t); }
+            }
             g.setColour (col::dim); g.setFont (barlow (13.f, false));
-            g.drawText ("keeps the newest 4GE test build in your VST3 folder - silently", 104, 38, 480, 16, Justification::left);
-            auto card = juce::Rectangle<float> (18.f, 66.f, (float) getWidth() - 36.f, 202.f);
+            g.drawText ("keeps the newest 4GE + 4TUNE test builds in your VST3 folder - silently", 104, 38, 500, 16, Justification::left);
+            auto card = juce::Rectangle<float> (18.f, 66.f, (float) getWidth() - 36.f, 228.f);
             g.setColour (col::panel); g.fillRoundedRectangle (card, 5.f);
             g.setColour (col::line); g.drawRoundedRectangle (card.reduced (0.5f), 5.f, 1.f);
             int y = 78;
@@ -268,18 +288,21 @@ namespace upd
                 y += 26;
             };
             row ("STATUS", status, statusColour, 17.f);
-            row ("INSTALLED", installed, col::silver);
-            row ("ON GITHUB", latest, col::silver);
-            row ("CHANGE", latestMsg.isEmpty() ? "-" : latestMsg, col::dim, 13.f);
+            for (int k = 0; k < numProducts; ++k)
+            {
+                const String n (products[k].name);
+                row (n + " INSTALLED", installed[k].isEmpty() ? String ("-") : installed[k], col::silver);
+                row (n + " ON GITHUB", latest[k].isEmpty() ? String ("-") : latest[k] + (latestMsg[k].isNotEmpty() ? "  -  " + latestMsg[k] : String()), col::dim, 13.f);
+            }
             row ("LAST CHECK", lastCheck, col::dim, 13.f);
             row ("UPDATER", updater, col::dim, 13.f);
-            row ("FL STUDIO", flOpen() ? "open (4GE is swapped after FL closes)" : "closed", col::dim, 13.f);
+            row ("FL STUDIO", flOpen() ? "open (new builds are swapped after FL closes)" : "closed", col::dim, 13.f);
             g.setColour (col::dim.withAlpha (0.7f)); g.setFont (barlow (11.f, false));
             g.drawText ("closing the window keeps it running in the tray (right-click the tray icon: QUIT)", 18, getHeight() - 20, getWidth() - 36, 14, Justification::left);
         }
         void resized() override
         {
-            const int y = 282, h = 30;
+            const int y = 308, h = 30;
             checkBtn.setBounds (18, y, 150, h); updateBtn.setBounds (176, y, 170, h); autoBtn.setBounds (getWidth() - 18 - 130, y, 130, h);
         }
     private:
@@ -291,7 +314,7 @@ namespace upd
     class Window : public DocumentWindow
     {
     public:
-        explicit Window (Panel* p) : DocumentWindow ("4GE Updater", col::ground, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+        explicit Window (Panel* p) : DocumentWindow ("up4date", col::ground, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
         {
             setUsingNativeTitleBar (true);
             setContentNonOwned (p, true);
@@ -313,17 +336,17 @@ namespace upd
             {
                 Graphics g (img);
                 g.setColour (col::ground); g.fillRoundedRectangle (0.f, 0.f, 32.f, 32.f, 6.f);
-                g.setColour (col::red); g.setFont (barlow (19.f, true)); g.drawText ("4GE", 0, 0, 32, 32, Justification::centred);
+                g.setColour (col::red); g.setFont (barlow (24.f, true)); g.drawText ("u4", 0, 0, 32, 32, Justification::centred);
             }
             setIconImage (img, img);
-            setIconTooltip ("4GE Updater");
+            setIconTooltip ("up4date");
         }
         void mouseDown (const MouseEvent& e) override
         {
             if (e.mods.isPopupMenu())
             {
                 PopupMenu m;
-                m.addItem ("Open 4GE Updater", [this] { if (onOpen) onOpen(); });
+                m.addItem ("Open up4date", [this] { if (onOpen) onOpen(); });
                 m.addItem ("Check now", [this] { if (onCheck) onCheck(); });
                 m.addSeparator();
                 m.addItem ("Quit (no more updates until the next logon)", [this] { if (onQuit) onQuit(); });
@@ -336,15 +359,15 @@ namespace upd
     class Controller : private Timer, private Thread
     {
     public:
-        Controller (bool background) : Thread ("4GE update")
+        Controller (bool background) : Thread ("up4date")
         {
-            PropertiesFile::Options o; o.applicationName = "settings"; o.filenameSuffix = ".xml"; o.folderName = "4GE_Updater";
+            PropertiesFile::Options o; o.applicationName = "settings"; o.filenameSuffix = ".xml"; o.folderName = "up4date";
             settings = std::make_unique<PropertiesFile> (dataDir().getChildFile ("settings.xml"), o);
             panel.onCheck = [this] { request (false); };
             panel.onUpdate = [this] { request (true); };
             panel.onAuto = [this] { settings->setValue ("auto", ! autoOn()); settings->saveIfNeeded(); panel.setAuto (autoOn()); };
             panel.setAuto (autoOn());
-            panel.installed = installedText();
+            for (int k = 0; k < numProducts; ++k) panel.installed[k] = installedText (products[k]);
             window = std::make_unique<Window> (&panel);
             tray.onOpen = [this] { show(); };
             tray.onCheck = [this] { request (false); };
@@ -357,21 +380,33 @@ namespace upd
         void show() { window->setVisible (true); window->toFront (true); }
     private:
         bool autoOn() const { return settings->getBoolValue ("auto", true); }
-        String installedText() const
+        static String key (const Product& p, const char* k) { return String (p.key) + k; }
+        String installedText (const Product& p) const
         {
-            const String d = settings->getValue ("installedDate"), m = settings->getValue ("installedMsg");
-            return settings->getValue ("installed").isEmpty() ? String ("unknown (not installed by the updater yet)") : d + (m.isNotEmpty() ? "  -  " + m : String());
+            const String d = settings->getValue (key (p, "installedDate")), m = settings->getValue (key (p, "installedMsg"));
+            return settings->getValue (key (p, "installed")).isEmpty() ? String ("unknown (not installed by the updater yet)") : d + (m.isNotEmpty() ? "  -  " + m : String());
         }
         void request (bool forceInstall) { wantInstall = forceInstall || wantInstall.load(); wantCheck = true; if (! isThreadRunning()) startThread(); else notify(); }
         void timerCallback() override
         {
             const auto now = Time::getMillisecondCounter();
             if (lastAuto == 0 || now - lastAuto > 10u * 60u * 1000u) { lastAuto = now; request (false); }
-            if (pendingId.isNotEmpty() && autoOn() && ! flOpen() && ! busy) request (true);   // waited for FL: swap now
+            bool waiting = false; for (auto& w : pending) waiting |= w.load();
+            if (waiting && autoOn() && ! flOpen() && ! busy) request (true);                    // waited for FL: swap now
         }
         void setStatus (const String& s, Colour c)
         {
-            MessageManager::callAsync ([this, s, c] { panel.status = s; panel.statusColour = c; tray.setIconTooltip ("4GE Updater - " + s); panel.repaint(); });
+            MessageManager::callAsync ([this, s, c] { panel.status = s; panel.statusColour = c; tray.setIconTooltip ("up4date - " + s); panel.repaint(); });
+        }
+        // the STATUS line = one short state per plugin ("4GE: up to date   |   4TUNE: updated (...)"), the worst colour wins
+        String state[numProducts]; int sev[numProducts] {};
+        void setState (int k, const String& s, int severity)                 // severity 0 ok, 1 busy, 2 waiting / warning, 3 error
+        {
+            state[k] = s; sev[k] = severity;
+            String all; int worst = 0;
+            for (int i = 0; i < numProducts; ++i) if (state[i].isNotEmpty()) { all << (all.isEmpty() ? "" : "   |   ") << products[i].name << ": " << state[i]; worst = jmax (worst, sev[i]); }
+            const Colour c[4] { col::green, col::dim, col::amber, col::red };
+            setStatus (all, c[worst]);
         }
         void run() override
         {
@@ -381,32 +416,36 @@ namespace upd
                 {
                     busy = true;
                     const bool force = wantInstall.exchange (false);
-                    setStatus ("checking GitHub...", col::dim);
-                    const Release r = fetchLatest();
-                    MessageManager::callAsync ([this, r] { panel.lastCheck = Time::getCurrentTime().formatted ("%H:%M:%S");
-                                                           if (r.ok) { panel.latest = r.date; panel.latestMsg = r.msg; } panel.repaint(); });
-                    if (! r.ok) { setStatus ("cannot check: " + r.error, col::amber); log ("check: " + r.error); }
-                    else if (r.id == settings->getValue ("installed") && ! force) { setStatus ("up to date", col::green); pendingId.clear(); }
-                    else if (! autoOn() && ! force) { setStatus ("a new build is ready - press UPDATE NOW", col::amber); }
-                    else if (flOpen()) { setStatus ("a new build is waiting - it is installed when FL Studio closes", col::amber); pendingId = r.id; }
-                    else
+                    Release self;
+                    for (int k = 0; k < numProducts && ! threadShouldExit(); ++k)
                     {
-                        const String err = install (r, [this] (const String& s) { setStatus (s, col::dim); });
+                        const Product& p = products[k];
+                        setState (k, "checking GitHub...", 1);
+                        const Release r = fetchLatest (p);
+                        if (k == 0) self = r;                                                // (the updater's own files sit in the 4GE release)
+                        MessageManager::callAsync ([this, r, k] { panel.lastCheck = Time::getCurrentTime().formatted ("%H:%M:%S");
+                                                                  if (r.ok) { panel.latest[k] = r.date; panel.latestMsg[k] = r.msg; } panel.repaint(); });
+                        if (! r.ok) { setState (k, "cannot check: " + r.error, 2); log (String (p.name) + " check: " + r.error); continue; }
+                        if (r.id == settings->getValue (key (p, "installed")) && ! force) { setState (k, "up to date", 0); pending[k] = false; continue; }
+                        if (! autoOn() && ! force) { setState (k, "new build ready - press UPDATE NOW", 2); continue; }
+                        if (flOpen()) { setState (k, "new build waits for FL Studio to close", 2); pending[k] = true; continue; }
+                        const String err = install (p, r, [this, k] (const String& st) { setState (k, st, 1); });
                         if (err.isEmpty())
                         {
-                            MessageManager::callAsync ([this, r]
+                            MessageManager::callAsync ([this, r, k]
                             {
-                                settings->setValue ("installed", r.id); settings->setValue ("installedDate", r.date); settings->setValue ("installedMsg", r.msg);
-                                settings->saveIfNeeded(); panel.installed = installedText(); panel.repaint();
+                                const Product& pp = products[k];
+                                settings->setValue (key (pp, "installed"), r.id); settings->setValue (key (pp, "installedDate"), r.date); settings->setValue (key (pp, "installedMsg"), r.msg);
+                                settings->saveIfNeeded(); panel.installed[k] = installedText (pp); panel.repaint();
                             });
-                            pendingId.clear();
-                            setStatus ("4GE updated (" + r.date + ")", col::green);
-                            log ("installed " + r.id + " (" + r.date + ") " + r.msg);
+                            pending[k] = false;
+                            setState (k, "updated (" + r.date + ")", 0);
+                            log (String (p.name) + " installed " + r.id + " (" + r.date + ") " + r.msg);
                         }
-                        else if (err == "FL") { setStatus ("a new build is waiting - it is installed when FL Studio closes", col::amber); pendingId = r.id; }
-                        else { setStatus ("not installed: " + err, col::red); log ("install failed: " + err); }
+                        else if (err == "FL") { setState (k, "new build waits for FL Studio to close", 2); pending[k] = true; }
+                        else { setState (k, "not installed: " + err, 3); log (String (p.name) + " install failed: " + err); }
                     }
-                    if (r.ok) checkSelf (r);
+                    if (self.ok) checkSelf (self);
                     busy = false;
                 }
                 wait (-1);
@@ -438,22 +477,24 @@ namespace upd
         Tray tray;
         std::unique_ptr<PropertiesFile> settings;
         std::atomic<bool> wantCheck { false }, wantInstall { false }, busy { false };
-        String pendingId;
+        std::atomic<bool> pending[numProducts] {};
         uint32 lastAuto = 0;
     };
 
     class App : public JUCEApplication
     {
     public:
-        const String getApplicationName() override { return "4GE Updater"; }
-        const String getApplicationVersion() override { return "1.1.0"; }
+        const String getApplicationName() override { return "up4date"; }
+        const String getApplicationVersion() override { return "2.0.0"; }
         bool moreThanOneInstanceAllowed() override { return false; }
         void initialise (const String& cmd) override
         {
             if (cmd.contains ("--snapshot"))                       // (development: a PNG of the window, then quit)
             {
-                Panel p; p.status = "up to date"; p.statusColour = col::green; p.installed = "2026-11-24 19:52  -  4GE HARDCORE profile rebuilt from the owner's ref";
-                p.latest = "2026-11-24 19:52"; p.latestMsg = "4GE HARDCORE profile rebuilt from the owner's ref"; p.lastCheck = "20:01:12"; p.setAuto (true);
+                Panel p; p.status = "4GE: up to date   |   4TUNE: updated (2026-12-03 18:42)"; p.statusColour = col::green;
+                p.installed[0] = "2026-12-03 18:43  -  4GE: faster instance / editor open and close"; p.latest[0] = "2026-12-03 18:43"; p.latestMsg[0] = "4GE: faster instance / editor open and close";
+                p.installed[1] = "2026-12-03 18:42  -  4GE: faster instance / editor open and close"; p.latest[1] = "2026-12-03 18:42"; p.latestMsg[1] = "4GE: faster instance / editor open and close";
+                p.lastCheck = "20:01:12"; p.setAuto (true);
                 auto img = p.createComponentSnapshot (p.getLocalBounds(), true, 2.f);
                 FileOutputStream os (File (cmd.fromFirstOccurrenceOf ("--snapshot", false, false).trim().unquoted()));
                 if (os.openedOk()) { os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os); }

@@ -1,10 +1,10 @@
 # =====================================================================
-#  4GE UPDATER - a small tray app (Windows): keeps the latest 4GE test build (GitHub Releases "4ge-latest") installed in
+#  up4date (was 4GE UPDATER) - a small tray app (Windows): keeps the latest 4GE + 4TUNE test builds (GitHub Releases "4ge-latest") installed in
 #  C:\Program Files\Common Files\VST3, silently, in the background. The 4GE look + the sonicsystems badge.
 #  Built by .github/workflows/build-4ge-updater.yml; JUCE 8.0.10 like the plugins.
 # =====================================================================
 cmake_minimum_required(VERSION 3.22)
-project(FourGEUpdater VERSION 1.1.0)
+project(FourGEUpdater VERSION 2.0.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -17,7 +17,7 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-juce_add_gui_app(FourGEUpdater PRODUCT_NAME "4GE Updater" COMPANY_NAME "sonicsystems" VERSION 1.1.0)
+juce_add_gui_app(FourGEUpdater PRODUCT_NAME "up4date" COMPANY_NAME "sonicsystems" VERSION 2.0.0)
 juce_add_binary_data(FourGEUpdaterData SOURCES
     ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Medium.ttf
     ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Bold.ttf)

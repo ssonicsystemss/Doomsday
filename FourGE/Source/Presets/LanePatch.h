@@ -221,7 +221,8 @@ namespace fge::lanepatch
 
     // ---- + ADD LANE by ROLE (owner 2026-11-29 "add lane musi mieć wszystkie opcje budowy kicka: punch, crunch, tok, click ..."):
     //      every lane type under the role it plays in the kick, plus ready starting points (a SINE as a sub / bass / body / punch hit, a NOISE as the "cz")
-    struct LaneTemplate { const char* role; const char* label; int type; std::vector<std::pair<int, float>> core; std::vector<std::pair<const char*, float>> vals; };
+    struct LaneTemplate { const char* role; const char* label; int type; std::vector<std::pair<int, float>> core; std::vector<std::pair<const char*, float>> vals;
+                         std::vector<std::array<float, 5>> fx {}; };   // fx = the FX rack from slot 1: { type, A, B, C, MIX } (LaneFx.h)
     inline const std::vector<LaneTemplate>& templates()
     {
         static const std::vector<LaneTemplate> t {
@@ -255,6 +256,19 @@ namespace fge::lanepatch
             { "NOISE", "Noise", Noise, {}, {} },
             { "SAMPLE", "Samples + layers", Samples, {}, {} },
             { "FULL KICK", "Classic kick (the whole old kick)", ClassicKick, {}, {} },
+            // OSC (owner 2026-12-04 "zwykly osc do lane, z niego wykrecic wszystko"): the engines as OSC + FX rack starting points
+            { "OSC", "Osc (plain sine drop)", Osc, {}, {} },
+            { "OSC", "Osc - HARDCORE (held tok, straight drop, 2 drives, clip)", Osc, { { FLength, 380.f }, { FRelease, 8.f }, { FAttack, 0.f }, { FLowCut, 30.f }, { FHighCut, 7000.f } },
+              { { "lo_start", 64.f }, { "lo_time", 32.f }, { "lo_curve", 0.f }, { "lo_hold", 8.f }, { "lo_fm", 0.35f }, { "lo_fm_ratio", 12.f }, { "lo_fm_decay", 120.f },
+                { "lo_noise", 0.15f }, { "lo_noise_hz", 2500.f }, { "lo_noise_decay", 25.f } },
+              { { 1.f, 0.67f, 1.f, 0.2f, 1.f }, { 12.f, 0.6f, 0.6f, 0.f, 1.f }, { 2.f, 0.67f, 0.9f, 0.5f, 1.f }, { 9.f, 0.233f, 0.61f, 0.4f, 1.f }, { 6.f, 0.73f, 0.3f, 0.f, 1.f } } },
+            { "OSC", "Osc - RAW (saw unison, drive, low-pass)", Osc, { { FLength, 400.f }, { FRelease, 10.f } },
+              { { "lo_wave", 0.667f }, { "lo_start", 30.f }, { "lo_time", 50.f }, { "lo_voices", 1.f }, { "lo_detune", 14.f }, { "lo_sub", -8.f } },
+              { { 1.f, 0.6f, 0.85f, 0.4f, 1.f }, { 6.f, 0.75f, 0.45f, 1.f, 1.f }, { 2.f, 0.5f, 0.95f, 0.5f, 1.f } } },
+            { "OSC", "Osc - ZAAG (square, warp, fold)", Osc, { { FLength, 400.f }, { FRelease, 10.f } },
+              { { "lo_wave", 1.f }, { "lo_pw", 0.35f }, { "lo_warp", 0.4f }, { "lo_start", 40.f }, { "lo_time", 45.f } },
+              { { 4.f, 0.5f, 0.6f, 0.5f, 1.f }, { 2.f, 0.6f, 0.9f, 0.5f, 1.f } } },
+            { "OSC", "Osc - SUB (clean, no drop)", Osc, { { FLength, 400.f }, { FAttack, 5.f } }, { { "lo_start", 0.f } } },
         };
         return t;
     }
@@ -266,6 +280,7 @@ namespace fge::lanepatch
         if (k < 0) return -1;
         for (auto& [f, v] : t.core) setParam (s, slotParam (k, f), v);
         for (auto& [id, v] : t.vals) setValue (s, k, id, v, um);
+        for (size_t sl = 0; sl < t.fx.size() && sl < 6; ++sl) for (int f = 0; f < 5; ++f) setParam (s, fxParam (k, (int) sl) + f, t.fx[sl][(size_t) f]);
         laneTree (s, k, true, um).setProperty ("name", juce::String (t.label).toUpperCase(), um);
         return k;
     }

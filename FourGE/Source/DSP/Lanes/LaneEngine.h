@@ -17,6 +17,7 @@
 #include "../Core/ClassicPunch.h"
 #include "LaneGen.h"
 #include "LaneFx.h"
+#include "OscLane.h"
 #include "../Tone/ReverseBass.h"
 #include <vector>
 #include <memory>
@@ -39,7 +40,7 @@ namespace fge::dsp::lanes
                 l->fxR.prepare (fs);
                 l->rw.prepare (fs); l->ex.prepare (fs); l->zg.prepare (fs); l->pt.prepare (fs); l->zp.prepare (fs); l->rp.prepare (fs); l->sp.prepare (fs); l->cr.prepare (fs);
                 l->rb.prepare (fs);
-                l->hc.prepare (fs); l->tok.prepare (fs); l->clk.prepare (fs); l->cp.prepare (fs); l->sine.prepare (fs); l->noise.prepare (fs);
+                l->hc.prepare (fs); l->tok.prepare (fs); l->clk.prepare (fs); l->cp.prepare (fs); l->sine.prepare (fs); l->noise.prepare (fs); l->osc.prepare (fs);
                 l->version = ~0u;
             }
             for (auto& lb : laneBuf) for (auto& ch : lb) ch.assign ((size_t) maxOsBlock + 8, 0.f);
@@ -184,6 +185,7 @@ namespace fge::dsp::lanes
             SineSettings snS; SineGen sine;
             revbass::Settings rbS; revbass::Unit rb;
             NoiseSettings nzS; NoiseGen noise;
+            OscSettings loS; OscLane osc;
             float drive = 1.f, level = 0.f, levelTarget = 1.f;
             bool lowOn = false, highOn = false;
             bq::Biquad hp1, hp2, lp1, lp2;
@@ -283,6 +285,18 @@ namespace fge::dsp::lanes
                     l.rb.cook (s);
                     break;
                 }
+                case fge::lanes::Osc:
+                {
+                    auto& s = l.loS;
+                    static const int nv[4] { 1, 3, 5, 7 };
+                    s.wave = w[P::loWave]; s.pw = w[P::loPw]; s.warp = w[P::loWarp]; s.phase01 = w[P::loPhase] / 360.f;
+                    s.startSt = w[P::loStart]; s.timeMs = w[P::loTime]; s.curve = w[P::loCurve]; s.holdMs = w[P::loHold]; s.endSt = w[P::loEnd];
+                    s.fm = w[P::loFm]; s.fmRatio = w[P::loFmRatio]; s.fmDecayMs = w[P::loFmDecay];
+                    s.noise = w[P::loNoise]; s.noiseHz = w[P::loNoiseHz]; s.noiseDecayMs = w[P::loNoiseDecay];
+                    s.voices = nv[std::clamp (w.idx (P::loVoices), 0, 3)]; s.detuneCt = w[P::loDetune]; s.width = w[P::loWidth];
+                    s.subDb = w[P::loSub]; s.driveDb = w[P::loDrive];
+                    break;
+                }
                 default: if (! isClassic (type)) return false; break;      // (CLASSIC: the source comes from the engine, setExternal)
             }
             // the lane's FX RACK (6 slots in order)
@@ -322,7 +336,7 @@ namespace fge::dsp::lanes
             l.ex.resetFor (l.exS); l.ex.seedFor (noteNum, l.exS.fixedSeed, hits);
             for (auto* b : { &l.hp1R, &l.hp2R, &l.lp1R, &l.lp2R }) b->clear();
             l.rb.reset();
-            l.hc.reset(); l.tok.reset(); l.clk.reset(); l.cp.reset(); l.sine.reset (l.snS); l.noise.reset();
+            l.hc.reset(); l.tok.reset(); l.clk.reset(); l.cp.reset(); l.sine.reset (l.snS); l.noise.reset(); l.osc.reset (l.loS);
             for (auto* b : { &l.hp1, &l.hp2, &l.lp1, &l.lp2 }) b->clear();
             l.envLast = 0.f; l.relFrom = -1.f; l.level = l.levelTarget;
         }
@@ -373,6 +387,7 @@ namespace fge::dsp::lanes
                 case fge::lanes::Crunch:       (void) l.rp.process (l.rpS, ms, hz); x = y = l.rp.lastCrunch(); break;
                 case fge::lanes::SubPunch:     x = y = l.sp.process (l.spS, ms); break;
                 case fge::lanes::ReverseBass:  l.rb.process (l.rbS, ms, hz, x, y); break;
+                case fge::lanes::Osc:          l.osc.process (l.loS, ms, hz, x, y); break;
                 case fge::lanes::Crack:        x = y = l.cr.process (l.crS, ms, 0.f, hz * 8.f, 0.f, hz); break;
                 default:                       x = y = 0.f;
             }

@@ -1025,6 +1025,50 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
                    "free " + String (free1, 1) + " / " + String (free2, 1) + " Hz, stuck " + String (st1, 1) + " / " + String (st2, 1) + " (+12: " + String (stUp, 1) + ") Hz"
                    + (dupOk ? "" : " DUP!") + (remOk ? "" : " DELETE!"));
         }
+        {   // OSC lane (owner 2026-12-04 "zwykly osc do lane, z niego wykrecic wszystko"): ends on the note after its drop, every lo_ control
+            // moves the sound (on a patch where each one matters: SQUARE, FM, NOISE, 3 voices, SUB), the OSC templates play (FX rack set)
+            GeProcessor q; fresh (q); q.laneAdd (fge::lanes::Osc); setP (q, "core_master", -12.f);
+            const auto o = hitProc (q, hit, 0.5);
+            const double fEnd = pitchAt (o, 44100.0, 0.25, 0.1), fStart = pitchAt (o, 44100.0, 0.004, 0.006);
+            auto make = [&] (GeProcessor& a) { fresh (a); a.laneAdd (fge::lanes::Osc); setP (a, "core_master", -12.f);
+                                               for (auto& [id, v] : std::initializer_list<std::pair<const char*, float>> { { "lo_wave", 1.f }, { "lo_fm", 0.5f }, { "lo_noise", 0.5f }, { "lo_voices", 1.f }, { "lo_sub", -6.f } })
+                                                   a.laneSet (0, id, v); };
+            StringArray dead;
+            for (int i = 0; i < P::count; ++i)
+            {
+                const String id (def (i).id);
+                if (! id.startsWith ("lo_")) continue;
+                const float hiV = id == "lo_phase" ? 180.f : fge::lanes::rangeMax (i);
+                GeProcessor a; make (a); a.laneSet (0, id, fge::lanes::rangeMin (i)); const auto lo = hitProc (a, hit, 0.4);
+                GeProcessor b; make (b); b.laneSet (0, id, hiV); const auto hi = hitProc (b, hit, 0.4);
+                if (! (rel (hi, lo) > -30.0) || ! std::isfinite (peak (hi)) || ! std::isfinite (peak (lo))) dead.add (id + " (" + String (rel (hi, lo), 1) + ")");
+            }
+            bool tpl = true; String tq;
+            for (int t = 0; t < (int) fge::lanepatch::templates().size(); ++t)
+            {
+                if (fge::lanepatch::templates()[(size_t) t].type != fge::lanes::Osc) continue;
+                GeProcessor a; fresh (a); setP (a, "core_master", -12.f);
+                const int k = a.laneAddTemplate (t);
+                const auto x = hitProc (a, hit, 0.4);
+                if (k < 0 || peak (x) < 0.01f || ! std::isfinite (peak (x))) { tpl = false; tq << fge::lanepatch::templates()[(size_t) t].label << "; "; }
+            }
+            check (std::abs (fEnd - noteHz (33)) < 2.0 && fStart > 1.5 * noteHz (33) && dead.isEmpty() && tpl,
+                   "LANES: OSC - drops onto the note, every lo_ control moves the sound, the OSC templates play",
+                   String (fStart, 0) + " -> " + String (fEnd, 1) + " Hz" + (dead.isEmpty() ? "" : " dead: " + dead.joinIntoString (", ")) + (tpl ? "" : " silent: " + tq));
+            // listening files (A/B): every OSC template + the HARDCORE lane it stands in for, 4 kicks at 150 BPM
+            {
+                const std::vector<std::pair<int, MidiMessage>> b4 { { 0, MidiMessage::noteOn (1, 33, 1.f) }, { (int) (0.4 * 44100), MidiMessage::noteOn (1, 33, 1.f) },
+                                                                    { (int) (0.8 * 44100), MidiMessage::noteOn (1, 33, 1.f) }, { (int) (1.2 * 44100), MidiMessage::noteOn (1, 33, 1.f) } };
+                int n = 0;
+                for (int t = 0; t < (int) fge::lanepatch::templates().size(); ++t)
+                {
+                    const auto& tp = fge::lanepatch::templates()[(size_t) t];
+                    if (tp.type != fge::lanes::Osc && tp.type != fge::lanes::Hardcore) continue;
+                    GeProcessor a; fresh (a); setP (a, "core_master", -6.f); setP (a, "master_clip_drive", 0.f); a.laneAddTemplate (t);
+                    writeWav (outDir.getChildFile ("lanes_osc_" + String (++n) + "_" + String (tp.label).retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz -").replaceCharacter (' ', '_').substring (0, 40) + ".wav"), hitProc (a, b4, 1.6));
+                }
+            }
+        }
         {   // REVERSE BASS lane (owner 2026-12-04: the RE4GE reverse bass in 4GE): one beat on the BPM grid - silent at the start of the beat
             // (DELAY 28 %), grows, quiet again before the next kick (GAP); the low end mono (width only above 350 Hz); the length follows the tempo;
             // the end of the note cuts it; every rb_ control changes the sound (min vs max)

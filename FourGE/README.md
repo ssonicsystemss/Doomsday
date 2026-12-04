@@ -4,6 +4,16 @@ Syntezator kicków hardstyle (instrument VST3, FL Studio). **Nowy 4GE zbudowany 
 17 modułów (`SPEC.md`, `MODULE01.md`…`MODULE12.md`, `MODULES13-17_overview.md`, zasady nadrzędne w `RULES.md`, plan w `PLAN.md`).
 **v0.6 = wszystkie 17 modułów** – od CORE KICK ENGINE (moduł 01) po docelowy interfejs (moduł 17).
 
+## OSC lane – zwykły oscylator (2026-12-04)
+
+- Nowy typ lane **OSC**: **+ Add lane → OSC** (5 punktów startu) albo typ **OSC** w lane. Jeden zwykły oscylator, a cały „charakter”
+  robi **rack FX lane** (DRIVE / HARD CLIP / FAST DIST / FOLD / filtry / EQ / REVERB …) i obwiednia lane (ADSR albo rysowana AMP).
+- **Fala:** WAVE płynnie SINE → TRIANGLE → SAW → SQUARE (+ PULSE WIDTH), **WARP** (zgniata połowę okresu), START PHASE.
+- **Pitch:** START (o ile półtonów wyżej startuje, do 96), HOLD (trzyma START, np. „tok”), TIME + CURVE (spadek), END (gdzie kończy względem nuty).
+- **FM** (AMOUNT / RATIO do 16 / DECAY), **NOISE** (TONE / DECAY), **UNISON** 1 / 3 / 5 / 7 + DETUNE + WIDTH, **SUB** (oktawa niżej), DRIVE.
+- Szablony: plain sine / **HARDCORE** (trzymany tok, prosty spadek, 2 drive’y, clip – widmo blisko lane HARDCORE) / RAW (saw unison) / ZAAG (square + warp + fold) / SUB.
+  Stare silniki (HARDCORE, RAW, ZAAG …) zostają, dopóki OSC nie brzmi jak one – oceń na ucho.
+
 ## LANES – porządki (2026-12-04)
 
 - **Okno lane:** prawy panel zniknął – lanes mają całą szerokość. **Dwuklik na lane** otwiera jej okno (LANE / FX / MOD / ENV, All settings)

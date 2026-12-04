@@ -168,3 +168,14 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
 - Templates: REVERSE (default / later 38 % / clean). Test: "LANES: REVERSE BASS ..." + `lanes_reverse_bass_150bpm(_solo).wav`, `gui_lanes_reverse_bass.png`.
 - LAYER 2 = BASS (owner 2026-12-04 "reverse jeszcze 2 layer powinien miec basowy"): `rb_b_level / wave / oct / drive / tone / follow`, a warm mono bass on the
   note under the main layer, same envelope, drive -> low-pass -> above the SUB CUT; QUICK knob 8 = BASS LAYER LEVEL (WIDTH moved to All settings).
+
+## OSC lane (owner 2026-12-04 "zwykly osc do lane i chce zeby z niego można było wykrecic wszystko co już mamy") - UI rework step 2
+- Type `Osc` (appended, laneTypes "OSC", role TAIL), params `lo_*` (appended after `rb_b_follow`), DSP `DSP/Lanes/OscLane.h`: pitch START / HOLD /
+  TIME / CURVE / END (laneFall), WAVE morph sine / tri / saw (PolyBLEP) / square + PW (PolyBLEP), WARP = phase distortion, FM (sine, RATIO x pitch,
+  index fading over FM DECAY), NOISE (band-pass, fading), UNISON 1/3/5/7 + DETUNE + WIDTH, SUB (sine an octave down), DRIVE (tanh).
+- The chain = the lane FX rack: `LaneTemplate::fx` (new optional member: { type, A, B, C, MIX } per slot from slot 1) sets it from a template.
+- Templates OSC: plain / HARDCORE / RAW / ZAAG / SUB. OSC - HARDCORE vs the HARDCORE lane (DOOMSCOPE): band shares within ~2 pp, centroid 123 vs 120 Hz,
+  crest 4.6 vs 10.6 dB (OSC denser). The old engine lanes stay until the owner hears OSC match them.
+- Test "LANES: OSC ..." (drop onto the note, every lo_ control min vs max on a patch where each matters, every OSC template plays) +
+  `lanes_osc_<n>_<template>.wav` (A/B with the HARDCORE lane).
+- Next (step 3-5): SYNTHESIS / PROCESSING / MODULATION pages per lane (+ OPEN IN ... buttons in the lane window).

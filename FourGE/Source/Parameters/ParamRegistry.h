@@ -1137,7 +1137,28 @@ namespace fge
     F (rbBOct,      "rb_b_oct",      "Reverse Bass Layer Pitch", Unit::Semi, -24.0f, 24.0f, 0.0f,   0.0f,   FMod) \
     F (rbBDrive,    "rb_b_drive",    "Reverse Bass Layer Drive", Unit::Db,    0.0f, 24.0f,  6.0f,   0.0f,   FMod) \
     F (rbBTone,     "rb_b_tone",     "Reverse Bass Layer Tone",  Unit::Hz,   80.0f, 3000.0f, 400.0f, 400.0f, FMod) \
-    F (rbBFollow,   "rb_b_follow",   "Reverse Bass Layer Pitch Follow", Unit::Pct, 0.0f, 1.0f, 1.0f,  0.0f,   FMod)
+    F (rbBFollow,   "rb_b_follow",   "Reverse Bass Layer Pitch Follow", Unit::Pct, 0.0f, 1.0f, 1.0f,  0.0f,   FMod) \
+    /* OSC lane type (owner 2026-12-04 "zwykly osc do lane, z niego wykrecic wszystko"): one plain oscillator (DSP/Lanes/OscLane.h), the lane FX rack = its chain */ \
+    F (loWave,      "lo_wave",       "Osc Wave",             Unit::Pct,   0.0f,   1.0f,   0.0f,   0.0f,   FMod) \
+    F (loPw,        "lo_pw",         "Osc Pulse Width",      Unit::Pct,   0.05f,  0.95f,  0.5f,   0.5f,   FMod) \
+    F (loWarp,      "lo_warp",       "Osc Warp",             Unit::Pct,   0.0f,   1.0f,   0.0f,   0.0f,   FMod) \
+    F (loPhase,     "lo_phase",      "Osc Start Phase",      Unit::Deg,   0.0f, 360.0f,   0.0f,   0.0f,   FNone) \
+    F (loStart,     "lo_start",      "Osc Pitch Start",      Unit::Semi,  0.0f,  96.0f,  36.0f,   0.0f,   FMod) \
+    F (loTime,      "lo_time",       "Osc Pitch Time",       Unit::Ms,    1.0f, 500.0f,  40.0f,  40.0f,   FMod) \
+    F (loCurve,     "lo_curve",      "Osc Pitch Curve",      Unit::Pct,   0.0f,   1.0f,   0.5f,   0.0f,   FMod) \
+    F (loHold,      "lo_hold",       "Osc Pitch Hold",       Unit::Ms,    0.0f,  50.0f,   0.0f,  10.0f,   FMod) \
+    F (loEnd,       "lo_end",        "Osc Pitch End",        Unit::Semi, -24.0f, 24.0f,   0.0f,   0.0f,   FMod) \
+    F (loFm,        "lo_fm",         "Osc FM Amount",        Unit::Pct,   0.0f,   1.0f,   0.0f,   0.0f,   FMod) \
+    F (loFmRatio,   "lo_fm_ratio",   "Osc FM Ratio",         Unit::None,  0.25f, 16.0f,   2.0f,   2.0f,   FMod) \
+    F (loFmDecay,   "lo_fm_decay",   "Osc FM Decay",         Unit::Ms,    1.0f, 2000.0f, 80.0f,  80.0f,   FMod) \
+    F (loNoise,     "lo_noise",      "Osc Noise",            Unit::Pct,   0.0f,   1.0f,   0.0f,   0.0f,   FMod) \
+    F (loNoiseHz,   "lo_noise_hz",   "Osc Noise Tone",       Unit::Hz,  200.0f, 12000.0f, 3000.0f, 3000.0f, FMod) \
+    F (loNoiseDecay,"lo_noise_decay","Osc Noise Decay",      Unit::Ms,    1.0f, 2000.0f, 30.0f,  30.0f,   FMod) \
+    C (loVoices,    "lo_voices",     "Osc Unison",           rbVoices, 0, FNone) \
+    F (loDetune,    "lo_detune",     "Osc Detune",           Unit::Cents, 0.0f,  50.0f,  12.0f,   0.0f,   FMod) \
+    F (loWidth,     "lo_width",      "Osc Width",            Unit::Pct,   0.0f,   1.0f,   0.5f,   0.0f,   FMod) \
+    F (loSub,       "lo_sub",        "Osc Sub",              Unit::Db,  -60.0f,   6.0f, -60.0f,   0.0f,   FMod) \
+    F (loDrive,     "lo_drive",      "Osc Drive",            Unit::Db,    0.0f,  48.0f,   0.0f,   0.0f,   FMod)
     // ---- APPEND NEW MODULES BELOW (module 03 ...) - never insert above
 
     // one LANE slot (LANES_REWORK.md 3): TYPE / ON / MUTE / SOLO / START / LENGTH / LEVEL / PAN / ADSR (relative to the lane) / PITCH /

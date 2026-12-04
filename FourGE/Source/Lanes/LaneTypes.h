@@ -13,7 +13,7 @@
 
 namespace fge::lanes
 {
-    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, RawTail, ZaagTail, ExpTail, PvcTail, ZaagPunch, RawPunch, SubPunch, Crack, ClassicKick, Crunch, PartPunch, PartBody, PartTail, PartSub, Screech, Samples, ReverseBass, NumTypes };
+    enum Type : int { Empty = 0, Sine, Noise, Click, Tok, Hardcore, ClassicPunch, RawTail, ZaagTail, ExpTail, PvcTail, ZaagPunch, RawPunch, SubPunch, Crack, ClassicKick, Crunch, PartPunch, PartBody, PartTail, PartSub, Screech, Samples, ReverseBass, Osc, NumTypes };
     inline constexpr int numSlots = 16, numQuick = 8, numGroups = 4;
 
     struct TypeDesc
@@ -56,6 +56,8 @@ namespace fge::lanes
             { "SAMPLES + LAYERS",{ nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
             // the RE4GE reverse bass (owner 2026-12-04): one beat after the kick on the BPM grid (rb_length), its own envelope / pitch / unison / drive / sub
             { "REVERSE BASS",  { "rb_", nullptr, nullptr, nullptr }, { "rb_delay", "rb_swell", "rb_curve", "rb_pitch_amt", "rb_drive", "rb_bite", "rb_sub", "rb_b_level" }, 400.f },
+            // OSC (owner 2026-12-04 "zwykly osc do lane"): one plain oscillator - its chain = the lane FX rack (DSP/Lanes/OscLane.h)
+            { "OSC",           { "lo_", nullptr, nullptr, nullptr }, { "lo_wave", "lo_start", "lo_time", "lo_curve", "lo_warp", "lo_fm", "lo_noise", "lo_detune" }, 400.f },
         }};
         return t;
     }
@@ -68,7 +70,7 @@ namespace fge::lanes
         {
             case ClassicPunch: case ZaagPunch: case RawPunch: case Tok: case Click: case Crack: case PartPunch: return 0;
             case Crunch: case PartBody: case Noise: return 1;
-            case Hardcore: case RawTail: case ZaagTail: case ExpTail: case PvcTail: case PartTail: return 2;
+            case Hardcore: case RawTail: case ZaagTail: case ExpTail: case PvcTail: case PartTail: case Osc: return 2;
             case Sine: case SubPunch: case PartSub: return 3;
             case Screech: return 4;
             default: return -1;

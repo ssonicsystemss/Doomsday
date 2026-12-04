@@ -9,5 +9,5 @@ D="$(cd "$(dirname "$0")" && pwd)"; R="$(cd "$D/../../.." && pwd)"; T="$(mktemp 
 preset="$1"; out="$2"; shift 2
 xvfb-run -a "$R/FourGE/build/RenderTest_artefacts/Release/RenderTest" "$T/kicks.wav" --midi "$preset" "$D/everybody_scream_kick.mid" 150 "$@"
 [ -f "$T/../evbd_melody_cache.wav" ] || xvfb-run -a "$R/ScreamAlpha/build/RenderTest_artefacts/Release/RenderTest" "$T/../evbd_melody_cache.wav" --midi "Owner 9" "$D/everybody_scream_melody.mid" 150
-python3 "$R/Shared/Tools/midi_demo.py" "$T/kicks.wav" "$T/../evbd_melody_cache.wav" "$out" "${MELODY_DB:-5}"   # owner 2026-12-04: the melody was inaudible -> 4GE quieter (melody +5 dB RMS over the kicks)
+python3 "$R/Shared/Tools/midi_demo.py" "$T/kicks.wav" "$T/../evbd_melody_cache.wav" "$out" "${MELODY_DB:-2}"   # owner 2026-12-04: the melody was inaudible -> melody +2 dB RMS over the kicks, clean sum
 echo "demo: $out"

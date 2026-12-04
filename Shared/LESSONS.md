@@ -580,3 +580,9 @@ bitcrush na ogonie, punch strojony do ogona, ogon ściszany od punchu.** **Pełn
   (4) hidden scope pages (DIST / EQ / DYN / SCREECH) each rendered a kick at editor open and the editor's delete waited for them
   (now only when the page is shown). Editor open 1.4 s -> ~0.2 s, prepare 0.3 s -> 0.05-0.13 s. Rule: no heavy work in hidden pages,
   no per-instance work that scales with lanes x engines.
+
+## 2026-12-04 – demo mix distorted ("uszy mnie bola, taki przester")
+- Asked for a louder melody in the EVERYBODY SCREAM demo, I raised the melody to +5 dB RMS over the kicks and `midi_demo.py`
+  pushed the sum through `tanh` -> the whole demo distorted. The kicks themselves were identical (null -240 dB).
+- Rule: a demo / A/B mix is a CLEAN sum scaled by peak (no saturation, no limiter): the owner must hear the plugin, not my mixbus.
+  When something "sounds broken" after a change, null-test the plugin render first, then check the mix tool.

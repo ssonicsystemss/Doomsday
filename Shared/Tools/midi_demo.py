@@ -18,6 +18,6 @@ for i in range(n): v=max(env[i],v*a); e[i]=v
 rms=lambda z: np.sqrt((z**2).mean())+1e-12
 off=float(sys.argv[4]) if len(sys.argv)>4 else -1.0                 # melody RMS vs kick RMS in dB (hardstyle: the lead about as loud as the kick)
 M*=rms(K)/rms(M)*10**(off/20)
-y=K+M*(1-0.35*np.clip(e,0,1))[:,None]; y=np.tanh(1.2*y)/np.tanh(1.2); y/=max(1.0,np.abs(y).max())*1.02
+y=K+M*(1-0.35*np.clip(e,0,1))[:,None]; y*=10**(-1/20)/max(1e-9,np.abs(y).max())   # clean: the sum scaled to -1 dBFS peak, no saturation (owner 2026-12-04: the tanh made it distort, 'uszy mnie bola')
 tmp=sys.argv[3].rsplit('.',1)[0]+'.wav'; wavfile.write(tmp,sr,(y*32767).astype(np.int16))
 subprocess.run(['ffmpeg','-y','-loglevel','error','-i',tmp,'-b:a','192k',sys.argv[3]])

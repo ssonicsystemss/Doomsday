@@ -184,6 +184,8 @@ public:
     int laneAdd (int type)                { undo.beginNewTransaction ("Add lane"); return fge::lanepatch::add (apvts, type, &undo); }
     int laneDuplicate (int slot)          { undo.beginNewTransaction ("Duplicate lane"); return fge::lanepatch::duplicate (apvts, slot, &undo); }
     void laneRemove (int slot)            { undo.beginNewTransaction ("Delete lane"); fge::lanepatch::remove (apvts, slot, &undo); }
+    void laneRename (int slot, const juce::String& n) { undo.beginNewTransaction ("Rename lane"); fge::lanepatch::setName (apvts, slot, n, &undo); }
+    void laneSetColour (int slot, uint32_t argb)       { undo.beginNewTransaction ("Lane colour"); fge::lanepatch::setColour (apvts, slot, argb, &undo); }
     void lanesClear()                     { undo.beginNewTransaction ("Clear lanes"); fge::lanepatch::clear (apvts, &undo); }
     bool laneSet (int slot, const juce::String& id, float v) { return fge::lanepatch::setValue (apvts, slot, id, v, &undo); }
     float laneGet (int slot, const juce::String& id) { return fge::lanepatch::getValue (apvts, slot, id); }

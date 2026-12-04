@@ -4,6 +4,15 @@ Syntezator kicków hardstyle (instrument VST3, FL Studio). **Nowy 4GE zbudowany 
 17 modułów (`SPEC.md`, `MODULE01.md`…`MODULE12.md`, `MODULES13-17_overview.md`, zasady nadrzędne w `RULES.md`, plan w `PLAN.md`).
 **v0.6 = wszystkie 17 modułów** – od CORE KICK ENGINE (moduł 01) po docelowy interfejs (moduł 17).
 
+## LANES – porządki (2026-12-04)
+
+- **Okno lane:** prawy panel zniknął – lanes mają całą szerokość. **Dwuklik na lane** otwiera jej okno (LANE / FX / MOD / ENV, All settings)
+  nad lanes; zamyka **X**, **Esc** albo klik obok. Przyciski FX / MOD przy lane otwierają okno od razu na tej zakładce.
+- **Nazwa lane:** dwuklik na nazwie (z lewej) = zmiana nazwy, Enter zapisuje.
+- **Kolor lane:** kwadracik przed nazwą → 12 kolorów albo AUTO (kolor roli: PUNCH / BODY / TAIL / SUB / SCREECH).
+  Nazwa i kolor zapisują się w presecie i w projekcie, DUPLICATE je kopiuje, Ctrl+Z działa.
+- **Podpisy gałek bez nazwy silnika:** „RAW CLASSIC SNAP” → „SNAP”, „TAIL DRIVE (ZAAG)” → „DRIVE”.
+
 ## KLAWIATURA o 2 oktawy wyżej + KŁÓDKI w VARIATION (2026-12-04)
 
 - **Klawiatura:** to, co wcześniej grało na C2, gra teraz na **C4** (wszystkie nuty przesunięte o 2 oktawy w górę). Dotyczy nowych instancji 4GE.

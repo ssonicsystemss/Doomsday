@@ -94,6 +94,29 @@ namespace fge::lanepatch
         return k;
     }
     inline void remove (juce::AudioProcessorValueTreeState& s, int slot, juce::UndoManager* um) { resetSlot (s, slot, um); }
+    // NAME + COLOUR of a lane (owner 2026-12-04): saved in the lane's tree (presets / projects), the colour as ARGB hex, none = the role's colour
+    inline juce::String name (juce::AudioProcessorValueTreeState& s, int slot)
+    {
+        if (auto t = laneTree (s, slot, false, nullptr); t.isValid() && t.hasProperty ("name")) return t.getProperty ("name").toString();
+        return lanes::type (typeOf (s, slot)).name;
+    }
+    inline void setName (juce::AudioProcessorValueTreeState& s, int slot, const juce::String& n, juce::UndoManager* um)
+    {
+        if (typeOf (s, slot) == Empty) return;
+        const auto clean = n.trim().substring (0, 40);
+        laneTree (s, slot, true, um).setProperty ("name", clean.isEmpty() ? juce::String (lanes::type (typeOf (s, slot)).name) : clean, um);
+    }
+    inline uint32_t colour (juce::AudioProcessorValueTreeState& s, int slot)                       // 0 = none (the role's colour)
+    {
+        if (auto t = laneTree (s, slot, false, nullptr); t.isValid() && t.hasProperty ("colour")) return (uint32_t) t.getProperty ("colour").toString().getHexValue64();
+        return 0;
+    }
+    inline void setColour (juce::AudioProcessorValueTreeState& s, int slot, uint32_t argb, juce::UndoManager* um)
+    {
+        if (typeOf (s, slot) == Empty) return;
+        auto t = laneTree (s, slot, true, um);
+        if (argb == 0) t.removeProperty ("colour", um); else t.setProperty ("colour", juce::String::toHexString ((juce::int64) argb), um);
+    }
     inline void clear (juce::AudioProcessorValueTreeState& s, juce::UndoManager* um) { for (int k = 0; k < numSlots; ++k) resetSlot (s, k, um); }
 
     // an engine value of the lane by registry ID (e.g. "hc_drop"): the QUICK knob when it is one, else the stored value
@@ -323,7 +346,7 @@ namespace fge::lanepatch
             for (int i = 0; i < c.getNumProperties() && sd.n < (int) sd.v.size(); ++i)
             {
                 const auto nm = c.getPropertyName (i).toString();
-                if (nm == "slot" || nm == "name") continue;
+                if (nm == "slot" || nm == "name" || nm == "colour") continue;
                 if (nm == "envAmp")   { sd.hasAmp = env::Shape::fromString (c.getProperty (c.getPropertyName (i)).toString(), sd.amp, 0.f, 1.f); continue; }
                 if (nm == "envPitch") { sd.hasPitch = env::Shape::fromString (c.getProperty (c.getPropertyName (i)).toString(), sd.pitch, -1.f, 1.f); continue; }
                 if (nm.length() == 2 && nm[0] == 'q' && juce::CharacterFunctions::isDigit (nm[1]))      // ASSIGN TO KNOB

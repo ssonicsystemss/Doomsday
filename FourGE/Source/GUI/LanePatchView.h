@@ -35,8 +35,7 @@ namespace fge::gui
                 const auto& d = def (i);
                 if (! fge::lanes::belongs (type, d.id)) continue;
                 auto it = std::make_unique<Item>(); it->index = i;
-                juce::String nm = d.name;
-                for (auto* pre : { "HC ", "Sine ", "Noise ", "Global Click ", "Click ", "Tok ", "Classic Punch ", "Punch Classic " }) if (nm.startsWith (pre)) nm = nm.substring ((int) std::strlen (pre));
+                const juce::String nm = fge::lanes::shortName (i);                // (no engine name in front: "RAW CLASSIC SNAP" -> "SNAP")
                 const int onKnob = fge::lanepatch::laneQuickOf (proc.apvts, slot, i);
                 it->label.setText ((onKnob >= 0 ? "K" + juce::String (onKnob + 1) + "  " : juce::String()) + nm.toUpperCase(), juce::dontSendNotification);
                 if (onKnob >= 0) it->label.setColour (juce::Label::textColourId, palette().silver);
@@ -221,6 +220,16 @@ namespace fge::gui
                 sb.addItemList (fge::Choices::lgShapes(), 1); addAndMakeVisible (sb);
                 groupShapeAtt[(size_t) g] = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "shape", sb);
             }
+            closeBtn.setTooltip ("Close the lane window (Esc, or click outside it).");
+            closeBtn.onClick = [this] { closeLane(); };
+            addChildComponent (closeBtn);
+            nameEd.setJustification (juce::Justification::centredLeft);
+            nameEd.setFont (juce::FontOptions (12.f, juce::Font::bold));
+            nameEd.onReturnKey = [this] { commitRename(); };
+            nameEd.onFocusLost = [this] { commitRename(); };
+            nameEd.onEscapeKey = [this] { renaming = -1; nameEd.setVisible (false); };
+            addChildComponent (nameEd);
+            setWantsKeyboardFocus (true);
             select (firstUsed());
             startTimerHz (15);
         }
@@ -235,17 +244,30 @@ namespace fge::gui
             rebuildInspector();
             resized(); repaint();
         }
+        // the LANE WINDOW (owner 2026-12-04: the right panel only took space - now a double-click on a lane opens it over the lanes)
+        void openLane (int k, int t = 0)
+        {
+            if (k < 0 || typeOf (k) == fge::lanes::Empty) return;
+            sel = k; tab = juce::jlimit (0, numTabs - 1, t); inspOpen = true;
+            rebuildInspector(); resized(); repaint();
+            if (isShowing()) grabKeyboardFocus();
+        }
+        void closeLane() { if (! inspOpen) return; inspOpen = false; rebuildInspector(); resized(); repaint(); }
+        bool laneWindowOpen() const { return inspOpen; }
+        juce::Rectangle<int> laneWindow() const { return inspOpen ? inspArea : juce::Rectangle<int>(); }
+        bool keyPressed (const juce::KeyPress& k) override { if (k == juce::KeyPress::escapeKey && inspOpen) { closeLane(); return true; } return false; }
+        void renameForTest (int k, const juce::String& n) { startRename (k, {}); nameEd.setText (n, false); commitRename(); }
         juce::Rectangle<int> waveSlot() const { return waveArea; }                         // (the editor puts the kick's waveform here)
         void refresh() { timerCallback(); }
         std::function<void (int page, int stage)> onOpenPage;                 // (the editor: open DIST / FILTER / EQ / DYN set to this lane)
         // LANE | FX | MOD (owner 2026-11-29: jump to a lane's effects / modulation in one click)
-        void showTab (int t) { tab = juce::jlimit (0, numTabs - 1, t); rebuildInspector(); resized(); repaint(); }
+        void showTab (int t) { tab = juce::jlimit (0, numTabs - 1, t); inspOpen = sel >= 0; rebuildInspector(); resized(); repaint(); }
         int currentTab() const { return tab; }
         int fxRowCount() const { return (int) fxRows.size(); }
         int modRowCount() const { return (int) modRows.size(); }
         void addModulationForTest() { addModulation(); }
         LaneParamPanel& allSettings() { return allPanel; }                                   // (tests)
-        void showAllSettings (bool on) { showAll = on; rebuildInspector(); resized(); }   // (tests)                                                   // (tests: what the timer does)
+        void showAllSettings (bool on) { showAll = on; inspOpen = inspOpen || sel >= 0; rebuildInspector(); resized(); }   // (tests)                                                   // (tests: what the timer does)
         juce::Rectangle<int> laneBlock (int row) const { const auto u = usedLanes(); return row < (int) u.size() ? blockRect (row, u[(size_t) row]) : juce::Rectangle<int>(); }   // (tests)
         std::vector<int> usedLanes() const
         {
@@ -259,7 +281,6 @@ namespace fge::gui
             const auto& c = palette();
             g.fillAll (c.ground);
             glassPanel (g, area.toFloat());
-            glassPanel (g, inspArea.toFloat());
             glassPanel (g, groupArea.toFloat());
             g.setColour (c.textDim); g.setFont (juce::FontOptions (11.f));
             const int gw = (groupArea.getWidth() - 20) / fge::lanes::numGroups;
@@ -276,6 +297,12 @@ namespace fge::gui
             }
             else if (! console) paintTimeline (g, used);
             else paintConsole (g, used);
+            if (! inspOpen) return;
+            // ---- the LANE WINDOW (owner 2026-12-04: double-click a lane; X / Esc / a click outside closes it) - over the lanes
+            juce::DropShadow (juce::Colours::black.withAlpha (0.65f), 28, {}).drawForRectangle (g, inspArea);
+            g.setColour (c.ground); g.fillRoundedRectangle (inspArea.toFloat(), 6.f);
+            glassPanel (g, inspArea.toFloat());
+            g.setColour (laneColour (sel)); g.fillRect (inspArea.getX() + 1, inspArea.getY() + 1, inspArea.getWidth() - 2, 3);
             // inspector title
             g.setColour (c.silver); g.setFont (juce::FontOptions (14.f, juce::Font::bold));
             const juce::String title = sel >= 0 && typeOf (sel) != fge::lanes::Empty ? "LANE " + juce::String (sel + 1) + "  " + laneName (sel) : juce::String ("NO LANE SELECTED");
@@ -304,7 +331,7 @@ namespace fge::gui
                     const auto b = r->depth->getBounds();
                     const float v = juce::jlimit (0.f, 1.f, proc.getEngine().slotFinal[(size_t) r->slot].load (std::memory_order_relaxed));
                     g.setColour (c.control); g.fillRect (b.getX(), b.getBottom() + 1, b.getWidth() - 56, 3);
-                    g.setColour (colourOf (typeOf (sel))); g.fillRect (b.getX(), b.getBottom() + 1, (int) ((float) (b.getWidth() - 56) * v), 3);
+                    g.setColour (laneColour (sel)); g.fillRect (b.getX(), b.getBottom() + 1, (int) ((float) (b.getWidth() - 56) * v), 3);
                 }
             }
             if (sel >= 0 && typeOf (sel) != fge::lanes::Empty && tab == 0)
@@ -330,13 +357,13 @@ namespace fge::gui
             auto bar = r.removeFromTop (30);
             for (auto* b : { &addBtn, &dupBtn, &delBtn, &clrBtn }) b->setBounds (bar.removeFromLeft (b == &addBtn ? 120 : 96).reduced (2, 2));
             r.removeFromTop (6);
-            inspArea = r.removeFromRight (520);
-            r.removeFromRight (12);
             groupArea = r.removeFromBottom (Knob::heightFor (30) + 36);
             r.removeFromBottom (10);
             waveArea = r.removeFromTop (120);
             r.removeFromTop (8);
             area = r;
+            inspArea = { area.getRight() - 560, area.getY(), 560, groupArea.getBottom() - area.getY() };   // (the LANE WINDOW, shown only when open: under the waveform, over the lanes + groups)
+            closeBtn.setBounds (inspArea.getRight() - 34, inspArea.getY() + 6, 26, 22);
             headW = console ? 0 : 230;
             trackX = area.getX() + headW; trackW = area.getWidth() - headW - 12;
             // inspector
@@ -352,7 +379,7 @@ namespace fge::gui
             const int qw = ia.getWidth() / 4;
             for (size_t i = 0; i < quickKnobs.size(); ++i) quickKnobs[i]->setBounds (ia.getX() + (int) (i % 4) * qw, inspQuickY + (int) (i / 4) * (kh + 4), qw - 2, kh);
             allBtn.setBounds (ia.getRight() - 120, ia.getY(), 120, 24);
-            for (int t = 0; t < numTabs; ++t) tabBtn[(size_t) t].setBounds (inspArea.getRight() - 12 - (numTabs - t) * 64, inspArea.getY() + 6, 62, 22);
+            for (int t = 0; t < numTabs; ++t) tabBtn[(size_t) t].setBounds (inspArea.getRight() - 44 - (numTabs - t) * 64, inspArea.getY() + 6, 62, 22);
             layoutFx (ia); layoutMod (ia);
             {
                 const int top = inspArea.getY() + 56, h = (inspArea.getBottom() - top - 70) / 2;
@@ -373,11 +400,21 @@ namespace fge::gui
                 const int kw2 = (gw - 10) / 4;
                 for (size_t i = 0; i < groupKnobs[(size_t) g].size(); ++i) groupKnobs[(size_t) g][i]->setBounds (gx + (int) i * kw2, groupArea.getY() + 30, kw2 - 2, Knob::heightFor (30));
             }
+            for (int g = 0; g < fge::lanes::numGroups; ++g)                      // (the LANE WINDOW covers some group knobs: hidden while it is open)
+            {
+                groupShape[(size_t) g].setVisible (! (inspOpen && inspArea.intersects (groupShape[(size_t) g].getBounds())));
+                for (auto* kn : groupKnobs[(size_t) g]) kn->setVisible (! (inspOpen && inspArea.intersects (kn->getBounds())));
+            }
             layoutStrips();
         }
 
         void mouseDown (const juce::MouseEvent& e) override
         {
+            if (inspOpen)
+            {
+                if (inspArea.contains (e.getPosition())) return;
+                closeLane();                                                          // (a click outside closes the window)
+            }
             const auto used = usedLanes();
             for (size_t row = 0; row < used.size(); ++row)
             {
@@ -393,8 +430,9 @@ namespace fge::gui
                 if (! rr.contains (e.getPosition())) continue;
                 if (msBox (headRect ((int) row), 0).contains (e.getPosition())) { flip (k, fge::lanes::FMute); return; }
                 if (msBox (headRect ((int) row), 1).contains (e.getPosition())) { flip (k, fge::lanes::FSolo); return; }
-                if (fxModBox (headRect ((int) row), 0).contains (e.getPosition())) { sel = k; showTab (1); return; }
-                if (fxModBox (headRect ((int) row), 1).contains (e.getPosition())) { sel = k; showTab (2); return; }
+                if (fxModBox (headRect ((int) row), 0).contains (e.getPosition())) { openLane (k, 1); return; }
+                if (fxModBox (headRect ((int) row), 1).contains (e.getPosition())) { openLane (k, 2); return; }
+                if (colourBox (headRect ((int) row)).expanded (3).contains (e.getPosition())) { select (k); pickColour (k, colourBox (headRect ((int) row))); return; }
                 select (k);
                 const auto blk = blockRect ((int) row, k);
                 if (e.x >= trackX && blk.expanded (6, 0).contains (e.getPosition()))
@@ -404,6 +442,20 @@ namespace fge::gui
                     for (int f : { fge::lanes::FStart, fge::lanes::FLength }) if (auto* prm = param (k, f)) prm->beginChangeGesture();
                     viewMs = visibleMs();                               // (the scale stays while dragging)
                 }
+                return;
+            }
+        }
+        void mouseDoubleClick (const juce::MouseEvent& e) override
+        {
+            if (inspOpen && inspArea.contains (e.getPosition())) return;
+            const auto used = usedLanes();
+            for (size_t row = 0; row < used.size(); ++row)
+            {
+                const int k = used[row];
+                if (console) { if (stripHead (row).contains (e.getPosition())) { openLane (k); return; } continue; }
+                if (! rowRect ((int) row).contains (e.getPosition())) continue;
+                if (nameRect (headRect ((int) row)).contains (e.getPosition())) { startRename (k, nameRect (headRect ((int) row))); return; }   // double-click the NAME = rename
+                if (e.x >= trackX) openLane (k);                                                                                            // double-click the lane = its window
                 return;
             }
         }
@@ -461,22 +513,73 @@ namespace fge::gui
         }
         juce::String laneName (int k) const
         {
-            auto t = proc.apvts.state.getChildWithName (fge::lanepatch::tag);
-            juce::String n = fge::lanes::type (typeOf (k)).name;
-            for (auto c : t) if ((int) c.getProperty ("slot", -1) == k) { n = c.getProperty ("name", n).toString(); break; }
+            juce::String n = fge::lanepatch::name (proc.apvts, k);
             if (stickVal (k, 0) > 0.5f) n << " @" << fge::Choices::stickNotes()[(int) std::lround (stickVal (k, 1))];   // STICK TO: the lane's note
             return n;
         }
+        void startRename (int k, juce::Rectangle<int> r)
+        {
+            renaming = k;
+            nameEd.setText (fge::lanepatch::name (proc.apvts, k), false);
+            nameEd.setBounds (r.isEmpty() ? juce::Rectangle<int> (area.getX(), area.getY(), 200, 22) : r.withSizeKeepingCentre (r.getWidth(), 22));
+            nameEd.setVisible (true);
+            if (isShowing()) nameEd.grabKeyboardFocus();
+            nameEd.selectAll();
+        }
+        void commitRename()
+        {
+            const int k = renaming;
+            if (k < 0) return;
+            renaming = -1;
+            proc.laneRename (k, nameEd.getText());
+            nameEd.setVisible (false);
+            rebuildStrips(); repaint();
+        }
+        // the lane's COLOUR: 12 swatches + AUTO (= its role's colour) in a call-out
+        struct ColourPicker : public juce::Component
+        {
+            std::function<void (juce::uint32)> onPick;
+            ColourPicker() { setSize (4 * 28 + 8, 3 * 28 + 34); }
+            juce::Rectangle<int> cell (int i) const { return { 4 + (i % 4) * 28, 4 + (i / 4) * 28, 24, 24 }; }
+            void paint (juce::Graphics& g) override
+            {
+                for (int i = 0; i < 12; ++i) { g.setColour (juce::Colour (swatches()[(size_t) i])); g.fillRoundedRectangle (cell (i).toFloat(), 3.f); }
+                g.setColour (palette().control); g.fillRoundedRectangle (4.f, 92.f, (float) getWidth() - 8.f, 24.f, 3.f);
+                g.setColour (palette().silver); g.setFont (juce::FontOptions (11.f, juce::Font::bold)); g.drawText ("AUTO (role)", 4, 92, getWidth() - 8, 24, juce::Justification::centred);
+            }
+            void mouseUp (const juce::MouseEvent& e) override
+            {
+                juce::uint32 v = 1;
+                for (int i = 0; i < 12; ++i) if (cell (i).contains (e.getPosition())) v = swatches()[(size_t) i];
+                if (e.y >= 92) v = 0;
+                if (v == 1) return;
+                if (onPick) onPick (v);
+                if (auto* box = findParentComponentOfClass<juce::CallOutBox>()) box->dismiss();
+            }
+        };
+        void pickColour (int k, juce::Rectangle<int> near)
+        {
+            auto p = std::make_unique<ColourPicker>();
+            p->onPick = [safe = juce::Component::SafePointer<LanePatchView> (this), k] (juce::uint32 v) { if (safe != nullptr) { safe->proc.laneSetColour (k, v); safe->rebuildInspector(); safe->repaint(); } };
+            juce::CallOutBox::launchAsynchronously (std::move (p), near, this);
+        }
         int firstUsed() const { const auto u = usedLanes(); return u.empty() ? -1 : u.front(); }
-        juce::Colour colourOf (int type) const
+        juce::Colour colourOf (int type) const                              // the default colour = the lane's ROLE (PUNCH / BODY / TAIL / WEIGHT / SCREECH)
         {
             const auto& c = palette();
-            switch (type)
-            {
-                case fge::lanes::Sine: return c.part[3]; case fge::lanes::Noise: return c.part[5]; case fge::lanes::Click: return c.part[4];
-                case fge::lanes::Tok: return c.part[1]; case fge::lanes::Hardcore: return c.part[2]; case fge::lanes::ClassicPunch: return c.part[0];
-                default: return c.textDim;
-            }
+            const int r = fge::lanes::roleOf (type);
+            return r >= 0 ? c.part[(size_t) juce::jmin (r, 4)] : c.part[5];
+        }
+        juce::Colour laneColour (int k) const                               // the lane's own colour (owner 2026-12-04), else its role's
+        {
+            if (const auto a = fge::lanepatch::colour (proc.apvts, k); a != 0) return juce::Colour (a);
+            return colourOf (typeOf (k));
+        }
+        static const std::array<juce::uint32, 12>& swatches()
+        {
+            static const std::array<juce::uint32, 12> s { 0xffe33135, 0xfff0803c, 0xffe6c23c, 0xff8bc34a, 0xff3cb878, 0xff2ec4c4,
+                                                         0xff3c8ce6, 0xff6a5ae6, 0xffb05ae6, 0xffe65aa8, 0xffd5d7da, 0xff8a8f98 };
+            return s;
         }
 
         // ---- the time axis: 0 .. the longest lane end (+ release), rounded up to 100 ms (fixed while dragging)
@@ -497,6 +600,8 @@ namespace fge::gui
             return { x0, rr.getY(), juce::jmax (4, x1 - x0), rr.getHeight() };
         }
         int rowH() const { return juce::jlimit (22, 34, (area.getHeight() - 30) / juce::jmax (1, (int) usedLanes().size())); }
+        static juce::Rectangle<int> colourBox (juce::Rectangle<int> head) { return { head.getX() + 8, head.getCentreY() - 6, 12, 12 }; }
+        static juce::Rectangle<int> nameRect (juce::Rectangle<int> head) { return head.withTrimmedLeft (26).withTrimmedRight (110); }
         static juce::Rectangle<int> msBox (juce::Rectangle<int> head, int which) { return { head.getRight() - 46 + which * 22, head.getCentreY() - 9, 20, 18 }; }
         static juce::Rectangle<int> fxModBox (juce::Rectangle<int> head, int which) { return which == 0 ? juce::Rectangle<int> { head.getRight() - 106, head.getCentreY() - 9, 24, 18 } : juce::Rectangle<int> { head.getRight() - 80, head.getCentreY() - 9, 32, 18 }; }
 
@@ -518,16 +623,21 @@ namespace fge::gui
                 const int k = used[row];
                 const auto rr = rowRect ((int) row), head = headRect ((int) row);
                 const bool isSel = k == sel, mute = value (k, fge::lanes::FMute) > 0.5f, solo = value (k, fge::lanes::FSolo) > 0.5f;
-                const auto col = colourOf (typeOf (k)).withMultipliedAlpha (mute ? 0.35f : 1.f);
+                const auto col = laneColour (k).withMultipliedAlpha (mute ? 0.35f : 1.f);
                 if (isSel) { g.setColour (c.control.brighter (0.15f)); g.fillRect (rr.withX (area.getX() + 4).withWidth (area.getWidth() - 8)); }
                 g.setColour (c.silver.withMultipliedAlpha (mute ? 0.5f : 1.f)); g.setFont (juce::FontOptions (12.f, juce::Font::bold));
-                g.drawText (juce::String (k + 1) + "  " + laneName (k), head.reduced (10, 0).withTrimmedRight (110), juce::Justification::centredLeft);
+                g.drawText (juce::String (k + 1) + "  " + laneName (k), nameRect (head), juce::Justification::centredLeft);
+                {   // the lane's COLOUR (click = pick one)
+                    const auto cb = colourBox (head).toFloat();
+                    g.setColour (laneColour (k)); g.fillRoundedRectangle (cb, 2.f);
+                    g.setColour (c.ground.withAlpha (0.6f)); g.drawRoundedRectangle (cb, 2.f, 1.f);
+                }
                 for (int w = 0; w < 2; ++w)                                       // FX / MOD: jump to this lane's FX rack / modulation
                 {
                     const auto bx = fxModBox (head, w).toFloat();
                     const bool lit = k == sel && tab == w + 1, used = w == 0 ? laneHasFx (k) : laneHasMod (k);
                     g.setColour (lit ? c.silver : c.control); g.fillRoundedRectangle (bx, 3.f);
-                    g.setColour (lit ? c.ground : used ? colourOf (typeOf (k)) : c.textDim); g.setFont (juce::FontOptions (10.f, juce::Font::bold));
+                    g.setColour (lit ? c.ground : used ? laneColour (k) : c.textDim); g.setFont (juce::FontOptions (10.f, juce::Font::bold));
                     g.drawText (w == 0 ? "FX" : "MOD", bx, juce::Justification::centred);
                 }
                 for (int w = 0; w < 2; ++w)
@@ -575,7 +685,7 @@ namespace fge::gui
                 const int k = used[i];
                 const auto r = stripRect (i);
                 g.setColour (k == sel ? c.control.brighter (0.15f) : c.control); g.fillRoundedRectangle (r.toFloat(), 4.f);
-                g.setColour (colourOf (typeOf (k))); g.fillRect (r.getX(), r.getY(), r.getWidth(), 3);
+                g.setColour (laneColour (k)); g.fillRect (r.getX(), r.getY(), r.getWidth(), 3);
                 g.setColour (c.silver); g.setFont (juce::FontOptions (11.f, juce::Font::bold));
                 g.drawFittedText (juce::String (k + 1) + " " + laneName (k), r.getX() + 4, r.getY() + 6, r.getWidth() - 8, 14, juce::Justification::centred, 1);
                 const auto head = stripHead (i);
@@ -596,7 +706,7 @@ namespace fge::gui
             {
                 const juce::String pre = "ln" + juce::String (k + 1) + "_";
                 std::vector<std::unique_ptr<Knob>> v;
-                const auto col = colourOf (typeOf (k));
+                const auto col = laneColour (k);
                 for (auto [id, lab] : { std::pair { "level", "LEVEL" }, { "start", "START" }, { "length", "LENGTH" } }) v.push_back (std::unique_ptr<Knob> (makeKnob (pre + id, lab, col, 30, false)));
                 for (int q = 0; q < 3; ++q) if (fge::lanepatch::laneQuickTarget (proc.apvts, k, q) >= 0) v.push_back (std::unique_ptr<Knob> (makeQuick (k, q, col, 30)));
                 stripKnobs.push_back (std::move (v)); stripFor.push_back (k);
@@ -612,7 +722,8 @@ namespace fge::gui
                 const int step = Knob::heightFor (30) + 2;
                 for (auto& kn : stripKnobs[i])
                 {   // only what fits in the strip (owner 2026-12-01: the strip knobs ran into the GROUP knobs) - the rest is in the lane panel
-                    const bool fits = y + Knob::heightFor (30) <= r.getBottom() - 2;
+                    const bool fits = y + Knob::heightFor (30) <= r.getBottom() - 2
+                                      && ! (inspOpen && inspArea.intersects (juce::Rectangle<int> (r.getX(), y, r.getWidth(), Knob::heightFor (30))));   // (not through the LANE WINDOW)
                     kn->setVisible (fits);
                     if (fits) kn->setBounds (r.getX() + 2, y, r.getWidth() - 4, Knob::heightFor (30));
                     y += step;
@@ -631,9 +742,7 @@ namespace fge::gui
         Knob* makeQuick (int k, int q, juce::Colour col, int d)
         {
             const int tgt = fge::lanepatch::laneQuickTarget (proc.apvts, k, q);
-            juce::String nm = def (tgt).name;
-            for (auto* pre : { "HC ", "Sine ", "Noise ", "Global Click ", "Click ", "Tok ", "Classic Punch ", "Punch Classic " }) if (nm.startsWith (pre)) nm = nm.substring ((int) std::strlen (pre));
-            auto* kn = new Knob (proc.apvts, "ln" + juce::String (k + 1) + "_q" + juce::String (q + 1), nm.toUpperCase(), col, false, d);
+            auto* kn = new Knob (proc.apvts, "ln" + juce::String (k + 1) + "_q" + juce::String (q + 1), fge::lanes::shortName (tgt), col, false, d);
             kn->slider.textFromValueFunction = [tgt] (double v) { return fge::formatValue (def (tgt), fge::lanes::quickToValue (tgt, (float) v)); };
             kn->slider.updateText();
             kn->slider.setTooltip (fge::tooltip (tgt));
@@ -654,10 +763,12 @@ namespace fge::gui
         {
             typeAtt.reset(); groupAtt.reset(); stickAtt.reset(); stickNoteAtt.reset();
             coreKnobs.clear(); quickKnobs.clear(); fxRows.clear(); modRows.clear();
-            const bool any = sel >= 0 && typeOf (sel) != fge::lanes::Empty;
+            const bool picked = sel >= 0 && typeOf (sel) != fge::lanes::Empty;
+            const bool any = picked && inspOpen;                                  // (the LANE WINDOW: only while open)
             const bool has = any && tab == 0;
             typeBox.setVisible (has); groupBox.setVisible (has); stickBtn.setVisible (has); stickBox.setVisible (has);
-            dupBtn.setEnabled (any); delBtn.setEnabled (any);
+            closeBtn.setVisible (any);
+            dupBtn.setEnabled (picked); delBtn.setEnabled (picked);
             for (int t = 0; t < numTabs; ++t) { tabBtn[(size_t) t].setVisible (any && t < numTabs); tabBtn[(size_t) t].setColour (juce::TextButton::buttonColourId, t == tab ? palette().control.brighter (0.3f) : palette().control); }
             addModBtn.setVisible (any && tab == 2);
             for (auto& b : pageBtn) b.setVisible (any && tab == 1);
@@ -670,7 +781,7 @@ namespace fge::gui
                 if (w == 0) { ax.label = [] (float v) { return juce::String ((int) std::lround (v * 100.f)) + " %"; }; ax.unit = "%"; ax.toUser = [] (float v) { return v * 100.f; }; ax.fromUser = [] (float x) { return x / 100.f; }; }
                 else { ax.label = [] (float v) { return (v >= 0.f ? "+" : "") + juce::String (v * 24.f, 1) + " st"; }; ax.unit = "st"; ax.toUser = [] (float v) { return v * 24.f; }; ax.fromUser = [] (float x) { return x / 24.f; }; }
                 envEd[(size_t) w]->setAxis (ax);
-                envEd[(size_t) w]->setColour (colourOf (typeOf (sel)));
+                envEd[(size_t) w]->setColour (laneColour (sel));
                 const auto sh = fge::lanepatch::laneEnvShape (proc.apvts, sel, w);
                 envEd[(size_t) w]->setShape (sh, w == 0 ? 0.f : -1.f, 1.f);
             }
@@ -683,7 +794,7 @@ namespace fge::gui
                 groupAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "group", groupBox);
                 stickAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "stick", stickBtn);
                 stickNoteAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "stick_note", stickBox);
-                const auto col = colourOf (typeOf (sel));
+                const auto col = laneColour (sel);
                 for (auto [id, lab] : { std::pair { "start", "START" }, { "length", "LENGTH" }, { "level", "LEVEL" }, { "pan", "PAN" }, { "pitch", "PITCH" }, { "drive", "LANE DRIVE" },
                                         { "attack", "ATTACK" }, { "decay", "DECAY" }, { "sustain", "SUSTAIN" }, { "release", "RELEASE" }, { "lowcut", "LOW CUT" }, { "highcut", "HIGH CUT" } })
                     coreKnobs.push_back (std::unique_ptr<Knob> (makeKnob (pre + id, lab, col, 34, false)));
@@ -715,7 +826,7 @@ namespace fge::gui
         }
         void buildFx()
         {
-            const auto col = colourOf (typeOf (sel));
+            const auto col = laneColour (sel);
             for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl)
             {
                 auto row = std::make_unique<FxRow>();
@@ -785,7 +896,7 @@ namespace fge::gui
                                     { "attack", "ATTACK" }, { "decay", "DECAY" }, { "sustain", "SUSTAIN" }, { "release", "RELEASE" }, { "lowcut", "LOW CUT" }, { "highcut", "HIGH CUT" } })
                 v.push_back ({ pre + id, lab });
             for (int q = 0; q < fge::lanes::numQuick; ++q)
-                if (const int t = fge::lanepatch::laneQuickTarget (proc.apvts, sel, q); t >= 0) v.push_back ({ pre + "q" + juce::String (q + 1), juce::String (def (t).name).toUpperCase() });
+                if (const int t = fge::lanepatch::laneQuickTarget (proc.apvts, sel, q); t >= 0) v.push_back ({ pre + "q" + juce::String (q + 1), fge::lanes::shortName (t) });
             for (int sl = 0; sl < fge::dsp::lanes::numFxSlots; ++sl)
             {
                 const int base = fge::lanes::fxParam (sel, sl);
@@ -915,7 +1026,10 @@ namespace fge::gui
         }
 
         GeProcessor& proc;
-        juce::TextButton addBtn, dupBtn, delBtn, clrBtn, allBtn { "All settings" }, addModBtn;
+        juce::TextButton addBtn, dupBtn, delBtn, clrBtn, allBtn { "All settings" }, addModBtn, closeBtn { "X" };
+        juce::TextEditor nameEd;
+        int renaming = -1;
+        bool inspOpen = false;                                             // the LANE WINDOW (double-click a lane)
         std::array<juce::TextButton, 4> tabBtn;
         std::array<std::unique_ptr<EnvEditor>, 2> envEd;
         std::array<juce::TextButton, 2> envReset;

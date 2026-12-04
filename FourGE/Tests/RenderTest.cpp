@@ -5753,14 +5753,44 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
                 lv->showTab (1); const int fxRows = lv->fxRowCount();                              // FX / MOD tabs of the lane
                 lv->showTab (0);
                 ok &= fxRows == 6;
+                String winInfo;
+                {   // the LANE WINDOW (owner 2026-12-04): closed by default, double-click a lane = open, Esc = closed; NAME + COLOUR per lane (saved,
+                    // undoable, DUPLICATE carries them); short knob labels ("RAW CLASSIC SNAP" -> "SNAP")
+                    lv->closeLane();
+                    const bool closedFirst = ! lv->laneWindowOpen();
+                    const auto b = lv->laneBlock (0);
+                    lv->mouseDoubleClick (ev (b.getCentre()));
+                    const bool opened = lv->laneWindowOpen() && lv->laneWindow().getWidth() > 0;
+                    lv->keyPressed (KeyPress (KeyPress::escapeKey));
+                    const bool closed = ! lv->laneWindowOpen();
+                    lv->renameForTest (0, "MY TAIL");
+                    const bool named = fge::lanepatch::name (p.apvts, 0) == "MY TAIL";
+                    p.laneSetColour (0, 0xff3cb878u);
+                    const bool col = fge::lanepatch::colour (p.apvts, 0) == 0xff3cb878u;
+                    p.undoManager()->undo(); const bool colUndo = fge::lanepatch::colour (p.apvts, 0) == 0; p.undoManager()->redo();
+                    const int d = p.laneDuplicate (0);
+                    const bool dupCol = d >= 0 && fge::lanepatch::colour (p.apvts, d) == 0xff3cb878u;
+                    if (d >= 0) p.laneRemove (d);
+                    MemoryBlock mb; p.getStateInformation (mb);
+                    GeProcessor r2; r2.setStateInformation (mb.getData(), (int) mb.getSize());
+                    const bool saved = fge::lanepatch::name (r2.apvts, 0) == "MY TAIL" && fge::lanepatch::colour (r2.apvts, 0) == 0xff3cb878u;
+                    const String l1 = fge::lanes::shortName (fge::lanes::idIndex ("rc_snap")), l2 = fge::lanes::shortName (fge::lanes::idIndex ("zg_drive")), l3 = fge::lanes::shortName (fge::lanes::idIndex ("hc_drop"));
+                    const bool labels = l1 == "SNAP" && l2 == "DRIVE" && l3 == "PITCH DROP";
+                    ok &= closedFirst && opened && closed && named && col && colUndo && dupCol && saved && labels;
+                    winInfo = String (", window ") + (closedFirst && opened && closed ? "ok" : "WINDOW!") + (named ? "" : " NAME!") + (col && colUndo ? "" : " COLOUR!") + (dupCol ? "" : " DUP!")
+                              + (saved ? "" : " SAVE!") + ", labels " + l1 + " / " + l2 + " / " + l3;
+                    lv->refresh();
+                    auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
+                    FileOutputStream os (outDir.getChildFile ("gui_lanes_window_closed.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os); }
+                }
                 {   // a REVERSE BASS lane on MAIN (look at it)
-                    const int r = p.laneAdd (fge::lanes::ReverseBass); lv->refresh(); lv->select (r);
+                    const int r = p.laneAdd (fge::lanes::ReverseBass); lv->refresh(); lv->openLane (r);
                     auto img = ge->canvas.createComponentSnapshot (ge->canvas.getLocalBounds());
                     FileOutputStream os (outDir.getChildFile ("gui_lanes_reverse_bass.png")); if (os.openedOk()) { os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os); }
                 }
                 p.lanesClear(); setP (p, "lanes_on", 0.f); cv.setMainView (0); cv.showPage (0);   // (the later page tests use the classic kick)
-                check (ok, "LANES GUI: lane patch on MAIN, drag START / LENGTH, ALL SETTINGS of the engine, FX tab",
-                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!") + ", FX rows " + String (fxRows));
+                check (ok, "LANES GUI: lane patch on MAIN, drag START / LENGTH, ALL SETTINGS of the engine, FX tab, LANE WINDOW (double-click / Esc), NAME + COLOUR, short labels",
+                       "start " + String (st, 1) + " ms, length " + String (len, 1) + " ms, all settings " + String (nAll) + (setOther ? "" : " SET!") + (setQuick ? "" : " QUICK!") + ", FX rows " + String (fxRows) + winInfo);
             }
             // top bar: STYLE strip and LENGTH strip (one click = one undo)
             cv.showPage (0);

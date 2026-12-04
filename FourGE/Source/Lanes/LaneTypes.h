@@ -9,6 +9,7 @@
 #include "../DSP/Env/MultiEnv.h"
 #include <array>
 #include <map>
+#include <vector>
 
 namespace fge::lanes
 {
@@ -90,6 +91,52 @@ namespace fge::lanes
     inline int stickParam (int slot, int field) { return P::ln1Stick + slot * (P::ln2Stick - P::ln1Stick) + field; }   // 0 STICK TO on 1 its NOTE (index + 12 = MIDI)
     inline constexpr int stickNoteBase = 12;
     inline int groupParam (int g, int field) { return P::lg1Drive + g * (P::lg2Drive - P::lg1Drive) + field; }   // 0 drive 1 shape 2 asym 3 tone 4 level
+
+    // SHORT LABEL (owner 2026-12-04: "RAW CLASSIC SNAP" -> "SNAP"): a parameter's name without the words EVERY parameter of its group
+    // (the ID part before the first '_', e.g. rc_) shares at the start and at the end ("Tail Drive (Zaag)" -> "DRIVE"). Upper case.
+    inline juce::String shortName (int index)
+    {
+        static const std::vector<juce::String> table = []
+        {
+            std::map<juce::String, std::vector<int>> groups;
+            for (int i = 0; i < P::count; ++i) groups[juce::String (def (i).id).upToFirstOccurrenceOf ("_", true, false)].push_back (i);
+            std::vector<juce::String> t ((size_t) P::count);
+            for (auto& [pre, ids] : groups)
+            {
+                std::vector<juce::StringArray> w;
+                for (int i : ids) { juce::StringArray a; a.addTokens (def (i).name, " ", ""); a.removeEmptyStrings(); w.push_back (a); }
+                // how many names of the group start / end with each word sequence (a prefix shared by most of the group = the engine's name)
+                std::map<juce::String, int> heads, tails;
+                for (auto& a : w)
+                    for (int n = 1; n < a.size(); ++n)
+                    {
+                        juce::StringArray h, tl; for (int j = 0; j < n; ++j) { h.add (a[j].toLowerCase()); tl.add (a[a.size() - n + j].toLowerCase()); }
+                        ++heads[h.joinIntoString (" ")]; ++tails[tl.joinIntoString (" ")];
+                    }
+                const int need = juce::jmax (2, (int) ids.size() * 2 / 5);
+                for (size_t k = 0; k < ids.size(); ++k)
+                {
+                    const auto& a = w[k];
+                    int lead = 0, trail = 0;
+                    for (int n = 1; n < a.size(); ++n)
+                    {
+                        juce::StringArray h; for (int j = 0; j < n; ++j) h.add (a[j].toLowerCase());
+                        if (heads[h.joinIntoString (" ")] >= need) lead = n;
+                    }
+                    for (int n = 1; n < a.size() - lead; ++n)
+                    {
+                        juce::StringArray tl; for (int j = 0; j < n; ++j) tl.add (a[a.size() - n + j].toLowerCase());
+                        if (tails[tl.joinIntoString (" ")] >= need) trail = n;
+                    }
+                    if (ids.size() < 2) lead = trail = 0;
+                    juce::StringArray rest; for (int j = lead; j < a.size() - trail; ++j) rest.add (a[j]);
+                    t[(size_t) ids[k]] = (rest.isEmpty() ? juce::String (def (ids[k]).name) : rest.joinIntoString (" ")).toUpperCase();
+                }
+            }
+            return t;
+        }();
+        return index >= 0 && index < (int) table.size() ? table[(size_t) index] : juce::String();
+    }
 
     // QUICK knob <-> the target parameter (0..1 over its range)
     inline int idIndex (const juce::String& id)

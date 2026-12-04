@@ -94,6 +94,8 @@ namespace fge::gui
         // (tests) the tile at a version index (-1 = BASE)
         juce::Rectangle<int> tileBounds (int v) const { return tile[(size_t) juce::jlimit (0, 7, v + 1)]; }
         juce::Button& mutateButton() { return mutateBtn; }
+        juce::Rectangle<int> diskBounds (int tileIndex) const { const auto t = tile[(size_t) juce::jlimit (0, 7, tileIndex)]; return { t.getRight() - 48, t.getY() + 9, 16, 16 }; }
+        juce::String savedMessage() const { return savedMsg; }
         juce::Rectangle<int> lockBounds (int tileIndex) const { const auto t = tile[(size_t) juce::jlimit (0, 7, tileIndex)]; return { t.getRight() - 26, t.getY() + 8, 16, 18 }; }
         juce::Button& newKickButton() { return freshBtn; }
         bool working() const { return worker.busy(); }
@@ -162,7 +164,7 @@ namespace fge::gui
             g.setColour (c.textDim); g.setFont (barlow.withHeight (12.5f));
             g.drawText ("Bar = how far each part is from the BASE now", dnaArea.getX() + 16, dnaArea.getBottom() - 20, dnaArea.getWidth() - 32, 14, juce::Justification::left);
             // ---- VERSIONS
-            title (verArea, "VERSIONS", "Click one to hear it - the padlock keeps it at the next MUTATE");
+            title (verArea, "VERSIONS", "Click one to hear it - padlock = keep it at the next MUTATE, disk = save it as a preset");
             g.setColour (c.textDim); g.setFont (lnf.head (10.f)); g.drawText ("STYLE", verArea.getX() + 16, 46, 70, 28, juce::Justification::centredLeft);
             g.setFont (barlow.withHeight (13.f));
             g.drawText ("The sound world MUTATE and NEW KICK IN STYLE draw from", verArea.getX() + 86, 78, 420, 18, juce::Justification::centredLeft);
@@ -182,8 +184,9 @@ namespace fge::gui
                 if (i > 0 && exists)
                 {
                     g.setFont (barlow.withHeight (13.f)); g.setColour (c.textDim);
-                    g.drawText (juce::String (juce::roundToInt (w.away[(size_t) i - 1])) + "% away", t.getRight() - 112, t.getY() + 10, 80, 16, juce::Justification::right);
+                    g.drawText (juce::String (juce::roundToInt (w.away[(size_t) i - 1])) + "% away", t.getRight() - 132, t.getY() + 10, 80, 16, juce::Justification::right);
                     drawLock (g, lockBounds (i).toFloat(), w.locked[(size_t) i - 1], i == hoverTile);
+                    drawDisk (g, diskBounds (i).toFloat(), i == savedTile, i == hoverTile);
                     g.setColour (c.silver.withAlpha (0.85f));
                     g.drawText (w.labels[i - 1], t.getX() + 12, t.getBottom() - 22, t.getWidth() - 36, 16, juce::Justification::left, true);
                 }
@@ -223,7 +226,9 @@ namespace fge::gui
             g.setColour (c.textDim); g.setFont (barlow.withHeight (13.f));
             g.drawText ("preserve the identity of BASE", mutateBtn.getX(), mutateBtn.getBottom() + 6, 250, 16, juce::Justification::centred);
             g.drawText ("how far from the BASE", variation.getX() - 20, variation.getBottom() + 14, variation.getWidth() + 40, 16, juce::Justification::centred);
-            if (! w.versions.empty() && ! busy)
+            if (savedMsg.isNotEmpty() && ! busy)
+            { g.setColour (c.silver); g.drawText (savedMsg, verArea.getX() + 16, verArea.getBottom() - 24, verArea.getWidth() - 32, 16, juce::Justification::left, true); g.setColour (c.textDim); }
+            else if (! w.versions.empty() && ! busy)
                 g.drawText ((w.fresh ? juce::String ("New kicks in ") + fge::style::names()[fge::kv::styleOf (proc)] : juce::String ("Versions of your BASE")) + " - "
                               + juce::String (w.passed) + " of " + juce::String (w.tried) + " candidates passed the checks" + (w.relaxed ? " (tolerances relaxed)" : "") + " - your sound changes only when you click one",
                             verArea.getX() + 16, verArea.getBottom() - 24, verArea.getWidth() - 32, 16, juce::Justification::left, true);
@@ -254,6 +259,13 @@ namespace fge::gui
             if (worker.busy()) return;
             if (i > 0 && i - 1 < (int) w.versions.size() && lockBounds (i).expanded (4).contains (e.getPosition()))   // LOCK: keep this version at the next MUTATE / NEW KICK
             { w.locked[(size_t) i - 1] = ! w.locked[(size_t) i - 1]; repaint (tile[(size_t) i]); return; }
+            if (i > 0 && i - 1 < (int) w.versions.size() && diskBounds (i).expanded (4).contains (e.getPosition()))   // SAVE: this version as a user preset (your sound stays)
+            {
+                const auto name = fge::kv::saveVersion (proc, i - 1);
+                savedMsg = name.isNotEmpty() ? "V" + juce::String (i) + " saved as preset \"" + name + "\" (Documents / 4GE / Presets)" : juce::String ("V") + juce::String (i) + ": could not save the preset";
+                savedTile = name.isNotEmpty() ? i : -1; savedAt = juce::Time::getMillisecondCounter();
+                repaint (verArea); return;
+            }
             if (i == 0) { if (w.hasBase) fge::kv::select (proc, -1); }
             else if (i - 1 < (int) w.versions.size()) fge::kv::select (proc, i - 1);
             else return;
@@ -277,6 +289,17 @@ namespace fge::gui
             shackle.lineTo (sx + sw, on ? body.getY() : body.getY() - r.getHeight() * 0.12f);
             g.strokePath (shackle, juce::PathStrokeType (1.6f));
             if (on) g.fillRoundedRectangle (body, 2.f); else g.drawRoundedRectangle (body.reduced (0.5f), 2.f, 1.3f);
+        }
+        void drawDisk (juce::Graphics& g, juce::Rectangle<float> r, bool saved, bool hover) const
+        {
+            const auto& c = palette();
+            g.setColour (saved ? c.red : hover ? c.silver.withAlpha (0.8f) : c.textDim.withAlpha (0.35f));
+            juce::Path body;                                            // a floppy: the cut corner top-right, the label below, the shutter on top
+            const float x = r.getX(), y = r.getY(), W = r.getWidth(), H = r.getHeight(), cut = W * 0.22f;
+            body.startNewSubPath (x, y); body.lineTo (x + W - cut, y); body.lineTo (x + W, y + cut); body.lineTo (x + W, y + H); body.lineTo (x, y + H); body.closeSubPath();
+            g.strokePath (body, juce::PathStrokeType (1.3f));
+            g.fillRect (x + W * 0.25f, y + 1.f, W * 0.42f, H * 0.3f);
+            g.drawRect (x + W * 0.2f, y + H * 0.55f, W * 0.6f, H * 0.45f - 1.f, 1.f);
         }
         int tileAt (juce::Point<int> p) const { for (int i = 0; i < 8; ++i) if (tile[(size_t) i].contains (p)) return i; return -1; }
         void syncMorph()
@@ -302,6 +325,7 @@ namespace fge::gui
             const auto f = proc.frame();
             if (w.hasBase) for (int gn = 0; gn < fge::kv::NumGenes; ++gn) geneAway[(size_t) gn] = fge::kv::distance (f, w.base, gn);
             if (worker.busy() || wasBusy) { wasBusy = worker.busy(); repaint (verArea); }
+            if (savedMsg.isNotEmpty() && juce::Time::getMillisecondCounter() - savedAt > 4000) { savedMsg = {}; savedTile = -1; repaint (verArea); }
             const float v = fge::pagernd::strength (proc) * 100.f;
             if (std::abs (v - (float) variation.getValue()) > 0.5f && ! variation.isMouseButtonDown()) variation.setValue (v, juce::dontSendNotification);
             if (! std::equal (f.v.begin(), f.v.end(), lastF.v.begin())) { lastF = f; repaint (dnaArea); }
@@ -321,6 +345,7 @@ namespace fge::gui
         fge::kv::VariationWorker worker;
         ParamFrame dragStart, lastF;
         bool dragging = false, wasBusy = false;
-        int hoverTile = -1;
+        int hoverTile = -1, savedTile = -1;
+        juce::String savedMsg; juce::uint32 savedAt = 0;
     };
 }

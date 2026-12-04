@@ -289,5 +289,29 @@ namespace fge::kv
         w.selected = v;
         if (v >= 0) { w.morphB = v; w.morph = 1.f; } else w.morph = 0.f;
     }
+    // SAVE (owner 2026-12-04: "dyskietka do zapisu wariacji"): a version -> a user preset file, without playing it (your sound stays).
+    // The preset = the current state (lanes, shapes, samples ...) with the version's knob values. Name: "<preset> V<n>", made unique. Returns the file name ("" = failed).
+    inline juce::String saveVersion (GeProcessor& p, int v)
+    {
+        auto& w = p.kvWork;
+        if (! juce::isPositiveAndBelow (v, (int) w.versions.size())) return {};
+        const auto& f = w.versions[(size_t) v];
+        auto st = p.apvts.copyState();
+        for (int k = 0; k < P::count; ++k)
+        {
+            auto c = st.getChildWithProperty ("id", def (k).id);
+            if (! c.isValid()) { c = juce::ValueTree ("PARAM"); c.setProperty ("id", def (k).id, nullptr); st.appendChild (c, nullptr); }
+            c.setProperty ("value", f[k], nullptr);
+        }
+        const auto dir = p.io.folder();
+        if (! dir.createDirectory()) return {};
+        juce::String stem = juce::File::createLegalFileName ((p.currentPresetName().isEmpty() ? juce::String ("4GE") : p.currentPresetName()) + " V" + juce::String (v + 1)).trim();
+        auto file = dir.getChildFile (stem + "." + p.io.extension);
+        for (int n = 2; file.exists(); ++n) file = dir.getChildFile (stem + " (" + juce::String (n) + ")." + p.io.extension);
+        std::unique_ptr<juce::XmlElement> xml (st.createXml());
+        if (xml == nullptr) return {};
+        for (auto* a : { "program", "presetName" }) xml->removeAttribute (a);
+        return xml->writeTo (file) ? file.getFileNameWithoutExtension() : juce::String();
+    }
     inline void setAsBase (GeProcessor& p) { auto& w = p.kvWork; w.base = p.frame(); w.hasBase = true; w.selected = -1; w.morphB = -1; w.morph = 0.f; }   // (then a new MUTATE)
 }

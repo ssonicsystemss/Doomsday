@@ -319,6 +319,7 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
         ed->setSize (GeCanvas::W, GeCanvas::H);
         ge->canvas.waveView().update (p.frame(), p.auditionNote);
         for (int i = 0; i < 300 && ! ge->canvas.waveView().hasRender(); ++i) { juce::detail::dispatchNextMessageOnSystemQueue (true); Thread::sleep (10); }
+        { auto q = fge::kv::makeRequest (p, false); fge::kv::accept (p, fge::kv::VariationWorker::process (*q)); p.kvWork.locked[4] = true; }   // KICK VARIATION page with versions + a padlock
         for (int pg = 0; pg <= 15; ++pg)
         {
             ge->canvas.showPage (pg);
@@ -3809,6 +3810,17 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
                 lockOk = sent && p.kvWork.versions.size() == 7 && p.kvWork.versions[4].v == before[4].v && p.kvWork.locked[4] && fresh == 6 && p.kvWork.waveHi.size() == 8;
                 p.kvWork.locked[4] = false;
             }
+            // SAVE (the disk): V3 -> a user preset, the sound now unchanged, loading it gives V3's knobs
+            {
+                const auto now = p.frame();
+                const auto nm = kv::saveVersion (p, 2);
+                const auto file = p.io.folder().getChildFile (nm + ".4gp");
+                GeProcessor l; const bool loaded = nm.isNotEmpty() && l.loadUserPresetFile (file);
+                int off = 0; for (int k = 0; k < P::count; ++k) off += std::abs (l.frame()[k] - p.kvWork.versions[2][k]) > 1.0e-3f * (1.f + std::abs (p.kvWork.versions[2][k])) ? 1 : 0;
+                lockOk &= loaded && off == 0 && p.frame().v == now.v;
+                if (! (loaded && off == 0)) printf ("   save: loaded %d, %d params differ\n", (int) loaded, off);
+                file.deleteFile();
+            }
             // HUMANIZE: two hits differ, 0 = identical (the engine, per hit)
             auto hits = [&] (float h)
             {
@@ -3827,7 +3839,7 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             const double h0 = hits (0.f), h1 = hits (1.f);
             check (keep && same && differ && anyDealt && seven && noteOk && keepOk && brighter && notCopies && picked && undone && back && between
                        && rf.picked.size() == 7 && zaag >= 4 && h1 > h0 * 2.0 + 1.0e-3 && lockOk,
-                   "KICK VARIATION: KEEP (knobs + measured), the note locked, TAIL BRIGHTER measured, ANY dealt both ways, 7 different picks, pick / undo / morph / back, NEW KICK IN STYLE, a LOCKED version stays, HUMANIZE per hit",
+                   "KICK VARIATION: KEEP (knobs + measured), the note locked, TAIL BRIGHTER measured, ANY dealt both ways, 7 different picks, pick / undo / morph / back, NEW KICK IN STYLE, a LOCKED version stays, SAVE a version as a preset, HUMANIZE per hit",
                    String (r.passed) + " of " + String (r.tried) + " passed" + (r.relaxed ? " (relaxed)" : "") + ", " + String (ms / 1000.0, 1) + " s; rejects: "
                        + r.rejects.joinIntoString (", ").substring (0, 160) + "; zaag tails " + String (zaag) + "/7; humanize " + String (h0, 4) + " -> " + String (h1, 3)
                        + (noteOk ? "" : " NOTE!") + (keepOk ? "" : " KEEP!") + (brighter ? "" : " BRIGHT!") + (notCopies ? "" : " COPIES!") + (anyDealt ? "" : " ANY!") + (lockOk ? "" : " LOCK!"));

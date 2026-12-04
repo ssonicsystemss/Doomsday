@@ -258,11 +258,14 @@ namespace upd
             checkBtn.onClick = [this] { if (onCheck) onCheck(); };
             updateBtn.onClick = [this] { if (onUpdate) onUpdate(); };
             autoBtn.onClick = [this] { if (onAuto) onAuto(); };
-            setSize (620, 370);
+            setSize (620, cardTop + numProducts * (cardH + cardGap) + infoH + 12 + 30 + 32);
             startTimerHz (2);
         }
         String installed[numProducts], latest[numProducts], latestMsg[numProducts];
-        String status = "starting...", lastCheck = "-", updater = "build " + shortId (ownBuild());
+        static constexpr int cardTop = 66, cardH = 96, cardGap = 8, infoH = 84;
+        String state[numProducts] { "starting...", "starting..." };          // each plugin's own status (its panel)
+        Colour stateColour[numProducts] { col::dim, col::dim };
+        String status, lastCheck = "-", updater = "build " + shortId (ownBuild());
         Colour statusColour = col::dim;
         void setAuto (bool on) { autoBtn.setToggleState (on, dontSendNotification); autoBtn.setButtonText (on ? "AUTO: ON" : "AUTO: OFF"); }
         void paint (Graphics& g) override
@@ -277,23 +280,38 @@ namespace upd
             }
             g.setColour (col::dim); g.setFont (barlow (13.f, false));
             g.drawText ("keeps the newest 4GE + 4TUNE test builds in your VST3 folder - silently", 104, 38, 500, 16, Justification::left);
-            auto card = juce::Rectangle<float> (18.f, 66.f, (float) getWidth() - 36.f, 228.f);
-            g.setColour (col::panel); g.fillRoundedRectangle (card, 5.f);
-            g.setColour (col::line); g.drawRoundedRectangle (card.reduced (0.5f), 5.f, 1.f);
-            int y = 78;
+            auto card = [&] (float top, float h)
+            {
+                const auto r = juce::Rectangle<float> (18.f, top, (float) getWidth() - 36.f, h);
+                g.setColour (col::panel); g.fillRoundedRectangle (r, 5.f);
+                g.setColour (col::line); g.drawRoundedRectangle (r.reduced (0.5f), 5.f, 1.f);
+            };
+            int y = 0;
             auto row = [&] (const String& k, const String& v, Colour c, float h = 15.f)
             {
                 g.setColour (col::dim); g.setFont (barlow (12.f, true)); g.drawText (k, 32, y, 120, 20, Justification::left);
                 g.setColour (c); g.setFont (barlow (h, false)); g.drawFittedText (v, 150, y, getWidth() - 182, 20, Justification::left, 1, 0.8f);
-                y += 26;
+                y += 24;
             };
-            row ("STATUS", status, statusColour, 17.f);
+            // one panel per plugin: its name (the 4 in red), its own status, installed / on GitHub
             for (int k = 0; k < numProducts; ++k)
             {
+                const float top = (float) (cardTop + k * (cardH + cardGap));
+                card (top, (float) cardH);
                 const String n (products[k].name);
-                row (n + " INSTALLED", installed[k].isEmpty() ? String ("-") : installed[k], col::silver);
-                row (n + " ON GITHUB", latest[k].isEmpty() ? String ("-") : latest[k] + (latestMsg[k].isNotEmpty() ? "  -  " + latestMsg[k] : String()), col::dim, 13.f);
+                const auto f = barlow (22.f, true); g.setFont (f);
+                g.setColour (col::red); g.drawText ("4", 32, (int) top + 8, 20, 26, Justification::left);
+                const float w4 = GlyphArrangement::getStringWidth (f, "4");
+                g.setColour (col::silver); g.drawText (n.substring (1), 32 + (int) w4, (int) top + 8, 100, 26, Justification::left);
+                g.setColour (stateColour[k]); g.setFont (barlow (16.f, false)); g.drawFittedText (state[k], 150, (int) top + 10, getWidth() - 182, 22, Justification::left, 1, 0.8f);
+                y = (int) top + 40;
+                row ("INSTALLED", installed[k].isEmpty() ? String ("-") : installed[k], col::silver);
+                row ("ON GITHUB", latest[k].isEmpty() ? String ("-") : latest[k] + (latestMsg[k].isNotEmpty() ? "  -  " + latestMsg[k] : String()), col::dim, 13.f);
             }
+            // the shared part
+            const int infoTop = cardTop + numProducts * (cardH + cardGap);
+            card ((float) infoTop, (float) infoH);
+            y = infoTop + 10;
             row ("LAST CHECK", lastCheck, col::dim, 13.f);
             row ("UPDATER", updater, col::dim, 13.f);
             row ("FL STUDIO", flOpen() ? "open (new builds are swapped after FL closes)" : "closed", col::dim, 13.f);
@@ -302,7 +320,7 @@ namespace upd
         }
         void resized() override
         {
-            const int y = 308, h = 30;
+            const int y = cardTop + numProducts * (cardH + cardGap) + infoH + 12, h = 30;
             checkBtn.setBounds (18, y, 150, h); updateBtn.setBounds (176, y, 170, h); autoBtn.setBounds (getWidth() - 18 - 130, y, 130, h);
         }
     private:
@@ -406,6 +424,7 @@ namespace upd
             String all; int worst = 0;
             for (int i = 0; i < numProducts; ++i) if (state[i].isNotEmpty()) { all << (all.isEmpty() ? "" : "   |   ") << products[i].name << ": " << state[i]; worst = jmax (worst, sev[i]); }
             const Colour c[4] { col::green, col::dim, col::amber, col::red };
+            MessageManager::callAsync ([this, k, s, cc = c[severity]] { panel.state[k] = s; panel.stateColour[k] = cc; panel.repaint(); });
             setStatus (all, c[worst]);
         }
         void run() override
@@ -462,15 +481,16 @@ namespace upd
             });
             if (! selfUpdateWanted (remote)) return;
             if (remote == failedSelf) return;                    // (one try per new build: no download every 10 minutes after an error)
-            setStatus ("updating the updater...", col::dim);
+            setUpdaterLine ("updating itself to " + shortId (remote) + "...");
             log ("self-update " + ownBuild() + " -> " + remote);
             const bool showWindow = MessageManager::getInstance()->callFunctionOnMessageThread (
                 [] (void* w) -> void* { return ((Window*) w)->isVisible() ? w : nullptr; }, window.get()) != nullptr;   // (the window stays open after the restart)
             const String err = prepareSelfUpdate (r, showWindow);
-            if (err.isNotEmpty()) { failedSelf = remote; log ("self-update failed: " + err); setStatus ("updater update failed: " + err, col::red); return; }
+            if (err.isNotEmpty()) { failedSelf = remote; log ("self-update failed: " + err); setUpdaterLine ("self-update failed: " + err); return; }
             log ("self-update: restarting");
             MessageManager::callAsync ([] { JUCEApplication::getInstance()->systemRequestedQuit(); });
         }
+        void setUpdaterLine (const String& t) { MessageManager::callAsync ([this, t] { panel.updater = "build " + shortId (ownBuild()) + "  -  " + t; panel.repaint(); }); }
         String failedSelf;
         Panel panel;
         std::unique_ptr<Window> window;
@@ -491,7 +511,7 @@ namespace upd
         {
             if (cmd.contains ("--snapshot"))                       // (development: a PNG of the window, then quit)
             {
-                Panel p; p.status = "4GE: up to date   |   4TUNE: updated (2026-12-03 18:42)"; p.statusColour = col::green;
+                Panel p; p.state[0] = "up to date"; p.stateColour[0] = col::green; p.state[1] = "new build waits for FL Studio to close"; p.stateColour[1] = col::amber;
                 p.installed[0] = "2026-12-03 18:43  -  4GE: faster instance / editor open and close"; p.latest[0] = "2026-12-03 18:43"; p.latestMsg[0] = "4GE: faster instance / editor open and close";
                 p.installed[1] = "2026-12-03 18:42  -  4GE: faster instance / editor open and close"; p.latest[1] = "2026-12-03 18:42"; p.latestMsg[1] = "4GE: faster instance / editor open and close";
                 p.lastCheck = "20:01:12"; p.setAuto (true);

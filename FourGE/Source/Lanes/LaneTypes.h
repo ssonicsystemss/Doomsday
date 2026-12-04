@@ -54,7 +54,7 @@ namespace fge::lanes
             { "SCREECH",         { nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
             { "SAMPLES + LAYERS",{ nullptr, nullptr, nullptr, nullptr }, { nullptr }, 500.f },
             // the RE4GE reverse bass (owner 2026-12-04): one beat after the kick on the BPM grid (rb_length), its own envelope / pitch / unison / drive / sub
-            { "REVERSE BASS",  { "rb_", nullptr, nullptr, nullptr }, { "rb_delay", "rb_swell", "rb_curve", "rb_pitch_amt", "rb_drive", "rb_bite", "rb_sub", "rb_width" }, 400.f },
+            { "REVERSE BASS",  { "rb_", nullptr, nullptr, nullptr }, { "rb_delay", "rb_swell", "rb_curve", "rb_pitch_amt", "rb_drive", "rb_bite", "rb_sub", "rb_b_level" }, 400.f },
         }};
         return t;
     }

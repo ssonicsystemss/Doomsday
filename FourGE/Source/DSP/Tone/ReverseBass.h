@@ -9,6 +9,9 @@
 //    SOURCE    SAW <-> PULSE (WAVE) with a PHASE WARP (BEND / SQUEEZE / SYNC / MIRROR), TUNE (+12 = an octave over the note)
 //    UNISON    3 / 5 / 7 voices: the centre voice + detuned copies (own pattern + slow drift per side) -> WIDTH only above 350 Hz
 //    TONE      DRIVE (tube-like, ASYM) blended into a hard CLIP, BITE bell (~2 kHz, the owner likes it bright), HIGH CUT
+//    LAYER 2   BASS (owner 2026-12-04 "2 layer powinien miec basowy"): a warm bass on the NOTE under the main layer - SINE / TRIANGLE /
+//              SAW / SQUARE, its own PITCH (st over the note, FOLLOW = how much of the main pitch movement it takes), DRIVE, TONE (low-pass),
+//              LEVEL (-60 dB = off); the same beat envelope, mono (the centre), above the SUB CUT like the main layer
 //    SUB       a clean sine on the NOTE (folded into 40-100 Hz, never the TUNE octave), the bass is crossed over above SUB CUT
 //              (Linkwitz-Riley 24 dB) - the low end is mono and clean; SUB -60 dB = off (then nothing is cut).
 //  Pure DSP: settings are plain values (the lane cooks them per block); prepare() / reset() never allocate.
@@ -33,6 +36,7 @@ namespace fge::dsp::revbass
         int voices = 5; float detuneCt = 18.f, width = 0.6f;
         float driveDb = 15.f, asym = 0.3f, clip = 0.65f, biteDb = 8.f, biteHz = 2000.f, highCut = 16000.f;
         float subDb = -4.f, subCut = 120.f;
+        float bDb = -6.f; int bWave = 2; float bSt = 0.f, bDriveDb = 6.f, bTone = 400.f, bFollow = 1.f;   // LAYER 2 = BASS
     };
 
     // the envelope 0..1 at ms on the lane (before smoothing), shared with the GUI / tests
@@ -78,9 +82,9 @@ namespace fge::dsp::revbass
         void prepare (double rate) { fs = rate; reset(); }
         void reset()
         {
-            pc = 0.0; amp = 0.f; subPh = 0.0;
+            pc = 0.0; amp = 0.f; subPh = 0.0; bPh = 0.0;
             seed (uL, 1); seed (uR, 2);
-            for (auto* b : { &dcL, &dcR, &biteL, &biteR, &hc1L, &hc2L, &hc1R, &hc2R, &xo1L, &xo2L, &xo1R, &xo2R, &sh1, &sh2 }) b->clear();
+            for (auto* b : { &dcL, &dcR, &biteL, &biteR, &hc1L, &hc2L, &hc1R, &hc2R, &xo1L, &xo2L, &xo1R, &xo2R, &sh1, &sh2, &bLp1, &bLp2, &bXo1, &bXo2, &bDc }) b->clear();
         }
         // per block: the coefficients (cheap) - call before process() whenever the settings may have changed
         void cook (const Settings& s)
@@ -93,6 +97,9 @@ namespace fge::dsp::revbass
             if (hcOn) { for (auto* b : { &hc1L, &hc1R }) b->lp (fs, s.highCut, 0.5412); for (auto* b : { &hc2L, &hc2R }) b->lp (fs, s.highCut, 1.3066); }
             if (xoOn) for (auto* b : { &xo1L, &xo2L, &xo1R, &xo2R }) b->hp (fs, s.subCut, 0.7071);     // (2 x Butterworth = Linkwitz-Riley 24)
             sh1.hp (fs, 350.0, 0.7071); sh2.hp (fs, 350.0, 0.7071);
+            bG = s.bDb <= -59.9f ? 0.f : std::pow (10.f, s.bDb / 20.f); bDrive = std::pow (10.f, s.bDriveDb / 20.f);
+            bLp1.lp (fs, s.bTone, 0.5412); bLp2.lp (fs, s.bTone, 1.3066); bDc.hp (fs, 5.0, 0.7071);
+            if (xoOn) { bXo1.hp (fs, s.subCut, 0.7071); bXo2.hp (fs, s.subCut, 0.7071); }
             ampC = (float) (1.0 - std::exp (-1.0 / (0.0005 * fs)));
         }
         // one sample at ms on the lane, note = the lane's note (Hz) -> x / y (left / right)
@@ -101,7 +108,7 @@ namespace fge::dsp::revbass
             const float target = envAt (s, ms);
             amp += (target - amp) * ampC;
             const float d0 = s.delay * std::max (20.f, s.lenMs);
-            if (ms < d0) { pc = 0.0; subPh = 0.0; seed (uL, 1); seed (uR, 2); }          // PHASE RESET: every beat starts the same
+            if (ms < d0) { pc = 0.0; subPh = 0.0; bPh = 0.0; seed (uL, 1); seed (uR, 2); }          // PHASE RESET: every beat starts the same
             if (amp < 1.0e-5f && target <= 0.f) { x = y = 0.f; return; }
             const float st = pitchAt (s, ms);
             const double hz = std::clamp ((double) noteHz * std::exp2 (st / 12.0), 5.0, fs * 0.45), dt = hz / fs;
@@ -136,7 +143,26 @@ namespace fge::dsp::revbass
                 subPh += sh / fs; subPh -= std::floor (subPh);
                 sub = (float) std::sin (6.283185307179586 * subPh) * amp * subG * 0.7f;
             }
-            x = 0.6f * (m + sd) + sub; y = 0.6f * (m - sd) + sub;
+            // LAYER 2 = BASS: on the note (+ its PITCH), FOLLOW of the main pitch movement, DRIVE -> TONE -> above the SUB CUT, mono
+            float bass = 0.f;
+            if (bG > 0.f)
+            {
+                const double bh = std::clamp ((double) noteHz * std::exp2 ((s.bSt + s.bFollow * (st - s.tuneSt)) / 12.0), 5.0, fs * 0.45), bdt = bh / fs;
+                bPh += bdt; bPh -= std::floor (bPh);
+                float v;
+                switch (s.bWave)
+                {
+                    case 0:  v = (float) std::sin (6.283185307179586 * bPh); break;
+                    case 1:  v = (float) (bPh < 0.5 ? 4.0 * bPh - 1.0 : 3.0 - 4.0 * bPh); break;
+                    case 3:  v = (float) ((bPh < 0.5 ? 1.0 : -1.0) + doomsday::dsp::polyBlep ((float) bPh, (float) bdt) - doomsday::dsp::polyBlep (doomsday::dsp::wrap01 ((float) (bPh + 0.5)), (float) bdt)); break;
+                    default: v = (float) (2.0 * bPh - 1.0 - doomsday::dsp::polyBlep ((float) bPh, (float) bdt)); break;
+                }
+                v = std::tanh (v * amp * bDrive) / std::max (0.3f, std::tanh (bDrive));
+                v = bLp2.tick (bLp1.tick (bDc.tick (v)));
+                if (xoOn) v = bXo2.tick (bXo1.tick (v));
+                bass = v * bG * 0.6f;
+            }
+            x = 0.6f * (m + sd) + sub + bass; y = 0.6f * (m - sd) + sub + bass;
         }
 
     private:
@@ -198,10 +224,10 @@ namespace fge::dsp::revbass
             return o;
         }
 
-        double fs = 192000.0, pc = 0.0, subPh = 0.0;
+        double fs = 192000.0, pc = 0.0, subPh = 0.0, bPh = 0.0;
         std::array<double, maxUni> uL {}, uR {};
-        float amp = 0.f, ampC = 0.01f, driveG = 1.f, bias = 0.f, subG = 0.f;
+        float amp = 0.f, ampC = 0.01f, driveG = 1.f, bias = 0.f, subG = 0.f, bG = 0.f, bDrive = 1.f;
         bool xoOn = false, biteOn = false, hcOn = false;
-        bq::Biquad dcL, dcR, biteL, biteR, hc1L, hc2L, hc1R, hc2R, xo1L, xo2L, xo1R, xo2R, sh1, sh2;
+        bq::Biquad dcL, dcR, biteL, biteR, hc1L, hc2L, hc1R, hc2R, xo1L, xo2L, xo1R, xo2R, sh1, sh2, bLp1, bLp2, bXo1, bXo2, bDc;
     };
 }

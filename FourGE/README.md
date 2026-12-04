@@ -14,7 +14,10 @@ Reverse bass z RE4GE jest teraz **typem lane** w 4GE: **+ Add lane → REVERSE**
 - Źródło SAW ↔ PULSE (**WAVE**) + **PHASE WARP** (BEND / SQUEEZE / SYNC / MIRROR), **UNISON** 1 / 3 / 5 / 7 + **DETUNE**, **WIDTH** tylko powyżej 350 Hz.
 - **DRIVE** + **ASYM** + **CLIP**, **BITE** (bell ~2 kHz, jasno – tak jak lubisz), **HIGH CUT**.
 - **SUB**: czysty sinus na nucie (40–100 Hz, bez oktawy z TUNE), bas odcięty nad nim (**SUB CUT**) – dół mono i czysty. SUB −60 dB = wyłączony.
-- 8 gałek na panelu lane: DELAY, SWELL, CURVE, PITCH AMT, DRIVE, BITE, SUB, WIDTH; reszta w **All settings**.
+- **LAYER 2 = BASS** (Twoja uwaga: „reverse powinien mieć 2 layer basowy”): ciepły bas na nucie pod głównym reverse'em, na tej samej obwiedni,
+  w środku (mono): **BASS LAYER LEVEL** (−60 dB = wyłączony, domyślnie −6 dB), **WAVE** (SINE / TRIANGLE / SAW / SQUARE), **PITCH** (półtony od nuty),
+  **FOLLOW** (ile ruchu pitchu głównej warstwy bierze), **DRIVE**, **TONE** (low-pass, domyślnie 400 Hz). Gra nad SUB CUT, więc nie gryzie się z subem.
+- 8 gałek na panelu lane: DELAY, SWELL, CURVE, PITCH AMT, DRIVE, BITE, SUB, BASS LAYER; reszta (też WIDTH) w **All settings**.
 - Pod reverse bassem kick powinien być krótki (~170–200 ms). Sekwencera z RE4GE tu nie ma (na razie niepotrzebny).
 
 ## KICK VARIATION – projektowanie kolejnych wersji kicka (2026-11-20/21)

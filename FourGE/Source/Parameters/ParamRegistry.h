@@ -1130,7 +1130,14 @@ namespace fge
     F (rbBiteHz,    "rb_bite_hz",    "Reverse Bite Freq",    Unit::Hz,  500.0f, 6000.0f, 2000.0f, 2000.0f, FMod) \
     F (rbHighCut,   "rb_highcut",    "Reverse High Cut",     Unit::Hz, 1000.0f, 20000.0f, 16000.0f, 5000.0f, FMod) \
     F (rbSub,       "rb_sub",        "Reverse Sub",          Unit::Db,  -60.0f,   6.0f,  -4.0f,   0.0f,   FMod) \
-    F (rbSubCut,    "rb_sub_cut",    "Reverse Sub Cut",      Unit::Hz,   60.0f, 300.0f, 120.0f, 120.0f,   FMod)
+    F (rbSubCut,    "rb_sub_cut",    "Reverse Sub Cut",      Unit::Hz,   60.0f, 300.0f, 120.0f, 120.0f,   FMod) \
+    /* REVERSE BASS - LAYER 2 = BASS (owner 2026-12-04: "reverse jeszcze 2 layer powinien miec basowy"): a warm bass on the note under the main layer */ \
+    F (rbBLevel,    "rb_b_level",    "Reverse Bass Layer Level", Unit::Db, -60.0f,  6.0f,  -6.0f,   0.0f,   FMod) \
+    C (rbBWave,     "rb_b_wave",     "Reverse Bass Layer Wave",  lsWaves, 2, FNone) \
+    F (rbBOct,      "rb_b_oct",      "Reverse Bass Layer Pitch", Unit::Semi, -24.0f, 24.0f, 0.0f,   0.0f,   FMod) \
+    F (rbBDrive,    "rb_b_drive",    "Reverse Bass Layer Drive", Unit::Db,    0.0f, 24.0f,  6.0f,   0.0f,   FMod) \
+    F (rbBTone,     "rb_b_tone",     "Reverse Bass Layer Tone",  Unit::Hz,   80.0f, 3000.0f, 400.0f, 400.0f, FMod) \
+    F (rbBFollow,   "rb_b_follow",   "Reverse Bass Layer Pitch Follow", Unit::Pct, 0.0f, 1.0f, 1.0f,  0.0f,   FMod)
     // ---- APPEND NEW MODULES BELOW (module 03 ...) - never insert above
 
     // one LANE slot (LANES_REWORK.md 3): TYPE / ON / MUTE / SOLO / START / LENGTH / LEVEL / PAN / ADSR (relative to the lane) / PITCH /

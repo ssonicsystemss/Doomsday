@@ -5208,3 +5208,9 @@ rb_bite_hz
 rb_highcut
 rb_sub
 rb_sub_cut
+rb_b_level
+rb_b_wave
+rb_b_oct
+rb_b_drive
+rb_b_tone
+rb_b_follow

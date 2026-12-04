@@ -166,3 +166,5 @@ Zapisany słowo w słowo (skrót struktury); to jest nadrzędna specyfikacja prz
 - Defaults = the owner's RE4GE preset OWNER - 1 / 2 (BOUNCE -24 st, TUNE +12, ~140 ms late swell, decay to 40 %, TUBE ~15 dB + ASYM 0.3 + CLIP 65 %,
   bell +8 dB at 2 kHz, SYNC warp 0.17) and the 28 % start (LESSONS).
 - Templates: REVERSE (default / later 38 % / clean). Test: "LANES: REVERSE BASS ..." + `lanes_reverse_bass_150bpm(_solo).wav`, `gui_lanes_reverse_bass.png`.
+- LAYER 2 = BASS (owner 2026-12-04 "reverse jeszcze 2 layer powinien miec basowy"): `rb_b_level / wave / oct / drive / tone / follow`, a warm mono bass on the
+  note under the main layer, same envelope, drive -> low-pass -> above the SUB CUT; QUICK knob 8 = BASS LAYER LEVEL (WIDTH moved to All settings).

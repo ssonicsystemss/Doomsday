@@ -278,6 +278,7 @@ namespace fge::dsp::lanes
                     s.voices = nv[std::clamp (w.idx (P::rbVoices), 0, 3)]; s.detuneCt = w[P::rbDetune]; s.width = w[P::rbWidth];
                     s.driveDb = w[P::rbDrive]; s.asym = w[P::rbAsym]; s.clip = w[P::rbClip]; s.biteDb = w[P::rbBite]; s.biteHz = w[P::rbBiteHz]; s.highCut = w[P::rbHighCut];
                     s.subDb = w[P::rbSub]; s.subCut = w[P::rbSubCut];
+                    s.bDb = w[P::rbBLevel]; s.bWave = w.idx (P::rbBWave); s.bSt = w[P::rbBOct]; s.bDriveDb = w[P::rbBDrive]; s.bTone = w[P::rbBTone]; s.bFollow = w[P::rbBFollow];
                     l.rb.cook (s);
                     break;
                 }

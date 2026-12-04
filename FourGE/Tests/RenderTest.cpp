@@ -464,6 +464,7 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             p.setCurrentProgram (k);
         }
         else if (String (argv[3]) != "-" && ! p.loadUserPresetFile (File (argv[3]))) { printf ("!! preset not loaded\n"); return 1; }
+        p.keyShift.store (std::getenv ("FGE_KEYSHIFT") ? String (std::getenv ("FGE_KEYSHIFT")).getIntValue() : 24);   // as a new instance in FL (the test MIDIs are written for it)
         const double bpm = argc > 5 ? String (argv[5]).getDoubleValue() : 150.0;
         for (int i = 6; i < argc; ++i)                                         // LANES: "+TYPE" adds a lane, "L<k>.<id>=v" sets the k-th lane's engine value (k from 1)
         {
@@ -723,6 +724,23 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
         GeProcessor p;
         check ((int) p.getParameters().size() == P::count, "REGISTRY: the APVTS has every parameter, in registry order",
                String (p.getParameters().size()));
+    }
+
+    // ---------------------------------------------------------------- KEYBOARD SHIFT (owner 2026-12-04: "aktualne C2 powinno grac na C4")
+    {
+        GeProcessor a, b; a.keyShift.store (24); b.keyShift.store (0);
+        const auto oa = hitProc (a, { { 0, MidiMessage::noteOn (1, 31 + 24, 1.f) } }, 0.5);
+        const auto ob = hitProc (b, { { 0, MidiMessage::noteOn (1, 31, 1.f) } }, 0.5);
+        const double d = diff (oa, ob) / (rms (ob) + 1.0e-12);
+        MemoryBlock mb; a.getStateInformation (mb);
+        GeProcessor c; c.keyShift.store (0); c.setStateInformation (mb.getData(), (int) mb.getSize());     // a new project keeps its shift
+        auto tree = ValueTree::fromXml (*AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()));
+        tree.removeProperty ("keyShift", nullptr);                                                       // a project saved before the shift
+        MemoryBlock old; AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+        GeProcessor o; o.keyShift.store (24); o.setStateInformation (old.getData(), (int) old.getSize());
+        check (peak (ob) > 0.01f && d < 1.0e-3 && c.keyShift.load() == 24 && o.keyShift.load() == 0,
+               "KEYBOARD SHIFT: a key 2 octaves up plays the old note, saved with the project, old projects keep their pitch",
+               String (d, 6) + " " + String (c.keyShift.load()) + " " + String (o.keyShift.load()));
     }
 
     // ---------------------------------------------------------------- LANES (owner 2026-11-28, LANES_REWORK.md): the patch = independent lanes
@@ -3781,6 +3799,16 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             const auto rf = kv::VariationWorker::process (*qf);
             kv::accept (p, rf);
             int zaag = 0; for (auto& v : p.kvWork.versions) zaag += v.idx (P::tailEngine) == 2 ? 1 : 0;
+            // LOCK (owner 2026-12-04): V5 locked -> the next NEW KICK keeps V5 at its place, the other 6 are new
+            bool lockOk = false;
+            {
+                const auto before = p.kvWork.versions; p.kvWork.locked[4] = true;
+                auto ql = kv::makeRequest (p, true); const bool sent = ql->locked.size() == 1;
+                kv::accept (p, kv::VariationWorker::process (*ql));
+                int fresh = 0; for (size_t i = 0; i < p.kvWork.versions.size(); ++i) if (i != 4) fresh += p.kvWork.versions[i].v != before[i].v ? 1 : 0;
+                lockOk = sent && p.kvWork.versions.size() == 7 && p.kvWork.versions[4].v == before[4].v && p.kvWork.locked[4] && fresh == 6 && p.kvWork.waveHi.size() == 8;
+                p.kvWork.locked[4] = false;
+            }
             // HUMANIZE: two hits differ, 0 = identical (the engine, per hit)
             auto hits = [&] (float h)
             {
@@ -3798,11 +3826,11 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
             };
             const double h0 = hits (0.f), h1 = hits (1.f);
             check (keep && same && differ && anyDealt && seven && noteOk && keepOk && brighter && notCopies && picked && undone && back && between
-                       && rf.picked.size() == 7 && zaag >= 4 && h1 > h0 * 2.0 + 1.0e-3,
-                   "KICK VARIATION: KEEP (knobs + measured), the note locked, TAIL BRIGHTER measured, ANY dealt both ways, 7 different picks, pick / undo / morph / back, NEW KICK IN STYLE, HUMANIZE per hit",
+                       && rf.picked.size() == 7 && zaag >= 4 && h1 > h0 * 2.0 + 1.0e-3 && lockOk,
+                   "KICK VARIATION: KEEP (knobs + measured), the note locked, TAIL BRIGHTER measured, ANY dealt both ways, 7 different picks, pick / undo / morph / back, NEW KICK IN STYLE, a LOCKED version stays, HUMANIZE per hit",
                    String (r.passed) + " of " + String (r.tried) + " passed" + (r.relaxed ? " (relaxed)" : "") + ", " + String (ms / 1000.0, 1) + " s; rejects: "
                        + r.rejects.joinIntoString (", ").substring (0, 160) + "; zaag tails " + String (zaag) + "/7; humanize " + String (h0, 4) + " -> " + String (h1, 3)
-                       + (noteOk ? "" : " NOTE!") + (keepOk ? "" : " KEEP!") + (brighter ? "" : " BRIGHT!") + (notCopies ? "" : " COPIES!") + (anyDealt ? "" : " ANY!"));
+                       + (noteOk ? "" : " NOTE!") + (keepOk ? "" : " KEEP!") + (brighter ? "" : " BRIGHT!") + (notCopies ? "" : " COPIES!") + (anyDealt ? "" : " ANY!") + (lockOk ? "" : " LOCK!"));
         }
         // part 2 - VARIANT RANDOMIZER: styles keep their ranges, seed repeatable, locks, level matched, one undo step, regenerate
         {
@@ -6117,6 +6145,7 @@ static int __attribute__ ((noinline)) realMain (int argc, char** argv)
 
 int main (int argc, char** argv)                                              // (small: the test body's frame is bigger than a default stack)
 {
+    GeProcessor::defaultKeyShift.store (0);                                    // the tests' MIDI notes are SOUND notes (31 = G1 49 Hz); KEYBOARD SHIFT is tested on its own
    #if JUCE_LINUX
     {   // (the processor is ~1.6 MB and many tests hold several on the stack: run with a 1 GB stack - re-exec once with the raised limit)
         struct rlimit rl {};

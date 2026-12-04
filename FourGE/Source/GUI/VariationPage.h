@@ -39,7 +39,7 @@ namespace fge::gui
             freshBtn.onClick = [this] { worker.submit (fge::kv::makeRequest (proc, true)); syncMorph(); repaint(); };
             addAndMakeVisible (freshBtn);
             mutateBtn.getProperties().set ("primary", true);
-            mutateBtn.setTooltip ("MUTATE: 7 new versions of the BASE, made by its DNA (KEEP / EVOLVE + direction / FREE) and VARIATION. Your sound does not change until you click a version.");
+            mutateBtn.setTooltip ("MUTATE: 7 new versions of the BASE, made by its DNA (KEEP / EVOLVE + direction / FREE) and VARIATION. Your sound does not change until you click a version. A LOCKED version (the padlock on its tile) stays.");
             mutateBtn.onClick = [this] { worker.submit (fge::kv::makeRequest (proc, false)); syncMorph(); repaint(); };
             addAndMakeVisible (mutateBtn);
             variation.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -94,6 +94,7 @@ namespace fge::gui
         // (tests) the tile at a version index (-1 = BASE)
         juce::Rectangle<int> tileBounds (int v) const { return tile[(size_t) juce::jlimit (0, 7, v + 1)]; }
         juce::Button& mutateButton() { return mutateBtn; }
+        juce::Rectangle<int> lockBounds (int tileIndex) const { const auto t = tile[(size_t) juce::jlimit (0, 7, tileIndex)]; return { t.getRight() - 26, t.getY() + 8, 16, 18 }; }
         juce::Button& newKickButton() { return freshBtn; }
         bool working() const { return worker.busy(); }
 
@@ -161,7 +162,7 @@ namespace fge::gui
             g.setColour (c.textDim); g.setFont (barlow.withHeight (12.5f));
             g.drawText ("Bar = how far each part is from the BASE now", dnaArea.getX() + 16, dnaArea.getBottom() - 20, dnaArea.getWidth() - 32, 14, juce::Justification::left);
             // ---- VERSIONS
-            title (verArea, "VERSIONS", "Click one to hear it");
+            title (verArea, "VERSIONS", "Click one to hear it - the padlock keeps it at the next MUTATE");
             g.setColour (c.textDim); g.setFont (lnf.head (10.f)); g.drawText ("STYLE", verArea.getX() + 16, 46, 70, 28, juce::Justification::centredLeft);
             g.setFont (barlow.withHeight (13.f));
             g.drawText ("The sound world MUTATE and NEW KICK IN STYLE draw from", verArea.getX() + 86, 78, 420, 18, juce::Justification::centredLeft);
@@ -181,7 +182,8 @@ namespace fge::gui
                 if (i > 0 && exists)
                 {
                     g.setFont (barlow.withHeight (13.f)); g.setColour (c.textDim);
-                    g.drawText (juce::String (juce::roundToInt (w.away[(size_t) i - 1])) + "% away", t.getRight() - 92, t.getY() + 10, 80, 16, juce::Justification::right);
+                    g.drawText (juce::String (juce::roundToInt (w.away[(size_t) i - 1])) + "% away", t.getRight() - 112, t.getY() + 10, 80, 16, juce::Justification::right);
+                    drawLock (g, lockBounds (i).toFloat(), w.locked[(size_t) i - 1], i == hoverTile);
                     g.setColour (c.silver.withAlpha (0.85f));
                     g.drawText (w.labels[i - 1], t.getX() + 12, t.getBottom() - 22, t.getWidth() - 36, 16, juce::Justification::left, true);
                 }
@@ -250,6 +252,8 @@ namespace fge::gui
             if (i < 0) return;
             auto& w = proc.kvWork;
             if (worker.busy()) return;
+            if (i > 0 && i - 1 < (int) w.versions.size() && lockBounds (i).expanded (4).contains (e.getPosition()))   // LOCK: keep this version at the next MUTATE / NEW KICK
+            { w.locked[(size_t) i - 1] = ! w.locked[(size_t) i - 1]; repaint (tile[(size_t) i]); return; }
             if (i == 0) { if (w.hasBase) fge::kv::select (proc, -1); }
             else if (i - 1 < (int) w.versions.size()) fge::kv::select (proc, i - 1);
             else return;
@@ -259,6 +263,21 @@ namespace fge::gui
 
     private:
         struct Row { std::unique_ptr<ChoiceStrip> mode, dir; };
+        void drawLock (juce::Graphics& g, juce::Rectangle<float> r, bool on, bool hover) const
+        {
+            const auto& c = palette();
+            if (! on && ! hover) { g.setColour (c.textDim.withAlpha (0.35f)); }
+            else g.setColour (on ? c.red : c.silver.withAlpha (0.8f));
+            const auto body = r.withTrimmedTop (r.getHeight() * 0.45f);
+            juce::Path shackle;
+            const float sx = body.getX() + body.getWidth() * 0.22f, sw = body.getWidth() * 0.56f, top = r.getY() + 1.f;
+            shackle.startNewSubPath (sx, body.getY());
+            shackle.lineTo (sx, top + sw * 0.5f);
+            shackle.addCentredArc (sx + sw * 0.5f, top + sw * 0.5f, sw * 0.5f, sw * 0.5f, 0.f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi);
+            shackle.lineTo (sx + sw, on ? body.getY() : body.getY() - r.getHeight() * 0.12f);
+            g.strokePath (shackle, juce::PathStrokeType (1.6f));
+            if (on) g.fillRoundedRectangle (body, 2.f); else g.drawRoundedRectangle (body.reduced (0.5f), 2.f, 1.3f);
+        }
         int tileAt (juce::Point<int> p) const { for (int i = 0; i < 8; ++i) if (tile[(size_t) i].contains (p)) return i; return -1; }
         void syncMorph()
         {

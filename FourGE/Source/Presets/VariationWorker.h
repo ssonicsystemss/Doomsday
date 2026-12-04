@@ -117,6 +117,7 @@ namespace fge::kv
             env::Bank bank; Tables tables; dsp::dist::DistData dist;
             fge::lanes::Data lanes;                                          // LANES: the patch's stored lane values (the versions vary the lanes' knobs)
             int note = 31; double seconds = 0.5;
+            std::vector<ParamFrame> locked;                                  // LOCKED versions: they stay; the new ones are picked to differ from them too
         };
         struct Result
         {
@@ -216,16 +217,19 @@ namespace fge::kv
             if (pool.size() < 7) { pool.clear(); for (auto& x : c) pool.push_back (&x); }     // (never an empty page: the best we have)
             std::sort (pool.begin(), pool.end(), [] (Cand* a, Cand* b) { return a->score < b->score; });
             pool.resize (juce::jmax (std::min<size_t> (7, pool.size()), (pool.size() + 1) / 2));
-            // 7 that differ from each other: farthest-point, starting with the best score
+            // 7 that differ from each other (and from the LOCKED versions): farthest-point, starting with the best score
+            std::vector<Probe> lockedP; for (auto& lf : q.locked) lockedP.push_back (probe (render (lf)));
+            const size_t want = (size_t) juce::jmax (0, 7 - (int) q.locked.size());
             std::vector<Cand*> pick;
-            if (! pool.empty()) pick.push_back (pool.front());
-            while (pick.size() < 7 && pick.size() < pool.size())
+            if (! pool.empty() && want > 0 && lockedP.empty()) pick.push_back (pool.front());
+            while (pick.size() < want && pick.size() < pool.size())
             {
                 Cand* best = nullptr; float bestD = -1.f;
                 for (auto* x : pool)
                 {
                     if (std::find (pick.begin(), pick.end(), x) != pick.end()) continue;
                     float dmin = 1.0e9f; for (auto* y : pick) dmin = juce::jmin (dmin, heardDistance (x->p, y->p));
+                    for (auto& lp : lockedP) dmin = juce::jmin (dmin, heardDistance (x->p, lp));
                     dmin -= 0.15f * x->score;
                     if (dmin > bestD) { bestD = dmin; best = x; }
                 }
@@ -323,6 +327,7 @@ namespace fge::kv
         q->bank = p.shapes(); q->tables = p.currentTables(); q->dist = p.distData(); q->note = p.auditionNote;
         q->lanes = p.laneDataNow();
         q->seconds = juce::jlimit (0.25, 1.5, (fge::kickLengthMs (w.base, 150.0) + 60.0) / 1000.0);
+        for (size_t i = 0; i < w.versions.size() && i < w.locked.size(); ++i) if (w.locked[i]) q->locked.push_back (w.versions[i]);
         w.fresh = fresh; w.selected = -1; w.morphB = -1; w.morph = 0.f;
         return q;
     }
@@ -330,10 +335,23 @@ namespace fge::kv
     {
         auto& w = p.kvWork;
         if (r.tag != w.generation) return false;                                      // (an older job)
-        w.versions = r.picked; w.labels = r.labels; w.away.clear();
+        // LOCKED versions keep their tile; the new picks fill the others in order
+        std::vector<ParamFrame> vs; juce::StringArray lb; std::vector<std::vector<float>> lo, hi;
+        lo.push_back (r.waves.empty() ? std::vector<float>() : r.waves[0].lo); hi.push_back (r.waves.empty() ? std::vector<float>() : r.waves[0].hi);
+        size_t nx = 0;
+        for (size_t i = 0; i < 7; ++i)
+        {
+            const bool keep = w.locked[i] && i < w.versions.size();
+            if (keep) { vs.push_back (w.versions[i]); lb.add (w.labels[(int) i]); lo.push_back (i + 1 < w.waveLo.size() ? w.waveLo[i + 1] : std::vector<float>()); hi.push_back (i + 1 < w.waveHi.size() ? w.waveHi[i + 1] : std::vector<float>()); continue; }
+            if (nx >= r.picked.size()) break;
+            vs.push_back (r.picked[nx]); lb.add (r.labels[(int) nx]);
+            lo.push_back (nx + 1 < r.waves.size() ? r.waves[nx + 1].lo : std::vector<float>()); hi.push_back (nx + 1 < r.waves.size() ? r.waves[nx + 1].hi : std::vector<float>());
+            ++nx;
+        }
+        for (size_t i = vs.size(); i < w.locked.size(); ++i) w.locked[i] = false;
+        w.versions = vs; w.labels = lb; w.away.clear();
         for (auto& v : w.versions) w.away.push_back (distance (v, w.base));
-        w.waveLo.clear(); w.waveHi.clear();
-        for (auto& x : r.waves) { w.waveLo.push_back (x.lo); w.waveHi.push_back (x.hi); }
+        w.waveLo = lo; w.waveHi = hi;
         w.tried = r.tried; w.passed = r.passed; w.relaxed = r.relaxed;
         return true;
     }

@@ -173,6 +173,11 @@ public:
     static float slotMin (int slot) { return fge::env::isBipolar (slot) ? -1.f : 0.f; }
     std::atomic<int> auditionNote { 31 };   // the KICK NOTE (G1 in FL = 49 Hz): the drag WAV, EXPORT, the audition, the page scopes (saved, owner 2026-12-01)
     void setKickNote (int n) { auditionNote.store (juce::jlimit (0, 127, n)); }
+    // KEYBOARD SHIFT (owner 2026-12-04: "aktualne C2 powinno grac na C4"): played MIDI notes sound this many semitones lower.
+    // A new instance = 24; a project saved before (no "keyShift" in its state) = 0, so old songs keep their pitch. Saved with the project,
+    // never with a preset (it belongs to the song's piano roll, not the sound). The KICK NOTE (auditionNote) is the sound's own note: not shifted.
+    static inline std::atomic<int> defaultKeyShift { 24 };   // (the offline tests set 0: their notes are sound notes)
+    std::atomic<int> keyShift { defaultKeyShift.load() };
     // ---- LANES (LANES_REWORK.md): the KICK PATCH = up to 16 lanes (message thread; each call = one undo step)
     void laneSetEnv (int slot, int which, const juce::String& shapeText) { undo.beginNewTransaction ("Lane envelope"); fge::lanepatch::setLaneEnv (apvts, slot, which, shapeText, &undo); }
     int laneAddTemplate (int index)       { undo.beginNewTransaction ("Add lane"); return fge::lanepatch::addTemplate (apvts, index, &undo); }

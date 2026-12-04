@@ -108,7 +108,7 @@ namespace fge::gui
 
     void AnalysisPage::rebuildSuggestions()
     {
-        sugg = fge::analysis::suggest (ref, mine, mineFrame);
+        sugg = fge::analysis::suggest (ref, mine, mineFrame, proc.keyShift.load());
         chosen.assign (sugg.size(), false);
         for (size_t i = 0; i < sugg.size(); ++i) chosen[i] = ! sugg[i].changes.empty();
         list.updateContent(); list.repaint();

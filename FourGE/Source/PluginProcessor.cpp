@@ -95,6 +95,10 @@ void GeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         engine.setHostPos (ppq, playing, bar);
     }
     if (pendingAudition.exchange (false)) { engine.cookOnly (f); engine.trigger (auditionNote, 1.f); }
+    if (const int sh = keyShift.load (std::memory_order_relaxed); sh != 0)    // KEYBOARD SHIFT: the played notes, in place (no allocation)
+        for (const auto meta : midi)
+            if (meta.numBytes >= 3 && ((meta.data[0] & 0xE0) == 0x80 || (meta.data[0] & 0xF0) == 0xA0))   // note off / on / poly aftertouch
+                const_cast<uint8*> (meta.data)[1] = (uint8) jlimit (0, 127, (int) meta.data[1] - sh);
     for (const auto meta : midi)                                       // module 09: MIDI LEARN + CC -> macros (applied on the message thread)
     {
         const auto m = meta.getMessage();
@@ -533,6 +537,7 @@ void GeProcessor::storeTouched()
     StringArray ids; for (int i = 0; i < P::count; ++i) if (touched[(size_t) i].load()) ids.add (def (i).id);
     if (ids.isEmpty()) apvts.state.removeProperty ("touched", nullptr); else apvts.state.setProperty ("touched", ids.joinIntoString (","), nullptr);
     apvts.state.setProperty ("kickNote", auditionNote.load(), nullptr);              // the KICK NOTE of the drag WAV / export (saved with the project)
+    apvts.state.setProperty ("keyShift", keyShift.load(), nullptr);                  // KEYBOARD SHIFT (absent = a project from before = 0)
 }
 void GeProcessor::restoreTouched()
 {
@@ -542,7 +547,11 @@ void GeProcessor::restoreTouched()
     for (auto& id : ids) for (int i = 0; i < P::count; ++i) if (id == def (i).id) { touched[(size_t) i].store (true); break; }
 }
 void GeProcessor::getStateInformation (MemoryBlock& d) { storeTouched(); doomsday::PresetIO::getState (apvts, d, currentProgram, presetName); }
-void GeProcessor::setStateInformation (const void* data, int size) { doomsday::PresetIO::setState (*this, apvts, data, size, currentProgram, presetName); restoreTouched(); }
+void GeProcessor::setStateInformation (const void* data, int size)
+{
+    doomsday::PresetIO::setState (*this, apvts, data, size, currentProgram, presetName); restoreTouched();
+    keyShift.store (jlimit (-48, 48, (int) apvts.state.getProperty ("keyShift", 0)));   // a project saved before the shift keeps its pitch
+}
 
 // RANDOM (simple, module 01): musical ranges for the sound-design parameters only - never the mixer / master / mute / solo.
 // The full randomizer (modes / styles / LOCK / seed) is module 09.

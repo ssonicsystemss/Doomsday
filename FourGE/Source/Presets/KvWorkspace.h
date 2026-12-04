@@ -6,6 +6,7 @@
 #include "../Parameters/ParamFrame.h"
 #include <juce_core/juce_core.h>
 #include <vector>
+#include <array>
 
 namespace fge::kv
 {
@@ -23,5 +24,6 @@ namespace fge::kv
         float morph = 0.f;                      // MORPH A (base) -> B (selected version)
         bool fresh = false;                     // the versions = NEW KICK IN STYLE (from scratch), not MUTATE
         uint32_t generation = 0;                // +1 at every MUTATE (the GUI re-renders the thumbnails)
+        std::array<bool, 7> locked {};          // LOCK (owner 2026-12-04: "V5 mi sie podoba, klodeczka, losuje wszystkie poza V5"): kept at its place by MUTATE / NEW KICK
     };
 }

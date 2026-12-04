@@ -48,7 +48,7 @@ namespace fge::analysis
     struct Change { juce::String id; float value; };
     struct Suggestion { juce::String text; std::vector<Change> changes; };   // no changes = information only
 
-    inline std::vector<Suggestion> suggest (const ka::Report& ref, const ka::Report& me, const ParamFrame& f)
+    inline std::vector<Suggestion> suggest (const ka::Report& ref, const ka::Report& me, const ParamFrame& f, int keyShift = 0)   // keyShift: the KEYBOARD SHIFT (the key to press = sound note + shift)
     {
         std::vector<Suggestion> out;
         if (! ref.valid || ! me.valid) return out;
@@ -59,7 +59,7 @@ namespace fge::analysis
         {
             if (f.on (P::coreKeyTrack))
                 out.push_back ({ "The reference sits on " + ka::noteName (ref.endNote) + " (" + juce::String (ref.endHz, 1) + " Hz), your kick on " + ka::noteName (me.endNote)
-                                 + " - play the kick on " + ka::noteName (ref.endNote) + " in the piano roll (PITCH TRACKING is on)", {} });
+                                 + " - play the kick on " + ka::noteName (juce::jlimit (0, 127, ref.endNote + keyShift)) + " in the piano roll (PITCH TRACKING is on)", {} });
             else
                 out.push_back ({ "Tail note " + ka::noteName (me.endNote) + " -> " + ka::noteName (ref.endNote) + ": END " + juce::String (ref.endHz, 1) + " Hz",
                                  { { "pe_end", lim (P::peEnd, ref.endHz) } } });

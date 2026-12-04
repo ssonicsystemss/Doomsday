@@ -1,6 +1,6 @@
 #!/bin/bash
 # THE KICK TEST (owner 2026-11-16): every kick is judged in context - "EVERYBODY SCREAM", 150 BPM:
-#   the bass line = 4GE kicks (everybody_scream_kick.mid, 2026-12-04: on the new keyboard (C4 = the old C2) the kicks one octave lower than before = C1 / D1, owner on the clean mix), the melody = 5CR34M 4LPH4 "SCREECH - Owner 9 evbd scrm"
+#   the bass line = 4GE kicks (everybody_scream_kick.mid, 2026-12-04: EVERY kick on ONE note = D1 (MIDI 50 on the new keyboard, C4 = the old C2) - owner: heavy kicks jumping with the bass line sound like screeches), owner on the clean mix), the melody = 5CR34M 4LPH4 "SCREECH - Owner 9 evbd scrm"
 #   (everybody_scream_melody.mid = the owner's Melo.mid two octaves up), mixed with the melody matched to the kick by RMS.
 # usage: FourGE/Tests/demo/make_demo.sh <4GE preset.4gp | - | "factory:<name>"> <out.mp3> [4GE id=value ...]
 # needs: FourGE + ScreamAlpha RenderTest built (cmake ... -DPROPHECY_BUILD_TESTS=ON), python3 + scipy, ffmpeg

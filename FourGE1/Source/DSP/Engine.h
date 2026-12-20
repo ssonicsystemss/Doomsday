@@ -8,19 +8,27 @@
 // =====================================================================
 #include "../Core/Params.h"
 #include "../Lanes/LaneTiming.h"
-#include "Sources/Sine.h"
+#include "Sources/Sources.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <memory>
 
 namespace g4::dsp
 {
-    // the pitch fall 1 -> 0 over u = 0..1: CURVE 0 = linear, 0.5 = exponential, 1 = very fast
-    inline float pitchFall (float u, float curve)
+    // PITCH ENGINE (spec V2 6.2): the pitch time (FREE / LANE LENGTH / BPM grid) and the semitones at a lane time - the GUI draws the same
+    inline float lanePitchTime (const Frame& f, int k, const timing::Window& w, float beatMs)
     {
-        u = std::clamp (u, 0.f, 1.f);
-        const float k = 0.01f + 9.99f * std::clamp (curve, 0.f, 1.f), e = std::exp (-k);
-        return (std::exp (-k * u) - e) / (1.f - e);
+        using namespace lane;
+        const int sy = f.idx (src (k, PSync));
+        if (sy == 1) return w.openEnd ? std::max (1.f, f[param (k, PTime)]) : std::max (1.f, w.endMs - w.startMs);
+        if (sy >= 2) return timing::gridMs (sy - 2, beatMs);
+        return std::max (1.f, f[param (k, PTime)]);
+    }
+    inline float laneSemis (const Frame& f, int k, float ms, float pitchTime)
+    {
+        using namespace lane;
+        const float pS = f[param (k, PStart)], pE = f[param (k, PEnd)], pR = f[param (k, PRange)];
+        return pE + pR * (pS - pE) * pitchShape (f.idx (src (k, PShape)), ms / pitchTime, f[param (k, PCurve)]);
     }
     inline float midiHz (float note) { return 440.f * std::exp2 ((note - 69.f) / 12.f); }
 
@@ -52,6 +60,8 @@ namespace g4::dsp
                 if (v.active && ! v.fading && v.note == note && v.noteOffMs < 0.f) v.noteOffMs = (float) (v.n * 1000.0 / fs);
         }
         void allOff() { for (auto& v : voices) v.active = false; }
+        // the lanes' samples (set before process(): the processor from its SampleBank, the preview from its copies)
+        std::array<const SampleData*, lane::numSlots> samples {};
 
         // adds nothing: writes the kick into out (2 channels, n host samples)
         void process (const Frame& f, juce::AudioBuffer<float>& out, int start, int n)
@@ -75,7 +85,7 @@ namespace g4::dsp
         }
 
     private:
-        struct LaneState { bool restart = true; SineSource sine; float envLast = 0.f, relFrom = -1.f; };
+        struct LaneState { bool restart = true; SourceState src; float envLast = 0.f, relFrom = -1.f; };
         struct Voice
         {
             bool active = false, fading = false; int note = 33; float vel = 1.f; int64_t n = 0; float noteOffMs = -1.f; int fadeLeft = 0;
@@ -124,24 +134,22 @@ namespace g4::dsp
                 const float gl = g * std::cos ((pan + 1.f) * 0.25f * juce::MathConstants<float>::pi) * 1.41421356f;
                 const float gr = g * std::sin ((pan + 1.f) * 0.25f * juce::MathConstants<float>::pi) * 1.41421356f;
                 const float base = f.idx (param (k, PMode)) == 1 ? midiHz ((float) (f.idx (param (k, Key)) + noteBase)) : midiHz ((float) v.note);
-                const float pS = f[param (k, PStart)], pE = f[param (k, PEnd)], pT = std::max (1.f, f[param (k, PTime)]), pC = f[param (k, PCurve)], pR = f[param (k, PRange)];
+                const float tuneSt = f[src (k, Tune)] + f[src (k, Fine)] * 0.01f;
+                const double shiftRatio = std::exp2 (tuneSt / 12.0);
+                const float pT = lanePitchTime (f, k, w, beatMs);
                 const float a = f[param (k, Attack)], h = f[param (k, Hold)], d = f[param (k, Decay)], su = f[param (k, Sustain)];
-                const int src = f.idx (param (k, Source));
+                const auto sp = SrcParams::from (f, k);
+                const auto* smp = samples[(size_t) k];
                 for (int i = 0; i < N; ++i)
                 {
                     const float ms = (float) ((double) (v.n + i) * msPerSample) - w.startMs;
                     if (ms < 0.f) continue;
-                    if (s.restart) { s.restart = false; s.sine.reset (f[param (k, Phase)] / 360.f); s.envLast = 0.f; s.relFrom = -1.f; }
+                    if (s.restart) { s.restart = false; s.src.reset (sp.phase, 0x9e3779b9u + 7919u * (uint32_t) k); s.envLast = 0.f; s.relFrom = -1.f; }
                     const float e = env (s, ms, w.endMs - w.startMs, a, h, d, su, relMs);
                     if (e <= 0.f && ms > w.endMs - w.startMs) continue;
-                    const float st = pE + pR * (pS - pE) * pitchFall (ms / pT, pC);
+                    const float st = laneSemis (f, k, ms, pT) + tuneSt;
                     const double hz = std::clamp ((double) base * std::exp2 (st / 12.0), 5.0, fs * 0.45);
-                    float x = 0.f;
-                    switch (src)
-                    {
-                        case Sine: x = s.sine.next (hz, fs); break;
-                        default:   x = 0.f;                                         // (909 / BD / HYBRID / NOISE / SAMPLE: stage 3)
-                    }
+                    float x = tick (sp, s.src, hz, shiftRatio, fs, ms, smp);
                     x *= e;
                     float fade = 1.f;
                     if (v.fading) fade = std::max (0, v.fadeLeft - i) / (float) fadeLen();

@@ -8,6 +8,7 @@
 #include "Presets/Patch.h"
 #include "Presets/KickPreview.h"
 #include "Presets/PresetFiles.h"
+#include "Presets/SampleBank.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
@@ -35,14 +36,30 @@ public:
     void setStateInformation (const void*, int) override;
 
     // ---- lane actions (message thread, one undo step each)
-    int laneAdd (int kind = g4::lane::Audio, int source = g4::lane::Sine, const juce::String& name = {}) { step ("Add lane"); return g4::patch::add (apvts, kind, source, name, &undo); }
-    void laneRemove (int slot)                       { step ("Delete lane"); g4::patch::remove (apvts, slot, &undo); }
-    int laneDuplicate (int slot)                     { step ("Duplicate lane"); return g4::patch::duplicate (apvts, slot, &undo); }
+    int laneAdd (int kind = g4::lane::Audio, int source = g4::lane::Sine, const juce::String& name = {})
+    {
+        step ("Add lane");
+        const int k = g4::patch::add (apvts, kind, source, name, &undo);
+        if (k >= 0) samples.clear (k);                                      // (a fresh lane never inherits an old sample of its slot)
+        return k;
+    }
+    void laneRemove (int slot)                       { step ("Delete lane"); g4::patch::remove (apvts, slot, &undo); }   // (the sample stays: undo brings it back)
+    int laneDuplicate (int slot)
+    {
+        step ("Duplicate lane");
+        const int k = g4::patch::duplicate (apvts, slot, &undo);
+        if (k >= 0) samples.set (k, std::const_pointer_cast<g4::samples::Data> (samples.get (slot)));
+        return k;
+    }
     void laneRename (int slot, const juce::String& n){ step ("Rename lane"); g4::patch::rename (apvts, slot, n, &undo); }
     void laneMove (int slot, int pos)                { step ("Move lane"); g4::patch::move (apvts, slot, pos, &undo); }
     void laneSetColour (int slot, uint32_t argb)     { step ("Lane colour"); g4::patch::setColour (apvts, slot, argb, &undo); }
-    void lanesClear()                                { step ("Clear lanes"); g4::patch::clear (apvts, &undo); }
-    void newKick()                                   { step ("New kick"); g4::patch::newKick (apvts, &undo); presetName = "NEW KICK"; }
+    void lanesClear()                                { step ("Clear lanes"); g4::patch::clear (apvts, &undo); samples.clearAll(); }
+    void newKick()                                   { step ("New kick"); g4::patch::newKick (apvts, &undo); samples.clearAll(); presetName = "NEW KICK"; }
+    // a sample file -> the lane (decoded in the background; the lane's SOURCE becomes SAMPLE when it is in)
+    void laneLoadSample (int slot, const juce::File& f, std::function<void (bool, juce::String)> done = {});
+    juce::ValueTree fullState();                                         // parameters + lanes + samples (project / preset)
+    void restoreState (const juce::ValueTree&);
     // ---- presets (message thread; the file work is in Presets/PresetFiles.h)
     bool savePreset (const juce::File& f);
     bool loadPreset (const juce::File& f);
@@ -59,6 +76,7 @@ public:
     std::atomic<int> keyShift { 24 };
     // the output peaks since the GUI last looked (the meters), and the KICK PREVIEW renderer (a background thread)
     std::atomic<float> outPeak[2] { { 0.f }, { 0.f } };
+    g4::samples::Bank samples;
     g4::preview::Worker previewer;
 
 private:

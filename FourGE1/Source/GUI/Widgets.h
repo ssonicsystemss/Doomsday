@@ -175,4 +175,24 @@ namespace g4::ui
             }
         }
     };
+
+    // a small action button (outline pill)
+    class PillButton : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        PillButton (const juce::String& t, const juce::String& tip) : text (t) { setTooltip (tip); }
+        std::function<void()> onClick;
+        void paint (juce::Graphics& g) override
+        {
+            auto b = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (C::control); g.fillRoundedRectangle (b, 5.f);
+            g.setColour (isMouseOver() ? C::faint : C::controlEdge); g.drawRoundedRectangle (b, 5.f, 1.f);
+            g.setFont (mi (8.5f)); g.setColour (C::text2); g.drawText (text, b, juce::Justification::centred, false);
+        }
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        void mouseUp (const juce::MouseEvent& e) override { if (onClick && getLocalBounds().contains (e.getPosition())) onClick(); }
+    private:
+        juce::String text;
+    };
 }

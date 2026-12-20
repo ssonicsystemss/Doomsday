@@ -168,7 +168,7 @@ int main (int argc, char** argv)
         StringArray dead;
         for (int fld = 0; fld < lane::NumFields; ++fld)
         {
-            if (fld == lane::FKind || fld == lane::Source) continue;           // (KIND: structure; SOURCE: stage 3 brings 909 / BD / HYBRID / NOISE / SAMPLE)
+            if (fld == lane::FKind || fld == lane::Source) continue;           // (KIND: structure; SOURCE: the SOURCES tests)
             const int idx = lane::param (0, fld);
             const auto& d = def (idx);
             float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
@@ -189,6 +189,160 @@ int main (int argc, char** argv)
         }
         check (dead.isEmpty(), "LANE: every lane control changes the sound (min vs max)", dead.joinIntoString (", "));
     }
+    // ================= STAGE 3: SOUND ENGINES + PITCH ENGINE =================
+    auto bandEnergy = [] (const AudioBuffer<float>& b, double fromMs, double lenMs, double loHz, double hiHz)
+    {
+        // energy in a band by a plain DFT over the window (fine for tests)
+        const int a = (int) (fromMs * SR / 1000.0), n = (int) (lenMs * SR / 1000.0);
+        double e = 0;
+        for (double hz = loHz; hz <= hiHz; hz *= 1.06)
+        {
+            double re = 0, im = 0;
+            for (int i = 0; i < n && a + i < b.getNumSamples(); ++i) { const double w = 0.5 - 0.5 * std::cos (6.283185307 * i / n), x = b.getSample (0, a + i) * w; re += x * std::cos (6.283185307 * hz * i / SR); im += x * std::sin (6.283185307 * hz * i / SR); }
+            e += re * re + im * im;
+        }
+        return e;
+    };
+    auto srcLane = [] (G4Processor& q, int type, float len = 300.f)
+    {
+        const int k = q.laneAdd (lane::Audio, type);
+        q.setP (lid (k, "length"), len); q.setP (lid (k, "level"), -6.f);
+        return k;
+    };
+    // every source sounds; SINE / 909 / BD sit on the note
+    {
+        String info; bool ok = true;
+        for (int t = 0; t <= lane::Noise; ++t)
+        {
+            G4Processor q; srcLane (q, t);
+            const auto o = render (q, hit, 0.4);
+            const double r = rms (o, 20, 200), f = pitchAt (o, 60, 200);
+            const bool tonal = t == lane::Sine || t == lane::Tr909 || t == lane::Bd;
+            const bool good = r > 0.05 && (! tonal || std::abs (f - 55.0) < 2.0);
+            if (! good) ok = false;
+            info << Choices::sources()[t] << " " << String (r, 2) << (tonal ? " @" + String (f, 1) : String()) << "  ";
+        }
+        check (ok, "SOURCES: SINE / 909 / BD / HYBRID / NOISE sound (the tonal ones on the note)", info);
+    }
+    // 909 has the attack click (more top in the first 2 ms than a SINE); BD TONE adds overtones
+    {
+        G4Processor a; srcLane (a, lane::Sine);  const auto ra = render (a, hit, 0.2);
+        G4Processor b; srcLane (b, lane::Tr909); const auto rb = render (b, hit, 0.2);
+        const double ea = bandEnergy (ra, 0, 3, 2000, 9000), eb = bandEnergy (rb, 0, 3, 2000, 9000);
+        G4Processor c; { const int k = srcLane (c, lane::Bd); c.setP (lid (k, "tone"), 0.f); } const auto rc = render (c, hit, 0.3);
+        G4Processor d; { const int k = srcLane (d, lane::Bd); d.setP (lid (k, "tone"), 1.f); } const auto rd = render (d, hit, 0.3);
+        const double h2c = bandEnergy (rc, 60, 150, 100, 120) / bandEnergy (rc, 60, 150, 50, 60), h2d = bandEnergy (rd, 60, 150, 100, 120) / bandEnergy (rd, 60, 150, 50, 60);
+        check (eb > ea * 20.0 && h2d > h2c * 10.0, "SOURCES: 909 CLICK = the attack top, BD TONE = overtones",
+               "click x" + String (eb / std::max (1e-12, ea), 0) + ", 2nd x" + String (h2d / std::max (1e-12, h2c), 0));
+    }
+    // NOISE: WHITE is broad, TONAL sits on the pitch (TUNE +24 = 220 Hz), SNARE = drum modes + noise
+    {
+        G4Processor a; { const int k = srcLane (a, lane::Noise); a.setP (lid (k, "noise_width"), 0.f); a.setP (lid (k, "noise_freq"), 18000.f); } const auto ra = render (a, hit, 0.3);
+        G4Processor b; { const int k = srcLane (b, lane::Noise); b.setP (lid (k, "noise_type"), 3.f); b.setP (lid (k, "noise_width"), 0.8f); b.setP (lid (k, "tune"), 24.f); } const auto rb = render (b, hit, 0.3);
+        const double wLo = bandEnergy (ra, 50, 150, 200, 800), wHi = bandEnergy (ra, 50, 150, 3000, 12000);
+        const double tOn = bandEnergy (rb, 50, 150, 200, 240), tOff = bandEnergy (rb, 50, 150, 600, 2000);
+        const double tOct = bandEnergy (rb, 50, 150, 420, 470);
+        check (wHi > wLo * 0.3 && wHi < wLo * 3.0 && tOn > tOff * 3.0 && tOn > tOct * 3.0, "SOURCES: NOISE WHITE is flat (broad), TONAL sits on the pitch (+24 st = 220 Hz)",
+               "white hi/lo " + String (wHi / wLo, 2) + ", tonal 220 Hz vs rest x" + String (tOn / tOff, 0) + ", vs 440 Hz x" + String (tOn / tOct, 0));
+    }
+    // the noise is the same every hit + block size independent (a fixed seed per lane)
+    {
+        G4Processor a; srcLane (a, lane::Noise); srcLane (a, lane::Tr909);
+        const Events two { { 0, MidiMessage::noteOn (1, 57, 1.f) }, { (int) (0.5 * SR), MidiMessage::noteOn (1, 57, 1.f) } };
+        const auto r1 = render (a, two, 0.9, 512);
+        G4Processor b; srcLane (b, lane::Noise); srcLane (b, lane::Tr909);
+        const auto r2 = render (b, two, 0.9, 61);
+        AudioBuffer<float> h1 (2, (int) (0.3 * SR)), h2 (2, (int) (0.3 * SR));
+        for (int c = 0; c < 2; ++c) { h1.copyFrom (c, 0, r1, c, 0, h1.getNumSamples()); h2.copyFrom (c, 0, r1, c, (int) (0.5 * SR), h2.getNumSamples()); }
+        const double blk = diffDb (r1, r2), rep = diffDb (h1, h2);
+        check (blk < -100.0 && rep < -60.0, "SOURCES: NOISE / 909 identical every hit and at any block size", "block " + String (blk, 0) + " dB, hit 2 vs 1 " + String (rep, 0) + " dB");
+    }
+    // SAMPLE: a generated WAV (a decaying 110 Hz sine): plays as recorded, TRACK follows the note from ROOT, REVERSE, START, saved in the state
+    {
+        const File wav = outDir.getChildFile ("smp_test.wav");
+        {
+            AudioBuffer<float> b (1, (int) (0.5 * SR));
+            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.8f * std::exp (-(float) i / (0.15f * (float) SR)) * (float) std::sin (6.283185307 * 110.0 * i / SR));
+            wav.deleteFile();
+            WavAudioFormat fmt; std::unique_ptr<AudioFormatWriter> w (fmt.createWriterFor (new FileOutputStream (wav), SR, 1, 24, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        String err; auto d = samples::decode (wav, err);
+        G4Processor q; const int k = srcLane (q, lane::Sample, 400.f); q.samples.set (k, d); q.setP (lid (k, "level"), 0.f);
+        const auto r0 = render (q, hit, 0.45);
+        const double f0 = pitchAt (r0, 20, 150);
+        q.setP (lid (k, "smp_track"), 1.f); q.setP (lid (k, "smp_root"), (float) (45 - noteBase));   // root A2 = 110 Hz, the note A1 -> one octave down
+        const auto r1 = render (q, hit, 0.45);
+        const double f1 = pitchAt (r1, 20, 150);
+        q.setP (lid (k, "smp_track"), 0.f); q.setP (lid (k, "smp_reverse"), 1.f);
+        const auto r2 = render (q, hit, 0.45);
+        const bool revOk = rms (r2, 300, 60) > rms (r2, 20, 60) * 2.0 && rms (r0, 20, 60) > rms (r0, 300, 60) * 2.0;
+        q.setP (lid (k, "smp_reverse"), 0.f); q.setP (lid (k, "smp_start"), 0.5f);
+        const auto r3 = render (q, hit, 0.45);
+        const bool startOk = rms (r3, 20, 60) < rms (r0, 20, 60) * 0.5;
+        MemoryBlock mb; q.getStateInformation (mb);
+        G4Processor z; z.setStateInformation (mb.getData(), (int) mb.getSize());
+        const auto zd = z.samples.get (k);
+        const bool saved = zd != nullptr && zd->x.size() == d->x.size() && std::abs (zd->x[1000] - d->x[1000]) < 1e-6f;
+        check (d != nullptr && std::abs (f0 - 110.0) < 3.0 && std::abs (f1 - 55.0) < 2.0 && revOk && startOk && saved,
+               "SAMPLE: as recorded, TRACK from ROOT, REVERSE, START, saved inside the project",
+               String (f0, 1) + " Hz / track " + String (f1, 1) + " Hz" + (revOk ? "" : " REV!") + (startOk ? "" : " START!") + (saved ? "" : " STATE!"));
+        // the preview renders the sample lane too
+        Frame f; for (int i = 0; i < P::count; ++i) f.v[(size_t) i] = q.apvts.getRawParameterValue (def (i).id)->load();
+        const auto pv = preview::render (f, 26, q.samples.all());
+        float mx = 0.f; for (float v : pv.lanePk[(size_t) k]) mx = std::max (mx, v);
+        check (mx > 0.1f, "SAMPLE: the KICK PREVIEW plays the lane's sample", String (mx, 2));
+    }
+    // PITCH ENGINE: the 4 shapes differ, PITCH SYNC = LANE LENGTH stretches the fall with the lane
+    {
+        auto at = [&] (int shape, int psync, float len)
+        {
+            G4Processor q; const int k = srcLane (q, lane::Sine, len);
+            q.setP (lid (k, "pitch_start"), 36.f); q.setP (lid (k, "pitch_time"), 60.f); q.setP (lid (k, "pitch_shape"), (float) shape); q.setP (lid (k, "pitch_sync"), (float) psync);
+            const auto o = render (q, hit, 0.5);
+            return pitchAt (o, 10, 30);
+        };
+        const double s0 = at (0, 0, 300), s1 = at (1, 0, 300), s2 = at (2, 0, 300), s3 = at (3, 0, 300);
+        const double a = at (0, 1, 150), b = at (0, 1, 400);
+        const bool shapes = std::abs (s0 - s1) > 10 && std::abs (s0 - s2) > 10 && std::abs (s0 - s3) > 10 && s2 > s0;
+        check (shapes && b > a * 1.2, "PITCH: FALL / S-CURVE / SLOW START / TWO STAGE differ, TIME = LANE LENGTH follows the lane",
+               String (s0, 0) + " / " + String (s1, 0) + " / " + String (s2, 0) + " / " + String (s3, 0) + " Hz, sync 150 vs 400 ms: " + String (a, 0) + " vs " + String (b, 0));
+    }
+    // every SOURCE / PITCH ENGINE control changes the sound (in its source)
+    {
+        String err; auto smp = samples::decode (outDir.getChildFile ("smp_test.wav"), err);
+        StringArray dead;
+        for (int fld = 0; fld < lane::NumSrcFields; ++fld)
+        {
+            const int idx = lane::src (0, fld);
+            const auto& d = def (idx);
+            float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+            int type = lane::Sine;
+            switch (fld)
+            {
+                case lane::Click: type = lane::Tr909; break;
+                case lane::HybA: case lane::HybB: case lane::HybMix: type = lane::Hybrid; break;
+                case lane::NoiseType: case lane::NoiseFreq: case lane::NoiseWidth: type = lane::Noise; break;
+                case lane::SmpStart: case lane::SmpTrack: case lane::SmpReverse: case lane::SmpRoot: type = lane::Sample; break;
+                default: break;
+            }
+            if (fld == lane::NoiseFreq) { lo = 200.f; hi = 8000.f; }
+            auto make = [&] (G4Processor& q, float v)
+            {
+                const int k = srcLane (q, type, fld == lane::Click ? 20.f : 250.f);
+                q.setP (lid (k, "pitch_start"), 24.f);
+                if (type == lane::Sample) q.samples.set (k, smp);
+                if (fld == lane::SmpRoot) q.setP (lid (k, "smp_track"), 1.f);
+                if (fld == lane::NoiseWidth) q.setP (lid (k, "noise_type"), 0.f);
+                q.setP (d.id, v);
+            };
+            G4Processor a; make (a, lo); const auto ra = render (a, hit, 0.4);
+            G4Processor b; make (b, hi); const auto rb = render (b, hit, 0.4);
+            if (diffDb (ra, rb) < -30.0) dead.add (d.id);
+        }
+        check (dead.isEmpty(), "SOURCE: every source / pitch engine control changes the sound (min vs max)", dead.joinIntoString (", "));
+    }
+
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
         G4Processor p; const int a = p.laneAdd (lane::Audio, lane::Sine, "SUB"); p.setP (lid (a, "level"), -6.f); p.laneAdd (lane::Audio, lane::Sine, "TAIL"); p.laneMove (1, 0);
@@ -203,7 +357,7 @@ int main (int argc, char** argv)
         G4Processor p;
         p.newKick();
         const auto rows = patch::ordered (p.apvts);
-        check (rows.size() == 5 && patch::name (p.apvts, rows[1]) == "PUNCH", "NEW KICK: TOK / PUNCH / BODY / TAIL / SUB lanes", String ((int) rows.size()) + " lanes");
+        check (rows.size() == 6 && patch::name (p.apvts, rows[1]) == "PUNCH", "NEW KICK: TOK / PUNCH / BODY / TAIL / SUB / CRACK lanes", String ((int) rows.size()) + " lanes");
         p.undo.undo();
         check (patch::ordered (p.apvts).empty(), "NEW KICK: one undo step");
         p.undo.redo();
@@ -212,7 +366,7 @@ int main (int argc, char** argv)
         int lanesWithWave = 0; for (int k : rows) if (! r.lanePk[(size_t) k].empty()) ++lanesWithWave;
         auto ownerAt = [&] (float ms) { const int c = (int) (ms / r.viewMs * preview::cols); return c >= 0 && c < preview::cols ? (int) r.owner[(size_t) c] : -1; };
         const int early = ownerAt (3.f), late = ownerAt (300.f);
-        check (lanesWithWave == 5 && r.lengthMs > 300.f && r.lengthMs < 1500.f && r.viewMs >= r.lengthMs, "PREVIEW: every lane rendered alone, the length of the hit",
+        check (lanesWithWave == 6 && r.lengthMs > 300.f && r.lengthMs < 1500.f && r.viewMs >= r.lengthMs, "PREVIEW: every lane rendered alone, the length of the hit",
                String (lanesWithWave) + " lanes, " + String (r.lengthMs, 0) + " ms (view " + String (r.viewMs, 0) + ")");
         check (early >= 0 && late >= 0 && early != late && (late == rows[3] || late == rows[4]), "PREVIEW: the waveform colour = the loudest lane (front vs tail)",
                (early >= 0 ? patch::name (p.apvts, early) : String ("-")) + " / " + (late >= 0 ? patch::name (p.apvts, late) : String ("-")));
@@ -239,6 +393,7 @@ int main (int argc, char** argv)
             if (i < 2) continue;
             auto* ed = dynamic_cast<G4Editor*> (e.get());
             ed->setSize (ui::Canvas::W, ui::Canvas::H);
+            ed->canvas.selectLane (patch::ordered (p.apvts)[2]);
             for (int t = 0; t < 120; ++t) { ed->canvas.pump(); Thread::sleep (25); }
             ed->canvas.pump();
             auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);

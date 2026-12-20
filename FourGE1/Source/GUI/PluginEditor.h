@@ -32,7 +32,7 @@ namespace g4::ui
         bool red;
     };
 
-    class Canvas : public juce::Component, private juce::Timer
+    class Canvas : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
     {
     public:
         static constexpr int W = 1456, H = 942;
@@ -42,8 +42,12 @@ namespace g4::ui
         void resized() override;
         void mouseDown (const juce::MouseEvent&) override;
         bool keyPressed (const juce::KeyPress&) override;
+        bool isInterestedInFileDrag (const juce::StringArray&) override;
+        void filesDropped (const juce::StringArray&, int x, int y) override;
+        void loadSampleInto (int slot, const juce::File&);
         float uiScale = 0.75f;
         void pump() { timerCallback(); }        // (tests: one refresh now)
+        void selectLane (int slot) { view.select (slot); }
     private:
         void timerCallback() override;
         void structureChanged();
@@ -62,10 +66,11 @@ namespace g4::ui
         MacroPanel macros;
         ProcPanel procPanel;
         MasterPanel master;
-        HeadButton save { "SAVE", false, "SAVE|save the kick as a preset (.4ge)" }, newKick { "NEW KICK", true, "NEW KICK|a fresh kick: TOK / PUNCH / BODY / TAIL / SUB lanes (one undo step)" },
+        HeadButton save { "SAVE", false, "SAVE|save the kick as a preset (.4ge)" }, newKick { "NEW KICK", true, "NEW KICK|a fresh kick: TOK (909) / PUNCH (BD) / BODY (HYBRID) / TAIL (909) / SUB (SINE) / CRACK (NOISE) - one undo step" },
                    gear { "SET", false, "SETTINGS|the keyboard octave, undo / redo" };
         std::unique_ptr<juce::FileChooser> chooser;
-        juce::String sig, info, shownPreset;
+        juce::String sig, info, shownPreset, dockSig;
+        int smpChanges = -1;
         std::vector<float> lastFrame;
         float meter[2] {};
     };

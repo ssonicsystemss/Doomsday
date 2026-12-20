@@ -51,6 +51,7 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) if (auto b = pos->getBpm()) bpm = *b;
     engine.setTempo (bpm);
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, buffer.getNumSamples());
+    for (int k = 0; k < lane::numSlots; ++k) engine.samples[(size_t) k] = samples.audio (k);
     const int shift = keyShift.load (std::memory_order_relaxed);
     int pos = 0;
     for (const auto meta : midi)                                       // split the block at every note (sample-accurate hits)
@@ -71,11 +72,42 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     }
 }
 
-bool G4Processor::savePreset (const File& f)
+void G4Processor::laneLoadSample (int slot, const File& f, std::function<void (bool, String)> done)
+{
+    samples.loadAsync (slot, f, [this, slot, done] (bool ok, String err)
+    {
+        if (ok)
+        {
+            step ("Load sample");
+            patch::setParam (apvts, lane::param (slot, lane::Source), (float) lane::Sample, &undo);
+            if (patch::name (apvts, slot).startsWith ("LANE ")) patch::rename (apvts, slot, samples.name (slot).toUpperCase().substring (0, 12), &undo);
+        }
+        if (done) done (ok, err);
+    });
+}
+
+ValueTree G4Processor::fullState()
 {
     patch::syncTree (apvts);
     auto st = apvts.copyState();
-    st.setProperty ("format", 1, nullptr);
+    st.removeChild (st.getChildWithName ("SAMPLES"), nullptr);
+    st.appendChild (samples.toTree(), nullptr);
+    st.setProperty ("format", 1, nullptr);                                // the 4GE v1.0 state format (versioned separately from 4GE OLD)
+    return st;
+}
+void G4Processor::restoreState (const ValueTree& in)
+{
+    auto t = in.createCopy();
+    samples.fromTree (t.getChildWithName ("SAMPLES"));
+    t.removeChild (t.getChildWithName ("SAMPLES"), nullptr);
+    apvts.replaceState (t);
+    undo.clearUndoHistory();
+}
+
+bool G4Processor::savePreset (const File& f)
+{
+    auto st = fullState();
+    st.removeProperty ("keyShift", nullptr); st.removeProperty ("presetName", nullptr);
     if (! presets::save (st, f)) return false;
     presetName = f.getFileNameWithoutExtension();
     return true;
@@ -85,18 +117,16 @@ bool G4Processor::loadPreset (const File& f)
     auto t = presets::load (f);
     if (! t.isValid() || ! t.hasType (apvts.state.getType())) return false;
     t.removeProperty ("keyShift", nullptr);                               // the keyboard is a user setting, never part of a preset
-    apvts.replaceState (t);
-    undo.clearUndoHistory();
+    restoreState (t);
     presetName = f.getFileNameWithoutExtension();
     return true;
 }
 
 void G4Processor::getStateInformation (MemoryBlock& dest)
 {
-    auto st = apvts.copyState();
+    auto st = fullState();
     st.setProperty ("keyShift", keyShift.load(), nullptr);
     st.setProperty ("presetName", presetName, nullptr);
-    st.setProperty ("format", 1, nullptr);                                // the 4GE v1.0 state format (versioned separately from 4GE OLD)
     if (auto xml = st.createXml()) copyXmlToBinary (*xml, dest);
 }
 void G4Processor::setStateInformation (const void* data, int size)
@@ -107,8 +137,7 @@ void G4Processor::setStateInformation (const void* data, int size)
             auto t = ValueTree::fromXml (*xml);
             keyShift.store (jlimit (-48, 48, (int) t.getProperty ("keyShift", 24)));
             presetName = t.getProperty ("presetName", "INIT").toString();
-            apvts.replaceState (t);
-            undo.clearUndoHistory();
+            restoreState (t);
         }
 }
 

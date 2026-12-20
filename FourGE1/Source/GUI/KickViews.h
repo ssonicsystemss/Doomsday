@@ -79,7 +79,8 @@ namespace g4::ui
                 const auto& f = view.frame; const int k = view.selected;
                 using namespace lane;
                 const auto w = view.window (k);
-                const float pS = f[param (k, PStart)], pE = f[param (k, PEnd)], pT = jmax (1.f, f[param (k, PTime)]), pC = f[param (k, PCurve)], pR = f[param (k, PRange)];
+                const float pS = f[param (k, PStart)], pE = f[param (k, PEnd)], pR = f[param (k, PRange)];
+                const float pT = dsp::lanePitchTime (f, k, w, view.beatMs());
                 const float s0 = pE + pR * (pS - pE);
                 const float lo = jmin (s0, pE), hi = jmax (s0, pE);
                 Path pp; bool first = true;
@@ -87,7 +88,7 @@ namespace g4::ui
                 {
                     const float ms = (float) x / gw * view.viewMs - w.startMs;
                     if (ms < 0.f || ms > w.endMs - w.startMs) continue;
-                    const float st = pE + pR * (pS - pE) * dsp::pitchFall (ms / pT, pC);
+                    const float st = dsp::laneSemis (f, k, ms, pT);
                     const float u = hi - lo < 0.01f ? 0.5f : (st - lo) / (hi - lo);
                     const float y = gr.getY() + h * 0.06f + (1.f - u) * h * 0.86f;
                     if (first) pp.startNewSubPath (gr.getX() + (float) x, y); else pp.lineTo (gr.getX() + (float) x, y);
@@ -174,7 +175,11 @@ namespace g4::ui
             g.setFont (mi (9.5f)); g.setColour (on ? C::text : C::faint);
             g.drawText (view.name (k).toUpperCase(), 27, y + 6, 84, 15, Justification::centredLeft, true);
             g.setFont (ba (11.f)); g.setColour (C::mute);
-            g.drawText (Choices::sources()[f.idx (lane::param (k, lane::Source))], 27, y + 21, 84, 14, Justification::centredLeft, false);
+            const int srcType = f.idx (lane::param (k, lane::Source));
+            const auto smpName = srcType == lane::Sample ? view.proc.samples.name (k) : String();
+            g.drawText (srcType == lane::Sample ? (smpName.isNotEmpty() ? smpName.toUpperCase() : String ("SAMPLE - EMPTY"))
+                                                : srcType == lane::Noise ? Choices::noiseTypes()[f.idx (lane::src (k, lane::NoiseType))] + " NOISE"
+                                                : Choices::sources()[srcType], 27, y + 21, 84, 14, Justification::centredLeft, true);
             const auto bar = levelBar (y);
             g.setColour (C::meter); g.fillRoundedRectangle (bar, 2.f);
             g.setColour (col); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * view.p (lane::param (k, lane::Level))->getValue()), 2.f);

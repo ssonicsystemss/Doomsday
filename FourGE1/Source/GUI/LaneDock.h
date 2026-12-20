@@ -22,7 +22,7 @@ namespace g4::ui
             const auto& f = view.frame; const int k = view.selected;
             const auto w = view.window (k);
             return { w.endMs - w.startMs, f[param (k, Attack)], f[param (k, Hold)], juce::jmax (1.f, f[param (k, Decay)]), f[param (k, Sustain)], juce::jmax (1.f, f[param (k, Release)]),
-                     f[param (k, PStart)], f[param (k, PEnd)], juce::jmax (1.f, f[param (k, PTime)]), f[param (k, PCurve)], f[param (k, PRange)] };
+                     f[param (k, PStart)], f[param (k, PEnd)], dsp::lanePitchTime (f, k, w, view.beatMs()), f[param (k, PCurve)], f[param (k, PRange)] };
         }
         static float amp (const L& l, float ms)
         {
@@ -98,7 +98,7 @@ namespace g4::ui
             for (int i = 0; i <= n; ++i)
             {
                 const float ms = jmin (spanMs(), l.len) * i / n;
-                const float st = l.pE + l.pR * (l.pS - l.pE) * dsp::pitchFall (ms / l.pT, l.pC);
+                const float st = dsp::laneSemis (view.frame, view.selected, ms, l.pT);
                 if (i == 0) pp.startNewSubPath (xOf (ms), ySt (st)); else pp.lineTo (xOf (ms), ySt (st));
             }
             g.setColour (C::text.withAlpha (0.9f)); g.strokePath (pp, PathStrokeType (1.6f));
@@ -149,7 +149,7 @@ namespace g4::ui
                 case HD: ids = { param (k, Decay), param (k, Sustain) }; break;
                 case HR: ids = { param (k, Release) }; break;
                 case HPS: ids = { param (k, PStart) }; break;
-                case HPT: ids = { param (k, PTime), param (k, PEnd) }; break;
+                case HPT: ids = view.frame.idx (src (k, PSync)) == 0 ? std::vector<int> { param (k, PTime), param (k, PEnd) } : std::vector<int> { param (k, PEnd) }; break;
                 default: break;
             }
             for (size_t i = 0; i < ids.size(); ++i) view.begin (ids[i], i == 0 ? juce::String ("Envelope point") : juce::String());
@@ -168,7 +168,7 @@ namespace g4::ui
                 case HD: view.set (param (k, Decay), juce::jlimit (1.f, 4000.f, ms - l.a - l.h)); view.set (param (k, Sustain), juce::jlimit (0.f, 1.f, ampOf (e.position.y))); break;
                 case HR: view.set (param (k, Release), juce::jlimit (1.f, 2000.f, ms - l.len)); break;
                 case HPS: if (l.pR > 0.01f) view.set (param (k, PStart), juce::jlimit (-48.f, 96.f, std::round (l.pE + (stOf (e.position.y) - l.pE) / l.pR))); break;
-                case HPT: view.set (param (k, PTime), juce::jlimit (1.f, 2000.f, ms)); view.set (param (k, PEnd), juce::jlimit (-48.f, 48.f, std::round (stOf (e.position.y)))); break;
+                case HPT: if (view.frame.idx (src (k, PSync)) == 0) view.set (param (k, PTime), juce::jlimit (1.f, 2000.f, ms)); view.set (param (k, PEnd), juce::jlimit (-48.f, 48.f, std::round (stOf (e.position.y)))); break;
                 default: break;
             }
             repaint();
@@ -181,56 +181,118 @@ namespace g4::ui
         std::vector<int> ids;
     };
 
-    class LaneDock : public juce::Component, private juce::AsyncUpdater
+    class LaneDock : public juce::Component
     {
     public:
-        explicit LaneDock (View& v) : view (v), graph (v), source (v.proc), pmode (v.proc), key (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc), pol (v.proc)
+        explicit LaneDock (View& v)
+            : view (v), graph (v), source (v.proc), noiseType (v.proc), hybA (v.proc), hybB (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
+              pmode (v.proc), key (v.proc), pshape (v.proc), psync (v.proc), pol (v.proc), track (v.proc), rev (v.proc)
         {
-            for (auto* c : std::initializer_list<juce::Component*> { &graph, &source, &pmode, &key, &sync, &div, &syncLane, &pol, &tabs }) addAndMakeVisible (c);
-            for (auto& k : knobs) { k = std::make_unique<Knob> (v.proc, 44); addAndMakeVisible (*k); }
-            tabs.items = { "LANE", "PITCH", "AMP" };
+            for (auto* c : pills()) addChildComponent (c);
+            addChildComponent (load);
+            addAndMakeVisible (graph); addAndMakeVisible (tabs);
+            for (auto& k : knobs) { k = std::make_unique<Knob> (v.proc, 44); addChildComponent (*k); }
+            tabs.items = { "SOURCE", "LANE", "PITCH", "AMP" };
             tabs.onChange = [this] (int) { rebind(); };
-            for (auto* c : { &source, &pmode, &sync }) c->onChange = [this] { triggerAsyncUpdate(); };
+            load.onClick = [this] { if (onLoad && view.selected >= 0) onLoad (view.selected); };
         }
+        std::function<void (int)> onLoad;          // (the editor opens the file chooser)
+
+        // the values that change which controls are shown: the editor re-binds the dock when this changes
+        juce::String layoutSig() const
+        {
+            using namespace lane;
+            const int k = view.selected;
+            if (k < 0) return "-";
+            const auto& f = view.frame;
+            return juce::String (k) + "/" + juce::String (tabs.selected) + "/" + juce::String (f.idx (param (k, Source))) + juce::String (f.idx (src (k, HybA))) + juce::String (f.idx (src (k, HybB)))
+                 + juce::String (f.idx (src (k, NoiseType))) + juce::String ((int) f.on (src (k, SmpTrack))) + juce::String (f.idx (param (k, PMode))) + juce::String (f.idx (param (k, Sync)))
+                 + juce::String (f.idx (src (k, PSync))) + "/" + view.proc.samples.name (k);
+        }
+
         void rebind()
         {
             using namespace lane;
             const int k = view.selected;
             const bool has = k >= 0;
-            for (auto* c : std::initializer_list<juce::Component*> { &source, &pmode, &key, &sync, &div, &syncLane, &pol, &tabs, &graph }) c->setVisible (has);
+            for (auto* c : pills()) c->setVisible (false);
+            load.setVisible (false);
             for (auto& kn : knobs) kn->setVisible (false);
+            tabs.setVisible (has); graph.setVisible (has);
             if (! has) { repaint(); return; }
+            const auto& f = view.frame;
             const auto col = view.colour (k);
-            source.set (param (k, Source), {}, "the sound of the lane (909 / BD / HYBRID / NOISE / SAMPLE come in build stage 3)");
-            pmode.set (param (k, PMode), {}, "FOLLOW MIDI = the lane plays the MIDI note, CONSTANT KEY = always the same note");
-            key.set (param (k, Key), {}, "the note of a CONSTANT KEY lane");
-            sync.set (param (k, Sync), "SYNC", "FREE = START + LENGTH in ms, BPM = a grid value, NOTE = until the key is released, LANE = follows another lane");
-            div.set (param (k, SyncDiv), {}, "the grid value of a BPM lane");
-            syncLane.set (param (k, SyncLane), {}, "the lane whose time this lane follows");
-            pol.set (param (k, Polarity), "INV", col, "flips the lane's waveform (phase 180)");
-            key.setVisible (view.frame.idx (param (k, PMode)) == 1);
-            const int sm = view.frame.idx (param (k, Sync));
-            div.setVisible (sm == Bpm); syncLane.setVisible (sm == LaneSync);
-            struct D { int field; const char* label; const char* tip; bool bip; };
+            const int type = f.idx (param (k, Source)), sm = f.idx (param (k, Sync));
+            auto show = [] (juce::Component& c) { c.setVisible (true); };
+            source.set (param (k, Source), {}, "the sound engine of the lane: SINE / 909 / BD / HYBRID / NOISE / SAMPLE"); show (source);
+            struct D { int id; const char* label; const char* tip; bool bip; };
             std::vector<D> d;
-            if (tabs.selected == 0)
+            const auto tuneTip = "shifts the whole lane in semitones (the spec's snare +14 st)";
+            switch (tabs.selected)
             {
-                d = { { Level, "VOL", "the lane's volume", false }, { Pan, "PAN", "left / right", true },
-                      { Start, "START", "when the lane begins on the kick (ms)", false } };
-                if (sm == Free) d.push_back ({ Length, "LEN", "how long the lane plays before its release (ms)", false });
-                if (sm == Bpm)  d.push_back ({ SyncStart, "SYNC %", "where in the grid value the lane begins (RISE 1/4 @ 75 %)", false });
-                d.push_back ({ Phase, "PHASE", "the start phase of the waveform", false });
+                case 0:   // SOURCE
+                {
+                    d = { { src (k, Tune), "TUNE", tuneTip, true }, { src (k, Fine), "FINE", "fine tuning in cents", true } };
+                    const bool hybNoise = type == Hybrid && (f.idx (src (k, HybA)) == HNoise || f.idx (src (k, HybB)) == HNoise);
+                    if (type == Sine)  d.push_back ({ src (k, Tone), "SHAPE", "50 % = a pure sine, left = towards a triangle, right = driven (warmer)", false });
+                    if (type == Tr909) { d.push_back ({ src (k, Tone), "SHAPE", "how much of the 909's rounded triangle + its drive", false }); d.push_back ({ src (k, Click), "CLICK", "the 909 attack click (noise tick + blip)", false }); }
+                    if (type == Bd)    { d.push_back ({ src (k, Tone), "TONE", "the overtones of the drum (0 = a sine, up = knockier)", false }); d.push_back ({ src (k, Click), "CLICK", "the analog knock at the start", false }); }
+                    if (type == Hybrid)
+                    {
+                        hybA.set (src (k, HybA), "A", "the first half of the HYBRID"); show (hybA);
+                        hybB.set (src (k, HybB), "B", "the second half of the HYBRID"); show (hybB);
+                        d.push_back ({ src (k, HybMix), "MIX", "0 = only A, 100 % = only B", false });
+                        if (f.idx (src (k, HybA)) == H909 || f.idx (src (k, HybB)) == H909 || f.idx (src (k, HybA)) == HBd || f.idx (src (k, HybB)) == HBd)
+                            d.push_back ({ src (k, Click), "CLICK", "the 909 / BD click of the hybrid", false });
+                    }
+                    if (type == Noise || hybNoise)
+                    {
+                        noiseType.set (src (k, NoiseType), {}, "WHITE / PINK noise, SNARE (2 drum modes on the pitch + noise), TONAL (noise on the pitch)"); show (noiseType);
+                        const int nt = f.idx (src (k, NoiseType));
+                        if (nt != Tonal) d.push_back ({ src (k, NoiseFreq), "FREQ", "WHITE / PINK: the colour (WIDTH 0) or the band's centre; SNARE: the noise band", false });
+                        d.push_back ({ src (k, NoiseWidth), "WIDTH", nt == Tonal ? "how tonal (narrow) the noise on the pitch is" : "0 = a low-pass, up = a narrower band", false });
+                        if (nt == Snare && type == Noise) d.push_back ({ src (k, Tone), "NOISE", "the share of noise vs the drum modes", false });
+                    }
+                    if (type == Sample)
+                    {
+                        show (load);
+                        d.push_back ({ src (k, SmpStart), "START", "where in the sample the lane begins", false });
+                        track.set (src (k, SmpTrack), "TRACK", col, "on = the sample follows the MIDI note + pitch engine from its ROOT, off = as recorded (+ TUNE)"); show (track);
+                        rev.set (src (k, SmpReverse), "REV", col, "plays the sample backwards"); show (rev);
+                        if (f.on (src (k, SmpTrack))) { root.set (src (k, SmpRoot), "ROOT", "the note the sample is recorded at"); show (root); }
+                    }
+                    break;
+                }
+                case 1:   // LANE
+                    d = { { param (k, Level), "VOL", "the lane's volume", false }, { param (k, Pan), "PAN", "left / right", true },
+                          { param (k, Start), "START", "when the lane begins on the kick (ms)", false } };
+                    if (sm == Free) d.push_back ({ param (k, Length), "LEN", "how long the lane plays before its release (ms)", false });
+                    if (sm == Bpm)  d.push_back ({ param (k, SyncStart), "SYNC %", "where in the grid value the lane begins (RISE 1/4 @ 75 %)", false });
+                    d.push_back ({ param (k, Phase), "PHASE", "the start phase of the waveform", false });
+                    sync.set (param (k, Sync), "SYNC", "FREE = START + LENGTH in ms, BPM = a grid value, NOTE = until the key is released, LANE = follows another lane"); show (sync);
+                    if (sm == Bpm) { div.set (param (k, SyncDiv), {}, "the grid value of a BPM lane"); show (div); }
+                    if (sm == LaneSync) { syncLane.set (param (k, SyncLane), {}, "the lane whose time this lane follows"); show (syncLane); }
+                    pol.set (param (k, Polarity), "INV", col, "flips the lane's waveform (phase 180)"); show (pol);
+                    break;
+                case 2:   // PITCH
+                {
+                    d = { { param (k, PStart), "START", "the pitch at the beginning, semitones above the end", false }, { param (k, PEnd), "END", "where the pitch lands, semitones from the note", true } };
+                    if (f.idx (src (k, PSync)) == 0) d.push_back ({ param (k, PTime), "TIME", "how long the pitch falls", false });
+                    d.push_back ({ param (k, PCurve), "CURVE", "the steepness of the SHAPE", false });
+                    d.push_back ({ param (k, PRange), "RANGE", "scales the whole pitch fall (0 = none, 100 % = as set, 200 % = double)", false });
+                    pmode.set (param (k, PMode), {}, "FOLLOW MIDI = the lane plays the MIDI note, CONSTANT KEY = always the same note"); show (pmode);
+                    if (f.idx (param (k, PMode)) == 1) { key.set (param (k, Key), {}, "the note of a CONSTANT KEY lane"); show (key); }
+                    pshape.set (src (k, PShape), "SHAPE", "FALL / S-CURVE / SLOW START (holds, then drops) / TWO STAGE (a fast drop + a slow rest)"); show (pshape);
+                    psync.set (src (k, PSync), "TIME", "the pitch time: FREE (the TIME knob), the lane's length, or a BPM grid value"); show (psync);
+                    break;
+                }
+                default:  // AMP
+                    d = { { param (k, Attack), "ATK", "attack", false }, { param (k, Hold), "HOLD", "hold at full level", false }, { param (k, Decay), "DEC", "decay to the sustain level", false },
+                          { param (k, Sustain), "SUS", "the level held until the lane's END", false }, { param (k, Release), "REL", "the fade after the lane's END", false } };
             }
-            else if (tabs.selected == 1)
-                d = { { PStart, "START", "the pitch at the beginning, semitones above the end", false }, { PEnd, "END", "where the pitch lands, semitones from the note", true },
-                      { PTime, "TIME", "how long the pitch falls", false }, { PCurve, "CURVE", "0 = straight, 50 % = exponential, 100 % = very fast drop", false },
-                      { PRange, "RANGE", "scales the whole pitch fall (0 = none, 100 % = as set, 200 % = double)", false } };
-            else
-                d = { { Attack, "ATK", "attack", false }, { Hold, "HOLD", "hold at full level", false }, { Decay, "DEC", "decay to the sustain level", false },
-                      { Sustain, "SUS", "the level held until the lane's END", false }, { Release, "REL", "the fade after the lane's END", false } };
             for (size_t i = 0; i < d.size() && i < knobs.size(); ++i)
             {
-                knobs[i]->set (param (k, d[i].field), d[i].label, col, d[i].tip, d[i].bip);
+                knobs[i]->set (d[i].id, d[i].label, col, d[i].tip, d[i].bip);
                 knobs[i]->setVisible (true);
             }
             resized(); repaint(); graph.repaint();
@@ -238,9 +300,14 @@ namespace g4::ui
         void resized() override
         {
             int x = 14 + 4 + 10 + nameW() + 12;
-            for (auto* c : { &source, &pmode, &key, &sync, &div, &syncLane })
+            for (auto* c : { &source, &noiseType, &hybA, &hybB, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root })
                 if (c->isVisible()) { c->setBounds (x, 12, c->preferredWidth(), 26); x += c->getWidth() + 8; }
-            pol.setBounds (x, 15, 34, 20);
+            if (load.isVisible())
+            {
+                load.setBounds (x, 12, 62, 26); x += 70;
+                smpNameX = x; x += juce::jmin (180, (int) juce::GlyphArrangement::getStringWidth (ba (12.f), sampleText()) + 12);
+            }
+            for (auto* t : { &pol, &track, &rev }) if (t->isVisible()) { t->setBounds (x, 15, t == &pol ? 34 : 48, 20); x += t->getWidth() + 6; }
             const int tw = tabs.preferredWidth();
             tabs.setBounds (getWidth() - 14 - tw, 11, tw, 28);
             const int top = 50, bh = getHeight() - top - 12;
@@ -248,6 +315,11 @@ namespace g4::ui
             graph.setBounds (gx, top, getWidth() - 14 - gx, bh);
             const int gy = top + (bh - (2 * 74 + 10)) / 2;
             for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + (int) (i % 4) * 82, gy + (int) (i / 4) * 84, 78, 74);
+        }
+        juce::String sampleText() const
+        {
+            const auto n = view.selected >= 0 ? view.proc.samples.name (view.selected) : juce::String();
+            return n.isNotEmpty() ? n : juce::String ("drop a WAV here");
         }
         int nameW() const { return view.selected < 0 ? 0 : (int) juce::GlyphArrangement::getStringWidth (mi (11.f), view.name (view.selected).toUpperCase()) + 4; }
         void paint (juce::Graphics& g) override
@@ -263,15 +335,22 @@ namespace g4::ui
             g.setColour (view.colour (view.selected)); g.fillRoundedRectangle (14.f, 14.f, 4.f, 22.f, 2.f);
             g.setFont (mi (11.f)); g.setColour (C::text);
             g.drawText (view.name (view.selected).toUpperCase(), 28, 12, nameW() + 10, 26, Justification::centredLeft, false);
+            if (load.isVisible())
+            {
+                g.setFont (ba (12.f)); g.setColour (view.proc.samples.name (view.selected).isNotEmpty() ? C::text3 : C::faint);
+                g.drawText (sampleText(), smpNameX, 12, 180, 26, Justification::centredLeft, true);
+            }
         }
         void refreshGraph() { graph.repaint(); }
     private:
-        void handleAsyncUpdate() override { rebind(); }
+        std::vector<juce::Component*> pills() { return { &source, &noiseType, &hybA, &hybB, &root, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &pol, &track, &rev }; }
         View& view;
         EnvGraph graph;
-        Choice source, pmode, key, sync, div, syncLane;
-        Toggle pol;
+        Choice source, noiseType, hybA, hybB, root, sync, div, syncLane, pmode, key, pshape, psync;
+        Toggle pol, track, rev;
+        PillButton load { "LOAD", "SAMPLE|load a WAV / AIFF / FLAC into this lane (or drop a file on the lane)" };
         Tabs tabs;
+        int smpNameX = 0;
         std::array<std::unique_ptr<Knob>, 8> knobs;
     };
 }

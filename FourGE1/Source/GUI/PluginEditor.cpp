@@ -22,6 +22,12 @@ Canvas::Canvas (G4Processor& p)
                               [this] (const FileChooser& fc) { if (fc.getResult() != File()) { proc.savePreset (fc.getResult()); repaint(); } });
     };
     gear.onClick = [this] { settingsMenu(); };
+    dock.onLoad = [this] (int slot)
+    {
+        chooser = std::make_unique<FileChooser> ("Load a sample", File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                              [this, slot] (const FileChooser& fc) { if (fc.getResult().existsAsFile()) loadSampleInto (slot, fc.getResult()); });
+    };
     structureChanged();
     if (! view.rows.empty()) view.select (view.rows.front());
     dock.rebind();
@@ -63,11 +69,14 @@ void Canvas::timerCallback()
     const auto ordered = patch::ordered (proc.apvts);
     String s2; for (int k : ordered) s2 << k << ':' << patch::name (proc.apvts, k) << ':' << (int64) patch::colour (proc.apvts, k) << ';';
     if (s2 != sig) structureChanged();
-    if (lastFrame.size() != (size_t) P::count || std::memcmp (lastFrame.data(), f.v.data(), sizeof (float) * (size_t) P::count) != 0)
+    if (lastFrame.size() != (size_t) P::count || std::memcmp (lastFrame.data(), f.v.data(), sizeof (float) * (size_t) P::count) != 0
+        || smpChanges != proc.samples.changes())
     {
         lastFrame.assign (f.v.begin(), f.v.end());
+        smpChanges = proc.samples.changes();
         view.frame = f;
-        proc.previewer.request (f, 26);                                       // D1 - the owner's kick note (2026-12-04)
+        proc.previewer.request (f, 26, proc.samples.all());                  // D1 - the owner's kick note (2026-12-04)
+        if (dock.layoutSig() != dockSig) { dockSig = dock.layoutSig(); dock.rebind(); }
         scope.repaint(); lanes.repaint(); dock.refreshGraph(); dock.repaint();
     }
     preview::Result r;
@@ -213,6 +222,35 @@ bool Canvas::keyPressed (const KeyPress& k)
         return true;
     }
     return false;
+}
+
+// ---- samples: drop a file on a lane = into that lane, on the dock = into the selected lane, anywhere else = a new SAMPLE lane
+bool Canvas::isInterestedInFileDrag (const StringArray& files)
+{
+    for (auto& f : files) if (File (f).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg")) return true;
+    return false;
+}
+void Canvas::loadSampleInto (int slot, const File& f)
+{
+    proc.laneLoadSample (slot, f, [this] (bool ok, String err)
+    {
+        if (! ok) { info = "SAMPLE|could not load: " + err; repaint (0, H - 26, W, 26); }
+        structureChanged();
+    });
+}
+void Canvas::filesDropped (const StringArray& files, int x, int y)
+{
+    File f;
+    for (auto& s : files) if (File (s).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg")) { f = File (s); break; }
+    if (! f.existsAsFile()) return;
+    const Point<int> p (x, y);
+    int slot = -1;
+    if (lanes.getBounds().contains (p)) { int k; const auto h = lanes.hitTest (lanes.getLocalPoint (this, p).toFloat(), k); if (h != LaneList::None && h != LaneList::Add) slot = k; }
+    if (slot < 0 && dock.getBounds().contains (p)) slot = view.selected;
+    if (slot < 0) slot = proc.laneAdd (lane::Audio, lane::Sample, f.getFileNameWithoutExtension().toUpperCase().substring (0, 12));
+    if (slot < 0) return;
+    view.select (slot);
+    loadSampleInto (slot, f);
 }
 
 // ---- the editor: the canvas scaled to the window (aspect kept)

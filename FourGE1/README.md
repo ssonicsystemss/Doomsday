@@ -10,7 +10,6 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
 - **PITCH** per lane: FOLLOW MIDI albo CONSTANT KEY, zjazd pitchu (start → koniec, czas, krzywa, zakres).
 - **Obwiednia AHDSR** per lane.
 - **SYNC** per lane: FREE / BPM / NOTE (koniec = puszczenie nuty) / LANE (podąża za innym lane).
-- Źródło SINE (909 / BD / HYBRID / NOISE / SAMPLE w etapie 3).
 - Dodaj / duplikuj / usuń / zmień nazwę / kolor / kolejność lane, wszystko z cofaniem (Ctrl+Z).
 - Silnik 4x oversampling, wynik nie zależy od rozmiaru bufora.
 
@@ -22,9 +21,22 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   oraz **wykres obwiedni** – przeciągasz punkty AMP (atak, hold, decay + sustain, release) i PITCH (start, czas + koniec).
 - **MASTER**: OUT, VEL, BPM, CLIP, mierniki, widmo uderzenia, LUFS / PEAK / długość.
 - MACROS i KICK PROCESSING są widoczne na szaro z etapem, w którym przyjdą (5 i 4).
-- **NEW KICK** = świeży kick z lane TOK / PUNCH / BODY / TAIL / SUB. **SAVE** / lista presetów (pliki `.4ge`).
+- **NEW KICK** = świeży kick z lane TOK (909) / PUNCH (BD) / BODY (HYBRID) / TAIL (909) / SUB (SINE) / CRACK (NOISE). **SAVE** / lista presetów (pliki `.4ge`).
 - **SET**: oktawa klawiatury, cofnij / ponów. Ctrl+Z / Ctrl+Y, strzałki = poprzedni / następny lane, Delete = usuń lane.
 - Dolny pasek podpowiada, co robi rzecz pod myszką.
+
+## Źródła dźwięku i pitch (ETAP 3)
+- Każdy lane ma **źródło**, wybierane w panelu lane (zakładka SOURCE):
+  - **SINE** – TUNE / FINE / SHAPE (50 % = czysty sinus, w lewo trójkąt, w prawo przester).
+  - **909** – klasyczny 909: SHAPE (okrągły → przesterowany), CLICK.
+  - **BD** – stopa z alikwotami: TONE, CLICK (knock).
+  - **HYBRID** – dwa źródła A / B (SINE / 909 / BD / NOISE / SAW / SQUARE) i MIX.
+  - **NOISE** – WHITE / PINK / SNARE / TONAL: FREQ, WIDTH, przy SNARE także ilość szumu.
+  - **SAMPLE** – przeciągnij WAV na lane albo LOAD: START, TRACK (podąża za nutą, ROOT = nuta sampla), REV (od tyłu).
+    Sample jest zapisany w projekcie i presecie.
+- **PITCH**: kształt zjazdu FALL / S-CURVE / SLOW START / TWO STAGE, czas FREE albo zsynchronizowany
+  z długością lane albo z siatką 1/16 – 1/2.
+- WAV przeciągnięty na pusty obszar = nowy lane SAMPLE.
 
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).

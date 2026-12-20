@@ -30,6 +30,6 @@ Streszczenie specyfikacji właściciela (obowiązuje dla `FourGE1/`) + stan wyko
   (`mods::build` → `macros::appendTo`). Głośność / pan lane'a płynnie w `Engine.h`.
 - GUI: `Source/GUI/MacroEditor.h` (edytor), `Knob` w `Widgets.h` (menu prawego kliku, napis MACRO, kropka), `MacroPanel` w `SidePanels.h`.
 - NEW KICK: PUNCH (głośność PUNCH / TOK / CRACK), BODY (decay PUNCH, głośność TAIL), TAIL (decay + sustain TAIL), GRIT (drive TAIL /
-  CRACK), SCREAM (bias + twardość TAIL), MOVEMENT (pitch time PUNCH / TAIL), DENSITY (głośność SUB / TOK). SPACE pusty – 4GE nie ma
-  jeszcze pogłosu / szerokości.
+  CRACK), SCREAM (bias + twardość TAIL), MOVEMENT (pitch time PUNCH / TAIL), DENSITY (głośność SUB / TOK), SPACE (MIX + DECAY pogłosu
+  SPACE, WIDTH CRACK / TAIL – od 2026-12-20).
 - Testy: `Tests/RenderTest.cpp` „MACRO:”, zrzuty `gui_macro.png`, `gui_amp_macro.png`.

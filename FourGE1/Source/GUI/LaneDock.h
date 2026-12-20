@@ -341,6 +341,8 @@ namespace g4::ui
                     if (sm == Free) d.push_back ({ param (k, Length), "LEN", "how long the lane plays before its release (ms)", false });
                     if (sm == Bpm)  d.push_back ({ param (k, SyncStart), "SYNC %", "where in the grid value the lane begins (RISE 1/4 @ 75 %)", false });
                     d.push_back ({ param (k, Phase), "PHASE", "the start phase of the waveform", false });
+                    d.push_back ({ lane::sp (k, lane::Send), "SEND", "how much of the lane goes into the SPACE reverb (KICK PROCESSING 5)", false });
+                    d.push_back ({ lane::sp (k, lane::Width), "WIDTH", "stereo width of the lane above ~150 Hz (0 = mono; the mono sum never changes)", false });
                     sync.set (param (k, Sync), "SYNC", "FREE = START + LENGTH in ms, BPM = a grid value, NOTE = until the key is released, LANE = follows another lane"); show (sync);
                     if (sm == Bpm) { div.set (param (k, SyncDiv), {}, "the grid value of a BPM lane"); show (div); }
                     if (sm == LaneSync) { syncLane.set (param (k, SyncLane), {}, "the lane whose time this lane follows"); show (syncLane); }

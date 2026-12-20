@@ -166,6 +166,9 @@ namespace g4::patch
             if (l.source == lane::Noise) { setS (lane::NoiseFreq, 6000.f); setS (lane::NoiseWidth, 0.3f); }
             setColour (s, k, l.colour, um);
             laneNode (s, k, true, um).setProperty ("order", order++, um);
+            if (l.source == lane::Sine && juce::String (l.name) == "SUB") setParam (s, lane::sp (k, lane::Send), 0.f, um);   // (the sub never feeds the room)
         }
+        // SPACE ready (on, MIX 0 = silent): the SPACE macro brings the room in
+        setParam (s, P::spOn, 1.f, um); setParam (s, P::spMix, 0.f, um);
     }
 }

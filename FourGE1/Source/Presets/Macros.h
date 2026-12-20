@@ -160,7 +160,7 @@ namespace g4::macros
             w.module = f.startsWith ("ds_") ? "DISTORTION " + f.substring (4, 5) : f.startsWith ("peq") ? "EQ" : f.startsWith ("cl_") ? "CLIP"
                      : f.startsWith ("pitch") || f == "tune" || f == "fine" ? "PITCH"
                      : (f == "level" || f == "pan" || f == "attack" || f == "hold" || f == "decay" || f == "sustain" || f == "release") ? "AMP"
-                     : (f == "start" || f == "length" || f.startsWith ("sync")) ? "TIME" : "SOURCE";
+                     : (f == "start" || f == "length" || f.startsWith ("sync")) ? "TIME" : f == "send" ? "SPACE" : f == "width" ? "STEREO" : "SOURCE";
             w.param = nm.fromFirstOccurrenceOf (" ", false, false).fromFirstOccurrenceOf (" ", false, false);
             if (w.module.startsWith ("DISTORTION")) w.param = w.param.fromFirstOccurrenceOf ("Dist ", false, false).fromFirstOccurrenceOf (" ", false, false);
             w.param = w.param.toUpperCase();
@@ -168,8 +168,10 @@ namespace g4::macros
         }
         w.lane = id.startsWith ("master") ? "MASTER" : "KICK";
         w.module = id.startsWith ("kd_") ? "DISTORTION " + id.substring (4, 5) : id.startsWith ("kp_eq") ? "EQ" : id.startsWith ("kp_sat") ? "SATURATION"
-                 : id.startsWith ("kp_cl") ? "CLIPPER" : "OUTPUT";
+                 : id.startsWith ("kp_cl") ? "CLIPPER" : id.startsWith ("ks_") ? "SATURATION" : id.startsWith ("sp_") ? "SPACE" : "OUTPUT";
         w.param = (id.startsWith ("kd_") ? nm.fromFirstOccurrenceOf ("Kick Dist ", false, false).fromFirstOccurrenceOf (" ", false, false)
+                                         : id.startsWith ("ks_") ? nm.fromFirstOccurrenceOf ("Saturation ", false, false)
+                                         : id.startsWith ("sp_") ? nm.fromFirstOccurrenceOf ("Space ", false, false)
                                          : nm.fromFirstOccurrenceOf ("Kick ", false, false)).toUpperCase();
         if (w.param.isEmpty()) w.param = nm.toUpperCase();
         return w;
@@ -232,6 +234,6 @@ namespace g4::macros
         as (4, dist::stage (tail, 0, dist::SBias), -1.f, 0.6f);  as (4, dist::stage (tail, 0, dist::SChar), 0.f, 0.f);                      // SCREAM
         as (5, param (punch, PTime), 1.f, 80.f);   as (5, param (tail, PTime), 1.f, 220.f);                                                  // MOVEMENT
         as (6, param (sub, Level), -60.f, -8.f);   as (6, param (tok, Level), -60.f, -10.f);                                                 // DENSITY
-        // SPACE: 4GE has no reverb / width yet - empty until the user assigns something
+        as (7, P::spMix, 0.f, 0.45f); as (7, P::spDecay, 50.f, 1600.f); as (7, lane::sp (crack, lane::Width), 0.f, 1.f); as (7, lane::sp (tail, lane::Width), 0.f, 0.5f);   // SPACE
     }
 }

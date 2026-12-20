@@ -40,6 +40,8 @@ namespace g4
         const juce::StringArray& clipTypes();     // HARD / SOFT / FOLD
         const juce::StringArray& distAlgos();     // the 13 DISTORTION algorithms (owner spec FourGE/DISTORTION_MODULE.md 3)
         const juce::StringArray& osModes();       // OFF / 2x / 4x / 8x
+        const juce::StringArray& satTypes();      // TAPE / TUBE / TRANSFORMER / SOFT
+        const juce::StringArray& spacePos();      // PRE / POST
         const juce::StringArray& none();
     }
     inline constexpr int noteBase = 12;           // notes() index 0 = MIDI 12 (C0)
@@ -73,8 +75,39 @@ namespace g4
     G4_LDIST (F, B, C, 17) G4_LDIST (F, B, C, 18) G4_LDIST (F, B, C, 19) G4_LDIST (F, B, C, 20) G4_LDIST (F, B, C, 21) G4_LDIST (F, B, C, 22) G4_LDIST (F, B, C, 23) G4_LDIST (F, B, C, 24) \
     G4_LDIST (F, B, C, 25) G4_LDIST (F, B, C, 26) G4_LDIST (F, B, C, 27) G4_LDIST (F, B, C, 28) G4_LDIST (F, B, C, 29) G4_LDIST (F, B, C, 30) G4_LDIST (F, B, C, 31) G4_LDIST (F, B, C, 32) \
     G4_DMOD (F, B, C, kd, "kd", "Kick Dist") \
-    G4_MACROS (F, B, C)
+    G4_MACROS (F, B, C) \
+    G4_SATSPACE (F, B, C) \
+    G4_LSP (F, B, C, 1)  G4_LSP (F, B, C, 2)  G4_LSP (F, B, C, 3)  G4_LSP (F, B, C, 4)  G4_LSP (F, B, C, 5)  G4_LSP (F, B, C, 6)  G4_LSP (F, B, C, 7)  G4_LSP (F, B, C, 8) \
+    G4_LSP (F, B, C, 9)  G4_LSP (F, B, C, 10) G4_LSP (F, B, C, 11) G4_LSP (F, B, C, 12) G4_LSP (F, B, C, 13) G4_LSP (F, B, C, 14) G4_LSP (F, B, C, 15) G4_LSP (F, B, C, 16) \
+    G4_LSP (F, B, C, 17) G4_LSP (F, B, C, 18) G4_LSP (F, B, C, 19) G4_LSP (F, B, C, 20) G4_LSP (F, B, C, 21) G4_LSP (F, B, C, 22) G4_LSP (F, B, C, 23) G4_LSP (F, B, C, 24) \
+    G4_LSP (F, B, C, 25) G4_LSP (F, B, C, 26) G4_LSP (F, B, C, 27) G4_LSP (F, B, C, 28) G4_LSP (F, B, C, 29) G4_LSP (F, B, C, 30) G4_LSP (F, B, C, 31) G4_LSP (F, B, C, 32)
     // ---- APPEND NEW PARAMETERS BELOW - never insert above
+
+    // SATURATION (KICK PROCESSING 3, 2026-12-20): TAPE / TUBE / TRANSFORMER / SOFT (SOFT = the old one-knob saturation; kp_sat is
+    // retired -> ks_drive). ON stays kp_sat_on. SPACE (KICK PROCESSING 5): a room reverb fed by the lanes' SENDs, PRE (before the
+    // kick's EQ / DISTORTION: distorted with the kick) or POST (after the CLIPPER), + STEREO WIDTH with MONO BELOW (the sub stays mono).
+#define G4_SATSPACE(F, B, C) \
+    C (ksType,   "ks_type",   "Kick Saturation Type",     satTypes, 3, FNone) \
+    F (ksDrive,  "ks_drive",  "Kick Saturation Drive",    Unit::Db,   0.f,   24.f,   9.8f,   0.f, FMod | FSmooth) \
+    F (ksChar,   "ks_char",   "Kick Saturation Character",Unit::Pct,  0.f,    1.f,   0.5f,   0.f, FMod | FSmooth) \
+    F (ksMix,    "ks_mix",    "Kick Saturation Mix",      Unit::Pct,  0.f,    1.f,   1.f,    0.f, FMod | FSmooth) \
+    F (ksOut,    "ks_out",    "Kick Saturation Output",   Unit::Db, -24.f,   12.f,   0.f,    0.f, FMod | FSmooth) \
+    B (ksAuto,   "ks_auto",   "Kick Saturation Auto Gain", false, FNone) \
+    B (spOn,     "sp_on",     "Space On",                 false, FNone) \
+    C (spPos,    "sp_pos",    "Space Reverb Position",    spacePos, 1, FNone) \
+    F (spSize,   "sp_size",   "Space Reverb Size",        Unit::Pct,  0.f,    1.f,   0.4f,   0.f, FNone) \
+    F (spDecay,  "sp_decay",  "Space Reverb Decay",       Unit::Ms,  50.f, 6000.f, 700.f, 600.f, FMod) \
+    F (spPre,    "sp_pre",    "Space Reverb Pre-delay",   Unit::Ms,   0.f,  150.f,   0.f,  20.f, FNone) \
+    F (spDamp,   "sp_damp",   "Space Reverb Damping",     Unit::Hz, 800.f, 20000.f, 7000.f, 4000.f, FMod) \
+    F (spLowCut, "sp_lowcut", "Space Reverb Low Cut",     Unit::Hz,  20.f, 1500.f, 250.f, 200.f, FMod) \
+    F (spMix,    "sp_mix",    "Space Reverb Mix",         Unit::Pct,  0.f,    1.f,   0.25f,  0.f, FMod | FSmooth) \
+    F (spRWidth, "sp_rwidth", "Space Reverb Width",       Unit::Pct,  0.f,    1.f,   1.f,    0.f, FMod | FSmooth) \
+    F (spWidth,  "sp_width",  "Space Stereo Width",       Unit::Pct,  0.f,    2.f,   1.f,    0.f, FMod | FSmooth) \
+    F (spMono,   "sp_mono",   "Space Mono Below",         Unit::Hz,  20.f,  500.f, 120.f, 120.f, FMod)
+    // per lane: REVERB SEND (into SPACE) and WIDTH (a decorrelated side above ~150 Hz; 0 = mono as before)
+#define G4_LSP(F, B, C, n) \
+    F (l##n##Send,  "l" #n "_send",  "Lane " #n " Reverb Send", Unit::Pct, 0.f, 1.f, 1.f, 0.f, FMod | FSmooth) \
+    F (l##n##Width, "l" #n "_width", "Lane " #n " Width",       Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod | FSmooth)
 
     // MACRO SYSTEM (owner spec FourGE/MACRO_SYSTEM.md, 2026-12-20): 8 macro knobs, 0..1 (host automation, MIDI link in FL). Their names,
     // BIPOLAR mode and assignments live in the state child MACROS (Presets/Macros.h) - renaming never touches these IDs.
@@ -320,14 +353,21 @@ namespace g4
         // the DISTORTION MODULE block (owner spec 2026-12-20)
         inline constexpr int dsStride = P::l2DsOs - P::l1DsOs;
         // every parameter of a slot (all blocks): i = 0 .. numAll - 1
-        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields + NumLxFields + dsStride;
+        // REVERB SEND + WIDTH (SPACE, 2026-12-20)
+        enum SpField : int { Send = 0, Width, NumSpFields };
+        inline constexpr int spStride = P::l2Send - P::l1Send;
+        static_assert (spStride == NumSpFields, "the SpField enum must match G4_LSP");
+        inline int sp (int slot, int field) { return P::l1Send + slot * spStride + field; }
+        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields + NumLxFields + dsStride + NumSpFields;
         inline int paramAt (int slot, int i)
         {
             if (i < NumFields) return param (slot, i);
             if (i < NumFields + NumSrcFields) return src (slot, i - NumFields);
             if (i < NumFields + NumSrcFields + NumProcFields) return proc (slot, i - NumFields - NumSrcFields);
             if (i < NumFields + NumSrcFields + NumProcFields + NumLxFields) return lx (slot, i - NumFields - NumSrcFields - NumProcFields);
-            return P::l1DsOs + slot * dsStride + (i - NumFields - NumSrcFields - NumProcFields - NumLxFields);
+            const int j = i - NumFields - NumSrcFields - NumProcFields - NumLxFields;
+            if (j < dsStride) return P::l1DsOs + slot * dsStride + j;
+            return sp (slot, j - dsStride);
         }
         enum DistValue : int { DSoft = 0, DHard, DSat, DShape, DDrive };
         enum KindValue : int { Empty = 0, Audio, Control };

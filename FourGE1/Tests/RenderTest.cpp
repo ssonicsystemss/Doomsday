@@ -145,6 +145,12 @@ int main (int argc, char** argv)
             G4Processor q; q.newKick(); q.setP (def (macro::param (m)).id, 1.f);
             save (name, q);
         }
+        {   // NEW KICK through SATURATION TAPE (AGE 60 %) / TUBE, and with the room (SPACE macro 100 % = REVERB POST + width on CRACK / TAIL), and PRE
+            G4Processor a; a.newKick(); a.setP ("kp_sat_on", 1.f); a.setP ("ks_type", 0.f); a.setP ("ks_drive", 14.f); a.setP ("ks_char", 0.6f); save ("00j_SAT_TAPE", a);
+            G4Processor b; b.newKick(); b.setP ("kp_sat_on", 1.f); b.setP ("ks_type", 1.f); b.setP ("ks_drive", 14.f); b.setP ("ks_char", 0.7f); save ("00k_SAT_TUBE", b);
+            G4Processor c; c.newKick(); c.setP ("macro_8", 1.f); save ("00l_SPACE_POST", c);
+            G4Processor d; d.newKick(); d.setP ("macro_8", 1.f); d.setP ("sp_pos", 0.f); d.setP ("kp_d_on", 1.f); d.setP ("kd_s1_drive", 14.f); save ("00m_SPACE_PRE_DIST", d);
+        }
         const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };
         for (int i = 0; i < 5; ++i)
@@ -469,6 +475,7 @@ int main (int argc, char** argv)
         for (int id = P::kpEqOn; id <= P::kpClCeil; ++id)
         {
             if (id > P::kpDOn && id <= P::kpDOut) continue;               // (retired: the one-knob DISTORTION -> the DISTORTION MODULE kd_*)
+            if (id == P::kpSat) continue;                                 // (retired: the one-knob SATURATION -> ks_drive)
             const auto& d = def (id);
             float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
             auto make = [&] (G4Processor& q, float v)
@@ -486,6 +493,127 @@ int main (int argc, char** argv)
             if (diffDb (ra, rb) < -30.0) deadK.add (d.id);
         }
         check (deadK.isEmpty(), "PROC: every KICK PROCESSING control changes the sound", deadK.joinIntoString (", "));
+    }
+    // ======== SATURATION (TAPE / TUBE / TRANSFORMER / SOFT) + SPACE (reverb + stereo) + lane SEND / WIDTH ========
+    auto sideRms = [] (const AudioBuffer<float>& b, double fromMs, double lenMs)
+    {
+        const int a = (int) (fromMs * SR / 1000.0), n = std::max (1, (int) (lenMs * SR / 1000.0));
+        double s2 = 0; int c = 0;
+        for (int i = a; i < std::min (b.getNumSamples(), a + n); ++i) { const double x = 0.5 * (b.getSample (0, i) - b.getSample (1, i)); s2 += x * x; ++c; }
+        return c > 0 ? std::sqrt (s2 / c) : 0.0;
+    };
+    auto harmAt = [] (const AudioBuffer<float>& b, double fromMs, double lenMs, double hz)
+    {
+        const int a = (int) (fromMs * SR / 1000.0), n = (int) (lenMs * SR / 1000.0);
+        double re = 0, im = 0;
+        for (int i = 0; i < n && a + i < b.getNumSamples(); ++i) { const double w = 0.5 - 0.5 * std::cos (6.283185307 * i / n), x = b.getSample (0, a + i) * w; re += x * std::cos (6.283185307 * hz * i / SR); im += x * std::sin (6.283185307 * hz * i / SR); }
+        return std::sqrt (re * re + im * im) / n;
+    };
+    {
+        // every SATURATION control changes the sound (CHARACTER for the 3 types that have one); the 4 types differ; TUBE BIAS = 2nd harmonic;
+        // AUTO GAIN holds the level; an old project's kp_sat -> SOFT with the same drive
+        auto make = [&] (G4Processor& q, int type) { const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_start"), 0.f); q.setP (lid (k, "level"), 0.f); q.setP ("kp_sat_on", 1.f); q.setP ("ks_type", (float) type); return k; };
+        StringArray dead;
+        for (int id = P::ksType; id <= P::ksAuto; ++id)
+        {
+            const auto& d = def (id);
+            for (int type = 0; type < 4; ++type)
+            {
+                if (id == P::ksType && type > 0) continue;
+                if (id == P::ksChar && type == 3) continue;
+                if (id != P::ksChar && type > 0) continue;
+                const float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+                G4Processor a; make (a, type); a.setP ("ks_drive", 18.f); a.setP (d.id, lo);
+                G4Processor b; make (b, type); b.setP ("ks_drive", 18.f); b.setP (d.id, hi);
+                if (diffDb (render (a, hit, 0.3), render (b, hit, 0.3)) > -30.0) {} else dead.add (String (d.id) + (id == P::ksChar ? "/" + Choices::satTypes()[type] : String()));
+            }
+        }
+        std::array<AudioBuffer<float>, 4> rt;
+        for (int t = 0; t < 4; ++t) { G4Processor q; make (q, t); q.setP ("ks_drive", 18.f); rt[(size_t) t] = render (q, hit, 0.3); }
+        double closest = 0.0; for (int x = 0; x < 4; ++x) for (int y = x + 1; y < 4; ++y) closest = std::min (closest, diffDb (rt[(size_t) x], rt[(size_t) y]));
+        G4Processor t0; make (t0, 1); t0.setP ("ks_drive", 12.f); t0.setP ("ks_char", 0.f);
+        G4Processor t1; make (t1, 1); t1.setP ("ks_drive", 12.f); t1.setP ("ks_char", 1.f);
+        const auto r0 = render (t0, hit, 0.3), r1 = render (t1, hit, 0.3);
+        const double h0 = harmAt (r0, 50, 150, 110.0) / harmAt (r0, 50, 150, 55.0), h1 = harmAt (r1, 50, 150, 110.0) / harmAt (r1, 50, 150, 55.0);
+        G4Processor g0; make (g0, 0); g0.setP (lid (0, "level"), -6.f); g0.setP ("ks_auto", 1.f); g0.setP ("ks_drive", 0.f);
+        G4Processor g1; make (g1, 0); g1.setP (lid (0, "level"), -6.f); g1.setP ("ks_auto", 1.f); g1.setP ("ks_drive", 24.f);
+        const double autoDb = 20.0 * std::log10 (rms (render (g1, hit, 0.3), 50, 150) / rms (render (g0, hit, 0.3), 50, 150));
+        ValueTree old ("PARAMETERS"); { ValueTree pn ("PARAM"); pn.setProperty ("id", "kp_sat", nullptr); pn.setProperty ("value", 0.6f, nullptr); old.appendChild (pn, nullptr); }
+        curves::migrate (old);
+        float mig = -1.f; for (auto c : old) if (c["id"].toString() == "ks_drive") mig = (float) c["value"];
+        check (dead.isEmpty() && closest > -25.0 && h1 > 3.0 * h0 && std::abs (autoDb) < 1.5 && std::abs (mig - 14.32f) < 0.02f,
+               "SAT: every control works, TAPE / TUBE / TRANSFORMER / SOFT differ, TUBE BIAS = even harmonics, AUTO GAIN, old kp_sat -> SOFT",
+               (dead.isEmpty() ? String() : "dead: " + dead.joinIntoString (", ") + "  ") + "closest pair " + String (closest, 1) + " dB, 2nd harm " + String (h0, 4) + " -> " + String (h1, 4)
+                 + ", auto gain 0 vs 24 dB drive " + String (autoDb, 2) + " dB, migrated drive " + String (mig, 2));
+    }
+    {
+        // SPACE: OFF / MIX 0 = nothing; a short lane gets a room tail (DECAY longer = more); LOW CUT keeps the sub out; SEND 0 = dry;
+        // PRE (distorted with the kick) vs POST differ; every SPACE control changes the sound
+        auto make = [&] (G4Processor& q, float hz = 400.f)
+        {
+            const int k = srcLane (q, hz < 100.f ? lane::Sine : lane::Saw, 80.f); q.setP (lid (k, "pitch_start"), 0.f);
+            q.setP (lid (k, "tune"), (float) (12.0 * std::log2 (hz / 55.0))); q.setP ("sp_on", 1.f); q.setP ("sp_mix", 0.5f);
+            return k;
+        };
+        G4Processor dry; { const int k = srcLane (dry, lane::Saw, 80.f); dry.setP (lid (k, "pitch_start"), 0.f); dry.setP (lid (k, "tune"), (float) (12.0 * std::log2 (400.0 / 55.0))); }
+        const auto rd = render (dry, hit, 1.0);
+        G4Processor m0; make (m0); m0.setP ("sp_mix", 0.f);
+        const double dMix0 = diffDb (rd, render (m0, hit, 1.0));
+        G4Processor on; make (on); const auto ro = render (on, hit, 1.0);
+        G4Processor lg; make (lg); lg.setP ("sp_decay", 3000.f); const auto rl = render (lg, hit, 1.0);
+        const double tailDry = rms (rd, 300, 200), tailOn = rms (ro, 300, 200), tailLong = rms (rl, 600, 200), tailShort = rms (ro, 600, 200);
+        auto subTail = [&] (float cut) { G4Processor q; make (q, 55.f); q.setP ("sp_lowcut", cut); return rms (render (q, hit, 0.8), 250, 300); };
+        const double sub20 = subTail (20.f), sub250 = subTail (250.f);
+        G4Processor ns; { const int k = make (ns); ns.setP (lid (k, "send"), 0.f); }
+        const double dSend0 = diffDb (rd, render (ns, hit, 1.0));
+        auto prePost = [&] (int pos) { G4Processor q; make (q); q.setP ("kp_d_on", 1.f); q.setP ("kd_s1_drive", 30.f); q.setP ("sp_pos", (float) pos); return render (q, hit, 1.0); };
+        const double dPos = diffDb (prePost (0), prePost (1));
+        StringArray dead;
+        for (int id = P::spOn; id <= P::spMono; ++id)
+        {
+            const auto& d = def (id);
+            const float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+            auto mk = [&] (G4Processor& q, float v) { const int k = make (q); q.setP (lid (k, "pan"), 0.6f); if (id == P::spPos) { q.setP ("kp_d_on", 1.f); q.setP ("kd_s1_drive", 30.f); } q.setP (d.id, v); };
+            G4Processor a; mk (a, lo); G4Processor b; mk (b, hi);
+            if (diffDb (render (a, hit, 1.0), render (b, hit, 1.0)) > -30.0) {} else dead.add (d.id);
+        }
+        check (dMix0 < -100.0 && tailDry < 1e-4 && tailOn > 0.002 && tailLong > 2.0 * tailShort && sub250 < 0.2 * sub20 && dSend0 < -100.0 && dPos > -20.0 && dead.isEmpty(),
+               "SPACE: MIX 0 / SEND 0 = dry, a room tail after the kick, DECAY, LOW CUT keeps the sub out, PRE vs POST, every control works",
+               "mix0 " + String (dMix0, 0) + " dB, tail " + String (tailDry, 5) + " -> " + String (tailOn, 4) + ", long " + String (tailLong, 4) + " vs " + String (tailShort, 4)
+                 + ", sub into room " + String (sub20, 4) + " -> " + String (sub250, 4) + ", send0 " + String (dSend0, 0) + " dB, pre/post " + String (dPos, 1) + " dB"
+                 + (dead.isEmpty() ? String() : ", dead: " + dead.joinIntoString (", ")));
+    }
+    {
+        // STEREO: WIDTH 0 = mono, MONO BELOW keeps the lows of a panned lane in the middle; LANE WIDTH = a side above ~150 Hz, the mono
+        // sum unchanged, no side on a 55 Hz lane; SEND / WIDTH travel with a duplicated lane
+        auto lane1 = [&] (G4Processor& q, float hz, float pan, float width) { const int k = srcLane (q, hz < 100.f ? lane::Sine : lane::Saw, 300.f); q.setP (lid (k, "level"), -18.f); q.setP (lid (k, "pitch_start"), 0.f); q.setP (lid (k, "tune"), (float) (12.0 * std::log2 (hz / 55.0))); q.setP (lid (k, "pan"), pan); q.setP (lid (k, "width"), width); return k; };
+        G4Processor w0; lane1 (w0, 400.f, 0.7f, 0.f); w0.setP ("sp_on", 1.f); w0.setP ("sp_width", 0.f);
+        const double mono = sideRms (render (w0, hit, 0.3), 20, 200);
+        G4Processor mb1; lane1 (mb1, 55.f, 0.7f, 0.f); mb1.setP ("sp_on", 1.f); mb1.setP ("sp_mono", 20.f);
+        G4Processor mb2; lane1 (mb2, 55.f, 0.7f, 0.f); mb2.setP ("sp_on", 1.f); mb2.setP ("sp_mono", 300.f);
+        const double side20 = sideRms (render (mb1, hit, 0.3), 50, 200), side300 = sideRms (render (mb2, hit, 0.3), 50, 200);
+        G4Processor l0; lane1 (l0, 800.f, 0.f, 0.f); G4Processor l1; lane1 (l1, 800.f, 0.f, 1.f);
+        const auto a0 = render (l0, hit, 0.3), a1 = render (l1, hit, 0.3);
+        AudioBuffer<float> s0 (2, a0.getNumSamples()), s1 (2, a1.getNumSamples());
+        for (int i = 0; i < a0.getNumSamples(); ++i) for (int c = 0; c < 2; ++c) { s0.setSample (c, i, a0.getSample (0, i) + a0.getSample (1, i)); s1.setSample (c, i, a1.getSample (0, i) + a1.getSample (1, i)); }
+        const double monoSum = diffDb (s0, s1), sideW = sideRms (a1, 20, 200) / rms (a1, 20, 200);
+        G4Processor lb; lane1 (lb, 55.f, 0.f, 1.f); const auto ab = render (lb, hit, 0.3);
+        const double sideLow = sideRms (ab, 50, 200) / rms (ab, 50, 200);
+        G4Processor dq; const int kd = lane1 (dq, 400.f, 0.f, 0.6f); dq.setP (lid (kd, "send"), 0.3f);
+        const int kd2 = dq.laneDuplicate (kd);
+        const bool dup = kd2 >= 0 && std::abs (patch::getParam (dq.apvts, lane::sp (kd2, lane::Width)) - 0.6f) < 1e-4f && std::abs (patch::getParam (dq.apvts, lane::sp (kd2, lane::Send)) - 0.3f) < 1e-4f;
+        check (mono < 1e-6 && side300 < 0.1 * side20 && monoSum < -100.0 && sideW > 0.2 && sideLow < 0.15 && dup,
+               "STEREO: WIDTH 0 = mono, MONO BELOW centres the lows, LANE WIDTH = side above ~150 Hz with the mono sum unchanged, duplicated lanes keep SEND / WIDTH",
+               "width0 side " + String (mono, 7) + ", 55 Hz side " + String (side20, 4) + " -> " + String (side300, 4) + ", mono sum " + String (monoSum, 0) + " dB, lane side "
+                 + String (sideW, 3) + " (55 Hz " + String (sideLow, 3) + ")" + (dup ? "" : ", DUP!"));
+    }
+    {
+        // CPU: NEW KICK with the room on (SPACE macro 100 %) - the reverb at the 4x rate
+        G4Processor q; q.newKick(); q.setP ("macro_8", 1.f);
+        G4Processor plain; plain.newKick(); q.setP ("sp_on", 1.f); plain.setP ("sp_on", 0.f);
+        const auto t0 = Time::getMillisecondCounterHiRes(); render (plain, hit, 3.0); const auto t1 = Time::getMillisecondCounterHiRes(); render (q, hit, 3.0); const auto t2 = Time::getMillisecondCounterHiRes();
+        const double extra = ((t2 - t1) - (t1 - t0)) / 3000.0;
+        check (extra < 0.15, "SPACE: the room costs little CPU", "extra " + String (extra * 100.0, 1) + " % of real time (one core)");
     }
     // HARD CLIP limits the lane, the CLIPPER holds its ceiling, KICK CLIPPER holds the whole kick
     {
@@ -1017,7 +1145,7 @@ int main (int argc, char** argv)
         G4Processor plain; plain.newKick(); macros::clearAssigns (plain.apvts, nullptr);
         const double neutral = diffDb (render (plain, hit, 0.6), render (q, hit, 0.6));
         StringArray dead;
-        for (int m = 0; m < 7; ++m) { G4Processor r; r.newKick(); r.setP (def (macro::param (m)).id, 1.f); if (diffDb (render (r, hit, 0.6), render (plain, hit, 0.6)) > -30.0) {} else dead.add (macros::name (r.apvts, m)); }
+        for (int m = 0; m < 8; ++m) { G4Processor r; r.newKick(); r.setP (def (macro::param (m)).id, 1.f); if (diffDb (render (r, hit, 0.6), render (plain, hit, 0.6)) > -30.0) {} else dead.add (macros::name (r.apvts, m)); }
         q.step ("n"); macros::setName (q.apvts, 3, "dirt", &q.undo); macros::setBipolar (q.apvts, 5, true, &q.undo); q.setP ("macro_4", 0.7f);
         MemoryBlock mb; q.getStateInformation (mb);
         G4Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
@@ -1036,7 +1164,7 @@ int main (int argc, char** argv)
         const bool missing = q.mods.audio() != nullptr && (int) q.mods.audio()->macros.size() == (int) macros::assigns (q.apvts).size() - 1;
         const bool noSwitch = ! q.macroAssign (0, mods::indexOf (lid (o[1], "mute"))).isValid() && ! q.macroAssign (0, mods::indexOf (lid (o[1], "source"))).isValid();
         check (nNew > 10 && neutral < -100.0 && dead.isEmpty() && saved && undone && dup && gone && missing && noSwitch,
-               "MACRO: NEW KICK map (macros 1-7 move it, 0 = plain), saved, undo, duplicate / delete lane, missing target ignored, switches not assignable",
+               "MACRO: NEW KICK map (all 8 macros move it, 0 = plain), saved, undo, duplicate / delete lane, missing target ignored, switches not assignable",
                String (nNew) + " assignments, neutral " + String (neutral, 0) + " dB" + (dead.isEmpty() ? String() : ", dead: " + dead.joinIntoString (", "))
                  + "  " + String ((int) saved) + String ((int) undone) + String ((int) dup) + String ((int) gone) + String ((int) missing) + String ((int) noSwitch));
     }
@@ -1141,6 +1269,16 @@ int main (int argc, char** argv)
             auto im = le.createComponentSnapshot (le.getLocalBounds(), true, 2.f);
             FileOutputStream o4 (outDir.getChildFile ("gui_env.png")); o4.setPosition (0); o4.truncate(); PNGImageFormat().writeImageToStream (im, o4);
             p.undo.undo();
+        }
+        {   // KICK PROCESSING: the SATURATION (TAPE) and SPACE editors (gui_sat.png, gui_space.png)
+            G4Processor ps; ps.newKick(); ps.setP ("kp_sat_on", 1.f); ps.setP ("ks_type", 0.f);
+            ui::View v (ps); for (int i = 0; i < P::count; ++i) v.frame.v[(size_t) i] = patch::getParam (ps.apvts, i);
+            for (int stage : { 2, 4 })
+            {
+                ui::ProcEditor pe (v, stage);
+                auto im = pe.createComponentSnapshot (pe.getLocalBounds(), true, 2.f);
+                FileOutputStream o (outDir.getChildFile (stage == 2 ? "gui_sat.png" : "gui_space.png")); o.setPosition (0); o.truncate(); PNGImageFormat().writeImageToStream (im, o);
+            }
         }
         {   // the MACRO EDITOR on NEW KICK's GRIT (gui_macro.png)
             G4Processor pm; pm.newKick(); pm.setP ("macro_4", 0.6f); pm.setP ("macro_1", 0.3f);

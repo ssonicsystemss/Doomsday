@@ -48,8 +48,8 @@ void Canvas::resized()
     lanes.setBounds (16, 236, 1096, 398);
     dock.setBounds (16, 646, 1096, H - 26 - 12 - 646);
     macros.setBounds (1124, 68, 316, 206);
-    procPanel.setBounds (1124, 286, 316, 136);
-    master.setBounds (1124, 434, 316, H - 26 - 12 - 434);
+    procPanel.setBounds (1124, 286, 316, 186);
+    master.setBounds (1124, 484, 316, H - 26 - 12 - 484);
     gear.setBounds (W - 16 - 42, 11, 42, 34);
     newKick.setBounds (gear.getX() - 8 - 132, 11, 132, 34);
     save.setBounds (newKick.getX() - 8 - 92, 11, 92, 34);

@@ -128,17 +128,108 @@ namespace g4::dsp::proc
         return x;
     }
 
+    // ---- SATURATION (KICK PROCESSING 3): TAPE / TUBE / TRANSFORMER / SOFT. DRIVE (dB), CHARACTER (per type: TAPE = AGE = head
+    //      bump + high loss + a little asymmetry, TUBE = BIAS = even harmonics, TRANSFORMER = LOW = the lows saturate harder, SOFT =
+    //      none), MIX, OUTPUT, AUTO GAIN. Level-matched at 0.7 (loud parts squash, quiet parts stay) - SOFT is the old one-knob tanh.
+    namespace sat
+    {
+        enum Type : int { Tape = 0, Tube, Transformer, Soft };
+        inline const char* charName (int t) { return t == Tape ? "AGE" : t == Tube ? "BIAS" : t == Transformer ? "LOW" : nullptr; }
+        inline float shape (int t, float x, float ch)
+        {
+            switch (t)
+            {
+                case Tape:
+                {
+                    const float b = 0.08f * ch;
+                    auto core = [] (float v) { const float a = std::abs (v); return v / std::pow (1.f + std::pow (a, 2.2f), 1.f / 2.2f); };
+                    return core (x + b) - core (b);
+                }
+                case Tube:
+                {
+                    const float k = 1.f + 2.f * ch;
+                    return x >= 0.f ? 1.f - std::exp (-x) : (std::exp (k * x) - 1.f) / k;
+                }
+                default: return std::tanh (x);                                    // (TRANSFORMER: tanh after the low boost)
+            }
+        }
+        struct Cook
+        {
+            bool on = false; int type = Soft;
+            float g = 1.f, k = 1.f, ch = 0.5f, mix = 1.f, out = 1.f, lowDrive = 0.f, loA = 0.f, lpA = 1.f, dcA = 0.f, sm = 1.f;
+            bool bumpOn = false, dc = false; Coef bump;
+        };
+        struct State
+        {
+            BqState bump; float lo = 0.f, lp = 0.f, dcX = 0.f, dcY = 0.f, gS = 1.f, kS = 1.f, mixS = 1.f, outS = 1.f; bool init = false;
+        };
+        inline float wet (const Cook& c, State& s, float x, float g, float k)
+        {
+            float v = x * g;
+            if (c.type == Transformer) { s.lo += c.loA * (x - s.lo); v += s.lo * g * c.lowDrive; }
+            float y = shape (c.type, v, c.ch) * k;
+            if (c.type == Tape)
+            {
+                if (c.bumpOn) y = s.bump.run (c.bump, y);
+                s.lp += c.lpA * (y - s.lp); y = s.lp;
+            }
+            if (c.dc) { const float o = y - s.dcX + c.dcA * s.dcY; s.dcX = y; s.dcY = o; y = o; }
+            return y;
+        }
+        inline Cook cook (const Frame& f, double fs)
+        {
+            Cook c;
+            c.on = f.on (P::kpSatOn); if (! c.on) return c;
+            c.type = std::clamp (f.idx (P::ksType), 0, 3);
+            c.ch = std::clamp (f[P::ksChar], 0.f, 1.f);
+            c.g = dbGain (f[P::ksDrive]);
+            c.lowDrive = c.type == Transformer ? 2.5f * c.ch : 0.f;
+            c.loA = (float) (1.0 - std::exp (-2.0 * 3.14159265358979 * 180.0 / fs));
+            const float ref = std::abs (shape (c.type, 0.7f * c.g * (1.f + c.lowDrive), c.ch));
+            c.k = ref > 1.0e-6f ? 0.7f / ref : 1.f;
+            if (c.type == Soft) c.k = 1.f / std::tanh (c.g * 0.7f) * 0.7f;                     // (exactly the old saturation)
+            c.mix = std::clamp (f[P::ksMix], 0.f, 1.f);
+            c.out = dbGain (f[P::ksOut]);
+            c.bumpOn = c.type == Tape && c.ch > 0.01f;
+            if (c.bumpOn) c.bump = bell (fs, 65.0, 0.9, 3.5 * c.ch);
+            c.lpA = c.type == Tape ? (float) (1.0 - std::exp (-2.0 * 3.14159265358979 * (20000.0 - 14000.0 * c.ch) / fs)) : 1.f;
+            c.dc = c.type == Tape || c.type == Tube;
+            c.dcA = (float) std::exp (-2.0 * 3.14159265358979 * 5.0 / fs);
+            c.sm = (float) (1.0 - std::exp (-1.0 / (fs * 0.005)));
+            if (f.on (P::ksAuto))
+            {
+                // static AUTO GAIN: one cycle of a sine at 0.5 through the curve (no filters) - the same RMS out as in
+                double a = 0.0, b = 0.0;
+                for (int i = 0; i < 64; ++i)
+                {
+                    const float x = 0.5f * std::sin (6.2831853f * (i + 0.5f) / 64.f);
+                    const float y = shape (c.type, x * c.g * (1.f + c.lowDrive), c.ch) * c.k;
+                    a += x * x; b += y * y;
+                }
+                if (b > 1.0e-12) c.out *= (float) std::sqrt (a / b);
+            }
+            return c;
+        }
+        inline float run (const Cook& c, State& s, float x)
+        {
+            if (! s.init) { s.gS = c.g; s.kS = c.k; s.mixS = c.mix; s.outS = c.out; s.init = true; }
+            s.gS += c.sm * (c.g - s.gS); s.kS += c.sm * (c.k - s.kS); s.mixS += c.sm * (c.mix - s.mixS); s.outS += c.sm * (c.out - s.outS);
+            const float y = wet (c, s, x, s.gS, s.kS) * s.outS;
+            return x + s.mixS * (y - x);
+        }
+    }
+
     // ---- KICK PROCESSING (stereo): EQ -> DISTORTION -> SATURATION -> CLIPPER
-    struct KickCook { bool any = false; EqCook eq; dist::ModCook d; bool satOn = false; float sat = 1.f, satNorm = 1.f; ClipCook cl; };
-    struct KickState { EqState eq[2]; dist::ModState d[2]; void reset() { *this = {}; } };
+    struct KickCook { bool any = false; EqCook eq; dist::ModCook d; sat::Cook sat; ClipCook cl; };
+    struct KickState { EqState eq[2]; dist::ModState d[2]; sat::State sat[2]; void reset() { *this = {}; } };
     inline KickCook cookKick (const Frame& f, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr)
     {
         KickCook c;
         c.eq = cookEq (fs, f.on (P::kpEqOn), f[P::kpEqLow], f[P::kpEqFreq], f[P::kpEqGain], f[P::kpEqQ], f[P::kpEqHigh]);
         c.d  = dist::cookModule (f, g4::dist::kickModule, fs, curves, caches);      // GLOBAL DISTORTION = the same 3-stage module
-        c.satOn = f.on (P::kpSatOn); c.sat = 1.f + 7.f * f[P::kpSat]; c.satNorm = 1.f / std::tanh (c.sat * 0.7f) * 0.7f;
+        c.sat = sat::cook (f, fs);
         c.cl = cookClip (f.on (P::kpClOn), f[P::kpClCeil], 0.f);
-        c.any = c.eq.on || c.d.on || c.satOn || c.cl.on;
+        c.any = c.eq.on || c.d.on || c.sat.on || c.cl.on;
         return c;
     }
     inline void runKick (const KickCook& c, KickState& s, float* L, float* R, int n)
@@ -153,7 +244,7 @@ namespace g4::dsp::proc
                 float y = x[i];
                 if (c.eq.on) y = s.eq[k].run (c.eq, y);
                 if (c.d.on)  y = dist::run (c.d, s.d[k], y);
-                if (c.satOn) y = std::tanh (c.sat * y) * c.satNorm;                // (gain-matched at 0.7: louder parts squash, quiet parts stay)
+                if (c.sat.on) y = sat::run (c.sat, s.sat[k], y);
                 if (c.cl.on) y = runClip (c.cl, y);
                 x[i] = y;
             }

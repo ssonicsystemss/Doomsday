@@ -47,6 +47,22 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   - CLIP: CEILING, KNEE.
 - **KICK PROCESSING** (prawa kolumna) = obróbka całego kicka po zsumowaniu: EQ → DISTORTION → SATURATION → CLIPPER.
   Klik w kafelek otwiera jego gałki (DISTORTION = ten sam edytor przesteru co w lane, ale osobny, na całym kicku).
+  + piąty kafelek **SPACE** (pogłos + stereo).
+
+## Saturacja (KICK PROCESSING 3)
+- **TYPE:** TAPE (okrągła, „taśmowa”), TUBE (ciepła, parzyste harmoniczne), TRANSFORMER (najpierw nasycają się doły), SOFT (czysty tanh =
+  dawna saturacja z jedną gałką – stare projekty brzmią tak samo).
+- **DRIVE**, **CHARACTER** (TAPE: AGE = wybrzuszenie ~65 Hz + ciemniejsza góra, TUBE: BIAS = więcej parzystych, TRANSFORMER: LOW = doły
+  mocniej), **MIX** (równolegle), **OUT**, **AUTO GAIN** (głośność zostaje ta sama przy większym DRIVE).
+
+## SPACE – pogłos i stereo (KICK PROCESSING 5)
+- **REVERB:** pokój, do którego lane'y wysyłają sygnał gałką **SEND** (zakładka LANE, domyślnie 100 %, w NEW KICK SUB = 0).
+  **PRE** = pogłos wchodzi w EQ / DISTORTION kicka (przesterowany razem z kickiem – hardstyle'owy „room”), **POST** = czysty pogłos na końcu.
+  MIX, DECAY, SIZE, PRE-DLY, DAMP (góra gaśnie), LOW CUT (sub nie wchodzi do pogłosu), R.WIDTH (szerokość pogłosu).
+- **STEREO** całego kicka: **WIDTH** (0 = mono, 100 % = jak jest, 200 % = szerzej) i **MONO <** (wszystko poniżej jest mono – sub nigdy
+  nie idzie na boki).
+- Każdy lane ma też **WIDTH** (zakładka LANE): szerokość powyżej ~150 Hz; po zsumowaniu do mono nic się nie zmienia.
+- NEW KICK: SPACE włączony z MIX 0 (cisza) – makro **SPACE** dokręca pogłos (MIX, DECAY) i szerokość CRACK / TAIL.
 
 ## Przester (DISTORTION MODULE)
 - Każdy lane ma **własny** moduł, KICK PROCESSING ma **swój** – niezależne od siebie, ten sam silnik.
@@ -97,7 +113,7 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
 
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- Wersje, eksport, pogłos / szerokość (wtedy makro SPACE dostanie coś do roboty).
+- Wersje, eksport, RISE / lane'y CONTROL.
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

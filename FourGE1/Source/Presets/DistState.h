@@ -162,6 +162,9 @@ namespace g4::curves
                 move (k, lane::proc (k, lane::D1Type), lane::proc (k, lane::D1Drive), lane::proc (k, lane::D1Mix), lane::proc (k, lane::D1Out));
             move (dist::kickModule, P::kpDType, P::kpDDrive, P::kpDMix, P::kpDOut);
         }
+        // the old one-knob SATURATION (kp_sat 0..1 = tanh gain 1..8) -> SOFT with the same drive (the same sound)
+        if (! has ("ks_drive") && has ("kp_sat"))
+            put (P::ksDrive, juce::jlimit (0.f, 24.f, 20.f * std::log10 (1.f + 7.f * valueOf ("kp_sat", 0.3f))));
         // every parameter the state does not have = its default
         for (int i = 0; i < P::count; ++i)
             if (! has (def (i).id)) put (i, def (i).def);

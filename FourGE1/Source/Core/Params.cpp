@@ -28,6 +28,8 @@ namespace g4
         const juce::StringArray& distAlgos()  { static const juce::StringArray a { "HARD CLIP", "SOFT CLIP", "TUBE", "DIODE", "OVERDRIVE", "ASYMMETRIC", "FOLDBACK", "RECTIFY",
                                                                                  "SINE FOLD", "CUSTOM", "BITCRUSH", "DOWNSAMPLE", "DIGITAL CRUSH" }; return a; }
         const juce::StringArray& osModes()    { static const juce::StringArray a { "OFF", "2x", "4x", "8x" }; return a; }
+        const juce::StringArray& satTypes()   { static const juce::StringArray a { "TAPE", "TUBE", "TRANSFORMER", "SOFT" }; return a; }
+        const juce::StringArray& spacePos()   { static const juce::StringArray a { "PRE", "POST" }; return a; }
         const juce::StringArray& none()       { static const juce::StringArray a; return a; }
     }
 

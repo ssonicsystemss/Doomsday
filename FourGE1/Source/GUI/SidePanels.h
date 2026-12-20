@@ -59,30 +59,74 @@ namespace g4::ui
     class ProcEditor : public juce::Component
     {
     public:
-        ProcEditor (View& v, int stage) : view (v), type (v.proc)
+        ProcEditor (View& v, int stage) : view (v), st (stage), type (v.proc), pos (v.proc), autoG (v.proc)
         {
-            struct D { int id; const char* l; const char* t; bool bip; };
-            std::vector<D> d;
-            switch (stage)
-            {
-                case 0: d = { { P::kpEqLow, "LOW", "low shelf at 100 Hz", true }, { P::kpEqFreq, "FREQ", "the mid band's frequency", false }, { P::kpEqGain, "GAIN", "the mid band's boost / cut", true },
-                              { P::kpEqQ, "Q", "the mid band's width", false }, { P::kpEqHigh, "HIGH", "high shelf at 5 kHz", true } }; break;
-                case 2: d = { { P::kpSat, "AMOUNT", "soft saturation of the whole kick (loud parts squash, quiet parts come up)", false } }; break;
-                default: d = { { P::kpClCeil, "CEILING", "the highest peak of the whole kick", false } };
-            }
-            for (auto& x : d) { auto k = std::make_unique<Knob> (v.proc, 44); k->set (x.id, x.l, C::red, x.t, x.bip); addAndMakeVisible (*k); knobs.push_back (std::move (k)); }
-            setSize (juce::jmax (180, 16 + (int) knobs.size() * 82), type.isVisible() ? 140 : 108);
+            build();
+        }
+        void paint (juce::Graphics& g) override
+        {
+            if (st != 4) return;
+            title (g, "REVERB", { 12, 46, 300, 14 }, "lanes' SEND (LANE tab) feed it");
+            title (g, "STEREO", { 12, 46 + 112, 300, 14 }, "the whole kick");
         }
         void resized() override
         {
             int y = 10;
             if (type.isVisible()) { type.setBounds (12, 10, type.preferredWidth(), 26); y = 44; }
-            for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (8 + (int) i * 82, y, 78, 86);
+            if (pos.isVisible()) { pos.setBounds (12, 10, pos.preferredWidth(), 26); y = 64; }
+            if (autoG.isVisible()) autoG.setBounds (getWidth() - 12 - 90, 12, 90, 22);
+            int row = 0, col = 0;
+            for (size_t i = 0; i < knobs.size(); ++i)
+            {
+                if (st == 4 && (int) i == 7) { row = 1; col = 0; }
+                knobs[i]->setBounds (8 + col * 82, y + row * 112, 78, 86);
+                ++col;
+            }
         }
     private:
         View& view;
-        Choice type;
+        int st;
+        Choice type, pos;
+        Toggle autoG;
         std::vector<std::unique_ptr<Knob>> knobs;
+        void build()
+        {
+            knobs.clear();
+            struct D { int id; const char* l; const char* t; bool bip; };
+            std::vector<D> d;
+            const auto& f = view.frame;
+            switch (st)
+            {
+                case 0: d = { { P::kpEqLow, "LOW", "low shelf at 100 Hz", true }, { P::kpEqFreq, "FREQ", "the mid band's frequency", false }, { P::kpEqGain, "GAIN", "the mid band's boost / cut", true },
+                              { P::kpEqQ, "Q", "the mid band's width", false }, { P::kpEqHigh, "HIGH", "high shelf at 5 kHz", true } }; break;
+                case 2:
+                {
+                    type.set (P::ksType, "TYPE", "TAPE = round + a head bump + softer highs (AGE), TUBE = warm, even harmonics (BIAS), TRANSFORMER = the lows saturate first (LOW), SOFT = clean tanh");
+                    juce::Component::SafePointer<ProcEditor> safe (this);
+                    type.onChange = [safe] { juce::MessageManager::callAsync ([safe] { if (safe != nullptr) { safe->build(); safe->resized(); } }); };
+                    addAndMakeVisible (type);
+                    autoG.set (P::ksAuto, "AUTO GAIN", C::red, "keeps the level the same when DRIVE goes up"); addAndMakeVisible (autoG);
+                    d = { { P::ksDrive, "DRIVE", "how hard the whole kick goes into the saturation (the level stays matched)", false } };
+                    if (auto* cn = dsp::proc::sat::charName (f.idx (P::ksType))) d.push_back ({ P::ksChar, cn, "TAPE: AGE = head bump + duller highs, TUBE: BIAS = more even harmonics, TRANSFORMER: LOW = the lows saturate harder", false });
+                    d.push_back ({ P::ksMix, "MIX", "saturated vs clean (parallel)", false });
+                    d.push_back ({ P::ksOut, "OUT", "the level after the saturation", true });
+                    break;
+                }
+                case 4:
+                    pos.set (P::spPos, "REVERB", "PRE = the room goes into the kick's EQ / DISTORTION (distorted with the kick), POST = a clean room after the CLIPPER");
+                    addAndMakeVisible (pos);
+                    d = { { P::spMix, "MIX", "the reverb's level", false }, { P::spDecay, "DECAY", "how long the room rings (RT60)", false }, { P::spSize, "SIZE", "the size of the room", false },
+                          { P::spPre, "PRE-DLY", "a gap before the room starts", false }, { P::spDamp, "DAMP", "the room's highs fade above this", false },
+                          { P::spLowCut, "LOW CUT", "nothing below this goes into the room (the sub stays dry)", false }, { P::spRWidth, "R.WIDTH", "the reverb's stereo width", false },
+                          { P::spWidth, "WIDTH", "the stereo width of the whole kick (0 = mono, 100 % = as is, 200 % = wider)", false },
+                          { P::spMono, "MONO <", "everything below this is mono (the sub never goes wide)", false } };
+                    break;
+                default: d = { { P::kpClCeil, "CEILING", "the highest peak of the whole kick", false } };
+            }
+            for (auto& x : d) { auto k = std::make_unique<Knob> (view.proc, 44); k->set (x.id, x.l, C::red, x.t, x.bip); addAndMakeVisible (*k); knobs.push_back (std::move (k)); }
+            const int w = st == 4 ? 16 + 7 * 82 : juce::jmax (st == 2 ? 300 : 180, 16 + (int) knobs.size() * 82);
+            setSize (w, st == 4 ? 64 + 112 + 96 : (type.isVisible() ? 140 : 108));
+        }
     };
 
     class ProcPanel : public juce::Component, public juce::SettableTooltipClient
@@ -90,19 +134,20 @@ namespace g4::ui
     public:
         explicit ProcPanel (View& v) : view (v)
         {
-            setTooltip ("KICK PROCESSING|the effects on the whole kick (all lanes summed): EQ > DISTORTION > SATURATION > CLIPPER. Click a card = its knobs");
-            static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn };
-            for (int i = 0; i < 4; ++i) { ons[(size_t) i] = std::make_unique<Toggle> (v.proc); ons[(size_t) i]->set (ids[i], "ON", C::red, "turns this stage on / off"); addAndMakeVisible (*ons[(size_t) i]); }
+            setTooltip ("KICK PROCESSING|the effects on the whole kick (all lanes summed): EQ > DISTORTION > SATURATION > CLIPPER, + SPACE (reverb + stereo). Click a card = its knobs");
+            static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn, P::spOn };
+            for (int i = 0; i < 5; ++i) { ons[(size_t) i] = std::make_unique<Toggle> (v.proc); ons[(size_t) i]->set (ids[i], "ON", C::red, "turns this stage on / off"); addAndMakeVisible (*ons[(size_t) i]); }
         }
-        static const char* name (int i) { static const char* n[] { "EQ", "DISTORTION", "SATURATION", "CLIPPER" }; return n[i]; }
-        juce::Rectangle<float> card (int i) const                                     // 2 x 2, in signal order
+        static const char* name (int i) { static const char* n[] { "EQ", "DISTORTION", "SATURATION", "CLIPPER", "SPACE" }; return n[i]; }
+        juce::Rectangle<float> card (int i) const                                     // 2 x 2 in signal order + SPACE across
         {
             const float tw = (getWidth() - 24.f - 6.f) / 2.f;
+            if (i == 4) return { 12.f, 32.f + 2 * 50.f, 2.f * tw + 6.f, 44.f };
             return { 12.f + (i % 2) * (tw + 6.f), 32.f + (i / 2) * 50.f, tw, 44.f };
         }
         void resized() override
         {
-            for (int i = 0; i < 4; ++i) { auto r = card (i); ons[(size_t) i]->setBounds ((int) r.getRight() - 34, (int) r.getBottom() - 20, 28, 15); }
+            for (int i = 0; i < 5; ++i) { auto r = card (i); ons[(size_t) i]->setBounds ((int) r.getRight() - 34, (int) r.getBottom() - 20, 28, 15); }
         }
         juce::String summary (int i) const
         {
@@ -119,7 +164,8 @@ namespace g4::ui
                         if (f.on (dist::stage (dist::kickModule, st, dist::SOn))) a.add (Choices::distAlgos()[f.idx (dist::stage (dist::kickModule, st, dist::SType))]);
                     return a.isEmpty() ? juce::String ("no stage on") : a.joinIntoString (" > ");
                 }
-                case 2: return fmt (P::kpSat);
+                case 2: return Choices::satTypes()[f.idx (P::ksType)] + "  " + fmt (P::ksDrive);
+                case 4: return "REVERB " + Choices::spacePos()[f.idx (P::spPos)] + " " + fmt (P::spMix) + "  " + fmt (P::spDecay) + "   WIDTH " + fmt (P::spWidth) + "  MONO < " + fmt (P::spMono);
                 default: return fmt (P::kpClCeil);
             }
         }
@@ -128,9 +174,9 @@ namespace g4::ui
             using namespace juce;
             panel (g, getLocalBounds().toFloat());
             title (g, "KICK PROCESSING", { 14, 10, getWidth() - 28, 14 }, {});
-            static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn };
-            static const char* sh[] { "1  EQ", "2  DISTORTION", "3  SATURATION", "4  CLIPPER" };
-            for (int i = 0; i < 4; ++i)
+            static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn, P::spOn };
+            static const char* sh[] { "1  EQ", "2  DISTORTION", "3  SATURATION", "4  CLIPPER", "5  SPACE" };
+            for (int i = 0; i < 5; ++i)
             {
                 const auto r = card (i);
                 const bool on = view.frame.on (ids[i]);
@@ -144,7 +190,7 @@ namespace g4::ui
         }
         void mouseDown (const juce::MouseEvent& e) override
         {
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 5; ++i)
                 if (card (i).contains (e.position))
                 {
                     if (i == 1) juce::CallOutBox::launchAsynchronously (std::make_unique<DistEditor> (view.proc, dist::kickModule, C::red, "KICK PROCESSING"), localAreaToGlobal (card (i).toNearestInt()), nullptr);
@@ -154,7 +200,7 @@ namespace g4::ui
         void refresh() { repaint(); }
     private:
         View& view;
-        std::array<std::unique_ptr<Toggle>, 4> ons;
+        std::array<std::unique_ptr<Toggle>, 5> ons;
     };
 
     class MasterPanel : public juce::Component, public juce::TooltipClient

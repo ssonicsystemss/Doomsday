@@ -11,6 +11,7 @@
 #include "../Lanes/LaneTiming.h"
 #include "Sources/Sources.h"
 #include "Proc/Chain.h"
+#include "Proc/Space.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <memory>
@@ -48,6 +49,10 @@ namespace g4::dsp
             for (auto& v : voices) v = Voice {};
             kickState.reset();
             gain.reset (fs, 0.02); gainFresh = true;
+            // SPACE: the room, the stereo stage, one width decorrelator per lane, the send bus (made here: nothing allocated while playing)
+            reverb.prepare (fs); stereo.reset(); spaceWasOn = false;
+            for (auto& d : decor) d.prepare (fs);
+            sendBuf.assign ((size_t) std::max (1, maxBlock) * (1u << osFactorLog2) + 64, 0.f);
         }
         int latency() const { return os != nullptr ? (int) std::lround (os->getLatencyInSamples()) : 0; }
         void setTempo (double bpm) { beatMs = (float) (60000.0 / std::clamp (bpm, 20.0, 999.0)); }
@@ -78,13 +83,21 @@ namespace g4::dsp
             const int N = (int) up.getNumSamples();
             float* L = up.getChannelPointer (0); float* R = up.getChannelPointer (1);
             std::fill (L, L + N, 0.f); std::fill (R, R + N, 0.f);
+            float* S = sendBuf.size() >= (size_t) N ? sendBuf.data() : nullptr;
+            if (S != nullptr) std::fill (S, S + N, 0.f);
             bool anySolo = false;
             for (int k = 0; k < lane::numSlots; ++k)
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio && f.on (lane::param (k, lane::Solo))) anySolo = true;
             for (int k = 0; k < lane::numSlots; ++k)
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio) cooks[(size_t) k] = proc::cookLane (f, k, fs, curves, &shapeCache[(size_t) (k * dist::numStages)]);
-            for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, N, anySolo);
+            for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, S, N, anySolo);
+            const auto sc = space::cook (f, fs);
+            if (sc.on && ! spaceWasOn) { reverb.reset(); stereo.reset(); }                 // (no old tail when SPACE comes back on)
+            spaceWasOn = sc.on;
+            if (sc.on && sc.pre && S != nullptr) reverb.process (sc, S, L, R, N);
             proc::runKick (proc::cookKick (f, fs, curves, &shapeCache[(size_t) (g4::dist::kickModule * dist::numStages)]), kickState, L, R, N);
+            if (sc.on && ! sc.pre && S != nullptr) reverb.process (sc, S, L, R, N);
+            if (sc.on) stereo.process (sc, L, R, N);
             const float gt = f[P::masterGain] <= -59.9f ? 0.f : juce::Decibels::decibelsToGain (f[P::masterGain]);
             if (gainFresh) { gain.setCurrentAndTargetValue (gt); gainFresh = false; } else gain.setTargetValue (gt);   // (no fade-in after prepare)
             for (int i = 0; i < N; ++i) { const float g = gain.getNextValue(); L[i] *= g; R[i] *= g; }
@@ -123,7 +136,7 @@ namespace g4::dsp
             return e < 1.0e-5f ? 0.f : e;
         }
 
-        void renderVoice (const Frame& f, Voice& v, float* L, float* R, int N, bool anySolo)
+        void renderVoice (const Frame& f, Voice& v, float* L, float* R, float* S, int N, bool anySolo)
         {
             using namespace lane;
             const float velGain = 1.f - f[P::velocity] * (1.f - v.vel);
@@ -152,6 +165,8 @@ namespace g4::dsp
                 const auto sp = SrcParams::from (f, k);
                 const auto* smp = samples[(size_t) k];
                 const auto& ck = cooks[(size_t) k];
+                const float width = std::clamp (f[lane::sp (k, lane::Width)], 0.f, 1.f), sendG = g * std::clamp (f[lane::sp (k, lane::Send)], 0.f, 1.f);
+                auto& dec = decor[(size_t) k];
                 // VOLUME / PAN glide over this call (a macro / LFO moves them every 32 samples: no steps = no zipper); a new hit starts at its value
                 const bool freshGain = s.restart || ! s.gainSet;
                 const float gl0 = freshGain ? gl : s.glLast, gr0 = freshGain ? gr : s.grLast;
@@ -171,7 +186,9 @@ namespace g4::dsp
                     if (ck.any) x = proc::runLane (ck, s.ch, x);
                     float fade = 1.f;
                     if (v.fading) fade = std::max (0, v.fadeLeft - i) / (float) fadeLen();
-                    L[i] += x * (gl0 + dgl * (float) (i + 1)) * fade; R[i] += x * (gr0 + dgr * (float) (i + 1)) * fade;
+                    const float side = width > 0.0005f ? dec.run (x) * width : 0.f;      // LANE WIDTH (mono-safe: L + R = the lane)
+                    L[i] += (x + side) * (gl0 + dgl * (float) (i + 1)) * fade; R[i] += (x - side) * (gr0 + dgr * (float) (i + 1)) * fade;
+                    if (S != nullptr) S[i] += x * sendG * fade;                          // the REVERB SEND (SPACE)
                 }
             }
             v.n += N;
@@ -186,6 +203,9 @@ namespace g4::dsp
         juce::SmoothedValue<float> gain; bool gainFresh = true;
         std::array<proc::LaneCook, lane::numSlots> cooks {};
         proc::KickState kickState;
+        space::Reverb reverb; space::Stereo stereo; bool spaceWasOn = false;
+        std::array<space::Decor, lane::numSlots> decor;
+        std::vector<float> sendBuf;
         std::array<dist::ShapeCache, g4::dist::numModules * g4::dist::numStages> shapeCache {};     // (the DISTORTION curves as tables, per module + stage)
     };
 }

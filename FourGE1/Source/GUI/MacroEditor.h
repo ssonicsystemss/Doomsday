@@ -170,7 +170,7 @@ namespace g4::ui
         {
             if (! macros::assignable (index)) return false;
             const juce::String id (def (index).id);
-            if (id.startsWith ("dv_") || id.endsWith ("_bus") || id.startsWith ("kp_d_")) return false;          // (retired: never run)
+            if (id.startsWith ("dv_") || id.endsWith ("_bus") || id.startsWith ("kp_d_") || id == "kp_sat") return false;          // (retired: never run)
             for (const char* r : { "_click", "_hyb_", "_poq_", "_d2_", "_as_", "_d1_type", "_d1_drive", "_d1_mix", "_d1_out" }) if (id.contains (r)) return false;
             return true;
         }
@@ -337,6 +337,7 @@ namespace g4::ui
             }
             std::vector<int> kick;
             for (int i = P::kpEqOn; i <= P::kpClCeil; ++i) kick.push_back (i);
+            for (int i = P::ksType; i <= P::spMono; ++i) kick.push_back (i);
             for (int i = dist::base (dist::kickModule); i < dist::base (dist::kickModule) + dist::blockSize; ++i) kick.push_back (i);
             juce::PopupMenu kp; addItems (kp, kick); menu.addSubMenu ("KICK PROCESSING", kp);
             juce::PopupMenu ms; addItems (ms, { P::masterGain, P::velocity }); menu.addSubMenu ("MASTER", ms);

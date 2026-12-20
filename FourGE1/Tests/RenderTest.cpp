@@ -67,7 +67,37 @@ int main (int argc, char** argv)
     ScopedJuceInitialiser_GUI gui;
     const File outDir (argc > 1 ? argv[1] : "/tmp/g4test");
     outDir.createDirectory();
-    const Events hit { { 0, MidiMessage::noteOn (1, 57, 1.f) } };      // 57 - 24 = MIDI 33 = A1 = 55 Hz
+    const Events hit { { 0, MidiMessage::noteOn (1, 57, 1.f) } };
+    // demo mode: RenderTest <outdir> --demo -> 4 bars of quarter kicks on D1 at 150 BPM per source + the NEW KICK (A/B for the owner)
+    if (argc > 2 && String (argv[2]) == "--demo")
+    {
+        Events ev;
+        const int beat = (int) (SR * 60.0 / 150.0);
+        for (int i = 0; i < 16; ++i) { ev.push_back ({ i * beat, MidiMessage::noteOn (1, 26 + 24, 1.f) }); ev.push_back ({ i * beat + beat - 200, MidiMessage::noteOff (1, 26 + 24) }); }
+        auto save = [&] (const String& name, G4Processor& q)
+        {
+            q.setP ("tempo_local", 150.f);
+            auto o = render (q, ev, 16 * beat / SR + 0.5);
+            const float pk = peak (o); if (pk > 0.89f) o.applyGain (0.89f / pk);
+            const File f = outDir.getChildFile (name + ".wav"); f.deleteFile();
+            WavAudioFormat wav;
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), SR, 2, 24, {}, 0));
+            w->writeFromAudioSampleBuffer (o, 0, o.getNumSamples());
+            std::printf ("%s peak %.1f dB\n", f.getFullPathName().toRawUTF8(), Decibels::gainToDecibels (pk));
+        };
+        { G4Processor q; q.newKick(); save ("00_NEW_KICK", q); }
+        const char* names[] = { "01_SINE", "02_909", "03_BD", "04_HYBRID", "05_NOISE" };
+        const int types[] = { lane::Sine, lane::Tr909, lane::Bd, lane::Hybrid, lane::Noise };
+        for (int i = 0; i < 5; ++i)
+        {
+            G4Processor q; const int k = q.laneAdd (lane::Audio, types[i]);
+            q.setP (lid (k, "length"), types[i] == lane::Noise ? 60.f : 350.f); q.setP (lid (k, "level"), -6.f);
+            q.setP (lid (k, "pitch_start"), 36.f); q.setP (lid (k, "pitch_time"), 50.f);
+            save (names[i], q);
+        }
+        return 0;
+    }
+      // 57 - 24 = MIDI 33 = A1 = 55 Hz
 
     // ---- frozen IDs (APPEND ONLY): every line of Tests/param_ids.txt must still be the parameter at that index
     {

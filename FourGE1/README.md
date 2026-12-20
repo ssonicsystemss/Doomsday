@@ -52,7 +52,7 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   - Prawy klik na lane → **Save as lane preset...** (pliki `.4gl` w folderze `Lane Presets`).
   - **+ ADD LANE** otwiera menu: pusty lane (wybierasz źródło), **Factory lane presets** albo **My lane presets**.
 - **Kicki fabryczne** (klik w nazwę presetu → **FACTORY**): zaakceptowane brzmienia starego 4GE odtworzone na lane'ach:
-  HARDCORE – OPS 31, GABBER – Kick 8, EUPHORIC – Main, MILLENNIUM – Lanes T, RAW – 2016 Standard.
+  HARDCORE – OPS 31, GABBER – Kick 8, MILLENNIUM – Lanes T – zbudowane na nowym DRIVE ENGINE (EUPHORIC i RAW wrócą z nowymi silnikami punchu).
   Każdy lane z tych kicków jest też osobnym fabrycznym presetem lane (np. sam TAIL z GABBER).
 - Dopasowane automatycznie do starego 4GE (narzędzie `Tools/lane_fit.py`) – to przybliżenie, nie kopia 1:1. Oceniasz uszami.
 

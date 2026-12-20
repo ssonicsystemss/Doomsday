@@ -1,7 +1,7 @@
 #pragma once
 // =====================================================================
-//  4GE v1.0 - KICK screen, part 3 (mockup C2): the right column. MACROS (8, build stage 5) and KICK PROCESSING (the chain, build
-//  stage 4) are shown greyed with their stage - never as working controls before they work. MASTER: OUT / VEL / BPM knobs, the
+//  4GE v1.0 - KICK screen, part 3 (mockup C2): the right column. MACROS (8, build stage 5) are shown greyed with their stage - never as working controls
+//  before they work. KICK PROCESSING (stage 4) = the global chain. MASTER: OUT / VEL / BPM knobs, the
 //  safety CLIP, live output meters, the spectrum of the hit and its numbers (from the KICK PREVIEW). GUI only.
 // =====================================================================
 #include "KickViews.h"
@@ -29,29 +29,96 @@ namespace g4::ui
         }
     };
 
+    // KICK PROCESSING (spec V2 9, stage 4): EQ -> DISTORTION -> SATURATION -> CLIPPER on the sum of the lanes. 4 cards with ON + a summary;
+    // a click on a card opens its knobs in a call-out
+    class ProcEditor : public juce::Component
+    {
+    public:
+        ProcEditor (View& v, int stage) : view (v), type (v.proc)
+        {
+            struct D { int id; const char* l; const char* t; bool bip; };
+            std::vector<D> d;
+            switch (stage)
+            {
+                case 0: d = { { P::kpEqLow, "LOW", "low shelf at 100 Hz", true }, { P::kpEqFreq, "FREQ", "the mid band's frequency", false }, { P::kpEqGain, "GAIN", "the mid band's boost / cut", true },
+                              { P::kpEqQ, "Q", "the mid band's width", false }, { P::kpEqHigh, "HIGH", "high shelf at 5 kHz", true } }; break;
+                case 1: d = { { P::kpDDrive, "DRIVE", "how hard the whole kick hits the shaper", false }, { P::kpDMix, "MIX", "dry / wet", false }, { P::kpDOut, "OUT", "the level after the stage", true } };
+                        type.set (P::kpDType, {}, "SOFT CLIP / HARD CLIP / SATURATION / WAVESHAPE / DRIVE"); addAndMakeVisible (type); break;
+                case 2: d = { { P::kpSat, "AMOUNT", "soft saturation of the whole kick (loud parts squash, quiet parts come up)", false } }; break;
+                default: d = { { P::kpClCeil, "CEILING", "the highest peak of the whole kick", false } };
+            }
+            for (auto& x : d) { auto k = std::make_unique<Knob> (v.proc, 44); k->set (x.id, x.l, C::red, x.t, x.bip); addAndMakeVisible (*k); knobs.push_back (std::move (k)); }
+            setSize (juce::jmax (180, 16 + (int) knobs.size() * 82), type.isVisible() ? 128 : 96);
+        }
+        void resized() override
+        {
+            int y = 10;
+            if (type.isVisible()) { type.setBounds (12, 10, type.preferredWidth(), 26); y = 44; }
+            for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (8 + (int) i * 82, y, 78, 74);
+        }
+    private:
+        View& view;
+        Choice type;
+        std::vector<std::unique_ptr<Knob>> knobs;
+    };
+
     class ProcPanel : public juce::Component, public juce::SettableTooltipClient
     {
     public:
-        ProcPanel() { setTooltip ("KICK PROCESSING|PRE EQ > DIST > POST EQ > DIST 2 > ASYM DRIVE > CLIPPER - build stage 4"); }
+        explicit ProcPanel (View& v) : view (v)
+        {
+            setTooltip ("KICK PROCESSING|EQ > DISTORTION > SATURATION > CLIPPER on the whole kick, after the lanes' own chains. Click a card = its knobs");
+            static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn };
+            for (int i = 0; i < 4; ++i) { ons[(size_t) i] = std::make_unique<Toggle> (v.proc); ons[(size_t) i]->set (ids[i], "ON", C::red, "turns this stage on / off"); addAndMakeVisible (*ons[(size_t) i]); }
+        }
+        static const char* name (int i) { static const char* n[] { "EQ", "DISTORTION", "SATURATION", "CLIPPER" }; return n[i]; }
+        juce::Rectangle<float> card (int i) const
+        {
+            const float tw = (getWidth() - 24.f - 6.f) / 2.f;
+            return { 12.f + (i % 2) * (tw + 6.f), 36.f + (i / 2) * 46.f, tw, 40.f };
+        }
+        void resized() override { for (int i = 0; i < 4; ++i) { auto r = card (i); ons[(size_t) i]->setBounds ((int) r.getRight() - 40, (int) r.getY() + 9, 32, 18); } }
+        juce::String summary (int i) const
+        {
+            const auto& f = view.frame;
+            auto fmt = [&] (int id) { return formatValue (def (id), f[id]); };
+            switch (i)
+            {
+                case 0: { juce::StringArray a; if (std::abs (f[P::kpEqLow]) > 0.01f) a.add ("L " + fmt (P::kpEqLow)); if (std::abs (f[P::kpEqGain]) > 0.01f) a.add (fmt (P::kpEqFreq) + " " + fmt (P::kpEqGain));
+                          if (std::abs (f[P::kpEqHigh]) > 0.01f) a.add ("H " + fmt (P::kpEqHigh)); return a.isEmpty() ? juce::String ("flat") : a.joinIntoString (" "); }
+                case 1: return Choices::distTypes()[f.idx (P::kpDType)] + " " + fmt (P::kpDDrive);
+                case 2: return fmt (P::kpSat);
+                default: return fmt (P::kpClCeil);
+            }
+        }
         void paint (juce::Graphics& g) override
         {
             using namespace juce;
             panel (g, getLocalBounds().toFloat());
-            title (g, "KICK PROCESSING", { 14, 12, getWidth() - 28, 14 }, "STAGE 4");
-            static const char* n[] { "PRE EQ", "DIST", "POST EQ", "DIST 2", "ASYM", "CLIP" };
-            const float tw = (getWidth() - 24.f - 12.f) / 3.f;
-            for (int i = 0; i < 6; ++i)
+            title (g, "KICK PROCESSING", { 14, 12, getWidth() - 28, 14 }, {});
+            static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn };
+            for (int i = 0; i < 4; ++i)
             {
-                const Rectangle<float> r (12.f + (i % 3) * (tw + 6.f), 36.f + (i / 3) * 44.f, tw, 38.f);
+                const auto r = card (i);
+                const bool on = view.frame.on (ids[i]);
                 g.setColour (Colour (0xff1a1b1e)); g.fillRoundedRectangle (r, 6.f);
-                g.setColour (Colour (0xff222428)); g.drawRoundedRectangle (r.reduced (0.5f), 6.f, 1.f);
-                g.setColour (Colour (0xff3a3d44)); g.fillEllipse (r.getX() + 9.f, r.getY() + 10.f, 6.f, 6.f);
-                g.setFont (mi (8.f)); g.setColour (C::faint);
-                g.drawText (n[i], Rectangle<float> (r.getX() + 20.f, r.getY() + 5.f, r.getWidth() - 22.f, 16.f), Justification::centredLeft, false);
-                g.setFont (ba (11.f)); g.setColour (C::ghost);
-                g.drawText ("OFF", Rectangle<float> (r.getX() + 9.f, r.getY() + 20.f, r.getWidth() - 12.f, 14.f), Justification::centredLeft, false);
+                g.setColour (on ? C::red.withAlpha (0.5f) : Colour (0xff222428)); g.drawRoundedRectangle (r.reduced (0.5f), 6.f, 1.f);
+                g.setFont (mi (8.f)); g.setColour (on ? C::text : C::faint);
+                g.drawText (name (i), Rectangle<float> (r.getX() + 10.f, r.getY() + 5.f, r.getWidth() - 50.f, 16.f), Justification::centredLeft, false);
+                g.setFont (ba (11.f)); g.setColour (on ? C::text3 : C::ghost);
+                g.drawText (summary (i), Rectangle<float> (r.getX() + 10.f, r.getY() + 21.f, r.getWidth() - 14.f, 14.f), Justification::centredLeft, true);
             }
         }
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            for (int i = 0; i < 4; ++i)
+                if (card (i).contains (e.position))
+                    juce::CallOutBox::launchAsynchronously (std::make_unique<ProcEditor> (view, i), localAreaToGlobal (card (i).toNearestInt()), nullptr);
+        }
+        void refresh() { repaint(); }
+    private:
+        View& view;
+        std::array<std::unique_ptr<Toggle>, 4> ons;
     };
 
     class MasterPanel : public juce::Component, public juce::TooltipClient

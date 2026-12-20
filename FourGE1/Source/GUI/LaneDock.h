@@ -181,18 +181,93 @@ namespace g4::ui
         std::vector<int> ids;
     };
 
+    // PROCESSING CHAIN of the selected lane (spec V2 7, mockup D): 6 rows = PRE EQ / DISTORTION / POST EQ / DISTORTION 2 / ASYM DRIVE / CLIPPER,
+    // each with its ON and a one-line summary; a click on a row shows its knobs in the dock
+    class ChainList : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        static constexpr int numStages = 6;
+        explicit ChainList (View& v) : view (v)
+        {
+            for (auto& t : ons) { t = std::make_unique<Toggle> (v.proc); addAndMakeVisible (*t); }
+            setTooltip ("PROCESSING|the lane's own chain, top to bottom. Click a row = its controls, ON = the stage works");
+        }
+        std::function<void (int)> onSelect;
+        int stage = 1;
+        static const char* stageName (int i) { static const char* n[] { "PRE EQ", "DISTORTION", "POST EQ", "DISTORTION 2", "ASYM DRIVE", "CLIPPER" }; return n[i]; }
+        static int onField (int i) { using namespace lane; static const int f[] { PeqOn, D1On, PoqOn, D2On, AsOn, ClOn }; return f[i]; }
+        void rebind()
+        {
+            const int k = view.selected; if (k < 0) return;
+            for (int i = 0; i < numStages; ++i) ons[(size_t) i]->set (lane::proc (k, onField (i)), "ON", view.colour (k), juce::String ("turns ") + stageName (i) + " on / off");
+            repaint();
+        }
+        juce::String summary (int i) const
+        {
+            using namespace lane;
+            const int k = view.selected; const auto& f = view.frame;
+            auto v = [&] (int fld) { return f[proc (k, fld)]; };
+            auto fmt = [&] (int fld) { return formatValue (def (proc (k, fld)), v (fld)); };
+            auto eq = [&] (int base) {
+                juce::StringArray a;
+                if (std::abs (v (base + 1)) > 0.01f) a.add ("LOW " + fmt (base + 1));
+                if (std::abs (v (base + 3)) > 0.01f) a.add ("MID " + fmt (base + 2) + " " + fmt (base + 3) + " Q " + juce::String (v (base + 4), 1));
+                if (std::abs (v (base + 5)) > 0.01f) a.add ("HIGH " + fmt (base + 5));
+                return a.isEmpty() ? juce::String ("flat") : a.joinIntoString ("  ");
+            };
+            auto dist = [&] (int base) { return Choices::distTypes()[f.idx (proc (k, base + 1))] + "  " + fmt (base + 2) + (v (base + 3) < 0.995f ? "  MIX " + fmt (base + 3) : juce::String()); };
+            switch (i)
+            {
+                case 0: return eq (PeqOn);
+                case 1: return dist (D1On);
+                case 2: return eq (PoqOn);
+                case 3: return dist (D2On);
+                case 4: return fmt (AsDrive) + "  EVEN " + fmt (AsBias);
+                default: return fmt (ClCeil) + (v (ClSoft) > 0.005f ? "  KNEE " + fmt (ClSoft) : juce::String ("  HARD"));
+            }
+        }
+        juce::Rectangle<int> row (int i) const { const int h = getHeight() / numStages; return { 0, i * h, getWidth(), h - 4 }; }
+        void resized() override { for (int i = 0; i < numStages; ++i) { auto r = row (i); ons[(size_t) i]->setBounds (r.getRight() - 46, r.getCentreY() - 10, 38, 20); } }
+        void paint (juce::Graphics& g) override
+        {
+            using namespace juce;
+            const int k = view.selected; if (k < 0) return;
+            for (int i = 0; i < numStages; ++i)
+            {
+                auto r = row (i).toFloat();
+                const bool on = view.frame.on (lane::proc (k, onField (i)));
+                g.setColour (i == stage ? C::control.brighter (0.08f) : C::control.darker (0.15f)); g.fillRoundedRectangle (r, 5.f);
+                if (i == stage) { g.setColour (view.colour (k)); g.fillRoundedRectangle (r.getX(), r.getY() + 4.f, 3.f, r.getHeight() - 8.f, 1.5f); }
+                g.setFont (mi (8.f)); g.setColour (C::faint);
+                g.drawText (String (i + 1), (int) r.getX() + 10, (int) r.getY(), 14, (int) r.getHeight(), Justification::centredLeft, false);
+                g.setFont (mi (9.f)); g.setColour (on ? C::text : C::mute);
+                g.drawText (stageName (i), (int) r.getX() + 28, (int) r.getY(), 130, (int) r.getHeight(), Justification::centredLeft, false);
+                g.setFont (ba (12.f)); g.setColour (on ? C::text3 : C::faint);
+                g.drawText (summary (i), (int) r.getX() + 160, (int) r.getY(), (int) r.getWidth() - 220, (int) r.getHeight(), Justification::centredLeft, true);
+            }
+        }
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            for (int i = 0; i < numStages; ++i) if (row (i).contains (e.getPosition())) { stage = i; if (onSelect) onSelect (i); repaint(); }
+        }
+    private:
+        View& view;
+        std::array<std::unique_ptr<Toggle>, numStages> ons;
+    };
+
     class LaneDock : public juce::Component
     {
     public:
         explicit LaneDock (View& v)
-            : view (v), graph (v), source (v.proc), noiseType (v.proc), hybA (v.proc), hybB (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
+            : view (v), graph (v), chain (v), dtype (v.proc), source (v.proc), noiseType (v.proc), hybA (v.proc), hybB (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
               pmode (v.proc), key (v.proc), pshape (v.proc), psync (v.proc), pol (v.proc), track (v.proc), rev (v.proc)
         {
             for (auto* c : pills()) addChildComponent (c);
             addChildComponent (load);
-            addAndMakeVisible (graph); addAndMakeVisible (tabs);
+            addAndMakeVisible (graph); addAndMakeVisible (tabs); addChildComponent (chain); addChildComponent (dtype);
+            chain.onSelect = [this] (int) { rebind(); };
             for (auto& k : knobs) { k = std::make_unique<Knob> (v.proc, 44); addChildComponent (*k); }
-            tabs.items = { "SOURCE", "LANE", "PITCH", "AMP" };
+            tabs.items = { "SOURCE", "LANE", "PITCH", "AMP", "FX" };
             tabs.onChange = [this] (int) { rebind(); };
             load.onClick = [this] { if (onLoad && view.selected >= 0) onLoad (view.selected); };
         }
@@ -207,7 +282,7 @@ namespace g4::ui
             const auto& f = view.frame;
             return juce::String (k) + "/" + juce::String (tabs.selected) + "/" + juce::String (f.idx (param (k, Source))) + juce::String (f.idx (src (k, HybA))) + juce::String (f.idx (src (k, HybB)))
                  + juce::String (f.idx (src (k, NoiseType))) + juce::String ((int) f.on (src (k, SmpTrack))) + juce::String (f.idx (param (k, PMode))) + juce::String (f.idx (param (k, Sync)))
-                 + juce::String (f.idx (src (k, PSync))) + "/" + view.proc.samples.name (k);
+                 + juce::String (f.idx (src (k, PSync))) + "/" + juce::String (chain.stage) + "/" + view.proc.samples.name (k);
         }
 
         void rebind()
@@ -218,7 +293,9 @@ namespace g4::ui
             for (auto* c : pills()) c->setVisible (false);
             load.setVisible (false);
             for (auto& kn : knobs) kn->setVisible (false);
-            tabs.setVisible (has); graph.setVisible (has);
+            dtype.setVisible (false);
+            const bool fx = has && tabs.selected == 4;
+            tabs.setVisible (has); graph.setVisible (has && ! fx); chain.setVisible (fx);
             if (! has) { repaint(); return; }
             const auto& f = view.frame;
             const auto col = view.colour (k);
@@ -286,6 +363,31 @@ namespace g4::ui
                     psync.set (src (k, PSync), "TIME", "the pitch time: FREE (the TIME knob), the lane's length, or a BPM grid value"); show (psync);
                     break;
                 }
+                case 4:   // FX = the processing chain
+                {
+                    chain.rebind();
+                    const int st = chain.stage;
+                    if (st == 0 || st == 2)
+                    {
+                        const int b = st == 0 ? PeqOn : PoqOn;
+                        d = { { proc (k, b + 1), "LOW", "low shelf at 100 Hz", true }, { proc (k, b + 2), "FREQ", "the mid band's frequency", false },
+                              { proc (k, b + 3), "GAIN", "the mid band's boost / cut", true }, { proc (k, b + 4), "Q", "the mid band's width (up = narrower)", false },
+                              { proc (k, b + 5), "HIGH", "high shelf at 5 kHz", true } };
+                    }
+                    else if (st == 1 || st == 3)
+                    {
+                        const int b = st == 1 ? D1On : D2On;
+                        dtype.set (proc (k, b + 1), {}, "SOFT CLIP (tanh) / HARD CLIP / SATURATION (cubic, warm) / WAVESHAPE (sine fold) / DRIVE (fuzz)"); show (dtype);
+                        d = { { proc (k, b + 2), "DRIVE", "how hard the signal hits the shaper", false }, { proc (k, b + 3), "MIX", "dry / wet", false },
+                              { proc (k, b + 4), "OUT", "the level after the stage", true } };
+                    }
+                    else if (st == 4)
+                        d = { { proc (k, AsDrive), "DRIVE", "how hard the asymmetric shaper is hit", false }, { proc (k, AsBias), "EVEN", "the asymmetry = even harmonics (0 = symmetric)", false },
+                              { proc (k, AsOut), "OUT", "the level after the stage", true } };
+                    else
+                        d = { { proc (k, ClCeil), "CEILING", "the highest peak the lane lets through", false }, { proc (k, ClSoft), "KNEE", "0 = hard clip, up = rounder", false } };
+                    break;
+                }
                 default:  // AMP
                     d = { { param (k, Attack), "ATK", "attack", false }, { param (k, Hold), "HOLD", "hold at full level", false }, { param (k, Decay), "DEC", "decay to the sustain level", false },
                           { param (k, Sustain), "SUS", "the level held until the lane's END", false }, { param (k, Release), "REL", "the fade after the lane's END", false } };
@@ -300,7 +402,7 @@ namespace g4::ui
         void resized() override
         {
             int x = 14 + 4 + 10 + nameW() + 12;
-            for (auto* c : { &source, &noiseType, &hybA, &hybB, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root })
+            for (auto* c : { &source, &noiseType, &hybA, &hybB, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root, &dtype })
                 if (c->isVisible()) { c->setBounds (x, 12, c->preferredWidth(), 26); x += c->getWidth() + 8; }
             if (load.isVisible())
             {
@@ -313,6 +415,13 @@ namespace g4::ui
             const int top = 50, bh = getHeight() - top - 12;
             const int gx = 14 + 4 * 78 + 3 * 4 + 16;
             graph.setBounds (gx, top, getWidth() - 14 - gx, bh);
+            if (chain.isVisible())
+            {
+                chain.setBounds (14, top, 620, bh);
+                const int ky = top + (bh - 74) / 2;
+                for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + 620 + 24 + (int) i * 82, ky, 78, 74);
+                return;
+            }
             const int gy = top + (bh - (2 * 74 + 10)) / 2;
             for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + (int) (i % 4) * 82, gy + (int) (i / 4) * 84, 78, 74);
         }
@@ -341,11 +450,14 @@ namespace g4::ui
                 g.drawText (sampleText(), smpNameX, 12, 180, 26, Justification::centredLeft, true);
             }
         }
-        void refreshGraph() { graph.repaint(); }
+        void refreshGraph() { graph.repaint(); if (chain.isVisible()) chain.repaint(); }
+        void showTab (int t) { tabs.selected = t; rebind(); }
     private:
         std::vector<juce::Component*> pills() { return { &source, &noiseType, &hybA, &hybB, &root, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &pol, &track, &rev }; }
         View& view;
         EnvGraph graph;
+        ChainList chain;
+        Choice dtype;
         Choice source, noiseType, hybA, hybB, root, sync, div, syncLane, pmode, key, pshape, psync;
         Toggle pol, track, rev;
         PillButton load { "LOAD", "SAMPLE|load a WAV / AIFF / FLAC into this lane (or drop a file on the lane)" };

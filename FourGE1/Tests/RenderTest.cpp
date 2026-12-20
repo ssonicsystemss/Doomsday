@@ -86,6 +86,19 @@ int main (int argc, char** argv)
             std::printf ("%s peak %.1f dB\n", f.getFullPathName().toRawUTF8(), Decibels::gainToDecibels (pk));
         };
         { G4Processor q; q.newKick(); save ("00_NEW_KICK", q); }
+        {   // the same NEW KICK through the stage-4 chains: PUNCH pre EQ + hard clip, TAIL waveshape + asym + post EQ, KICK sat + clip
+            G4Processor q; q.newKick();
+            const auto r = patch::ordered (q.apvts);
+            auto pp = [&] (int k, int fld, float v) { q.setP (def (lane::proc (k, fld)).id, v); };
+            const int punch = r[1], tail = r[3];
+            pp (punch, lane::PeqOn, 1.f); pp (punch, lane::PeqFreq, 180.f); pp (punch, lane::PeqGain, 4.f);
+            pp (punch, lane::D1On, 1.f); pp (punch, lane::D1Type, lane::DHard); pp (punch, lane::D1Drive, 14.f); pp (punch, lane::D1Out, -10.f);
+            pp (tail, lane::D1On, 1.f); pp (tail, lane::D1Type, lane::DSoft); pp (tail, lane::D1Drive, 18.f); pp (tail, lane::D1Out, -12.f);
+            pp (tail, lane::PoqOn, 1.f); pp (tail, lane::PoqFreq, 2500.f); pp (tail, lane::PoqGain, 5.f); pp (tail, lane::PoqQ, 1.2f);
+            pp (tail, lane::AsOn, 1.f); pp (tail, lane::AsDrive, 9.f); pp (tail, lane::AsBias, 0.4f);
+            q.setP ("kp_sat_on", 1.f); q.setP ("kp_sat", 0.3f); q.setP ("kp_cl_on", 1.f); q.setP ("kp_cl_ceil", -1.f);
+            save ("00b_NEW_KICK_PROCESSED", q);
+        }
         const char* names[] = { "01_SINE", "02_909", "03_BD", "04_HYBRID", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Tr909, lane::Bd, lane::Hybrid, lane::Noise };
         for (int i = 0; i < 5; ++i)
@@ -373,6 +386,117 @@ int main (int argc, char** argv)
         check (dead.isEmpty(), "SOURCE: every source / pitch engine control changes the sound (min vs max)", dead.joinIntoString (", "));
     }
 
+    // ======== STAGE 4: PROCESSING ========
+    auto pid = [] (int slot, int fld) { return def (lane::proc (slot, fld)).id; };
+    // all stages OFF (the default) = the chain does nothing; every chain control changes the sound when its stage is ON
+    {
+        StringArray dead;
+        for (int fld = 0; fld < lane::NumProcFields; ++fld)
+        {
+            const int idx = lane::proc (0, fld);
+            const auto& d = def (idx);
+            float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+            static const int onOf[] { lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::D1On, lane::D1On, lane::D1On, lane::D1On, lane::D1On,
+                                      lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::D2On, lane::D2On, lane::D2On, lane::D2On, lane::D2On,
+                                      lane::AsOn, lane::AsOn, lane::AsOn, lane::AsOn, lane::ClOn, lane::ClOn, lane::ClOn };
+            auto make = [&] (G4Processor& q, float v)
+            {
+                const int k = srcLane (q, lane::Tr909, 250.f);
+                q.setP (lid (k, "level"), 0.f); q.setP (lid (k, "pitch_start"), 24.f);
+                q.setP (pid (k, onOf[fld]), 1.f);
+                if (fld == lane::PeqFreq || fld == lane::PeqQ) q.setP (pid (k, lane::PeqGain), 12.f);
+                if (fld == lane::PoqFreq || fld == lane::PoqQ) q.setP (pid (k, lane::PoqGain), 12.f);
+                if (fld == lane::PeqFreq || fld == lane::PoqFreq) { lo = 60.f; hi = 6000.f; }
+                if (fld == lane::ClSoft || fld == lane::ClOn) q.setP (pid (k, lane::ClCeil), -6.f);
+                if (fld == lane::PeqOn) q.setP (pid (k, lane::PeqLow), 6.f);
+                if (fld == lane::PoqOn) q.setP (pid (k, lane::PoqLow), 6.f);
+                q.setP (d.id, v);
+            };
+            G4Processor a; make (a, lo); const auto ra = render (a, hit, 0.4);
+            G4Processor b; make (b, hi); const auto rb = render (b, hit, 0.4);
+            if (diffDb (ra, rb) < -30.0) dead.add (d.id);
+        }
+        check (dead.isEmpty(), "PROC: every lane chain control changes the sound (min vs max, its stage ON)", dead.joinIntoString (", "));
+        StringArray deadK;
+        for (int id = P::kpEqOn; id <= P::kpClCeil; ++id)
+        {
+            const auto& d = def (id);
+            float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+            auto make = [&] (G4Processor& q, float v)
+            {
+                const int k = srcLane (q, lane::Tr909, 250.f); q.setP (lid (k, "pitch_start"), 24.f);
+                for (int o : { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn }) if (id > o && id < o + 6) q.setP (def (o).id, 1.f);
+                if (id == P::kpEqFreq || id == P::kpEqQ) q.setP ("kp_eq_gain", 12.f);
+                if (id == P::kpEqFreq) { lo = 60.f; hi = 6000.f; }
+                if (id == P::kpEqOn) q.setP ("kp_eq_low", 6.f);
+                if (id == P::kpClOn) q.setP ("kp_cl_ceil", -12.f);
+                q.setP (d.id, v);
+            };
+            G4Processor a; make (a, lo); const auto ra = render (a, hit, 0.4);
+            G4Processor b; make (b, hi); const auto rb = render (b, hit, 0.4);
+            if (diffDb (ra, rb) < -30.0) deadK.add (d.id);
+        }
+        check (deadK.isEmpty(), "PROC: every KICK PROCESSING control changes the sound", deadK.joinIntoString (", "));
+    }
+    // HARD CLIP limits the lane, the CLIPPER holds its ceiling, KICK CLIPPER holds the whole kick
+    {
+        G4Processor a; { const int k = srcLane (a, lane::Sine, 300.f); a.setP (lid (k, "level"), 0.f); a.setP (pid (k, lane::D1On), 1.f); a.setP (pid (k, lane::D1Type), 1.f); a.setP (pid (k, lane::D1Drive), 30.f); }
+        a.setP ("master_clip", 0.f);
+        const float pa = peak (render (a, hit, 0.4));
+        G4Processor b; { const int k = srcLane (b, lane::Tr909, 300.f); b.setP (lid (k, "level"), 0.f); b.setP (pid (k, lane::ClOn), 1.f); b.setP (pid (k, lane::ClCeil), -12.f); }
+        b.setP ("master_clip", 0.f);
+        const float pb = peak (render (b, hit, 0.4));
+        G4Processor c; c.newKick(); c.setP ("kp_cl_on", 1.f); c.setP ("kp_cl_ceil", -9.f); c.setP ("master_clip", 0.f);
+        const float pc = peak (render (c, hit, 0.6));
+        check (pa < 1.08f && pa > 0.9f && pb < 0.27f && pc < 0.38f, "PROC: HARD CLIP / CLIPPER -12 dB / KICK CLIPPER -9 dB hold their ceilings",
+               String (pa, 3) + " / " + String (pb, 3) + " (0.251) / " + String (pc, 3) + " (0.355)");
+    }
+    // ASYM DRIVE: EVEN = 2nd harmonic (a symmetric drive makes almost none); no DC left
+    {
+        auto make = [&] (float even)
+        {
+            G4Processor q; const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_range"), 0.f);
+            q.setP (pid (k, lane::AsOn), 1.f); q.setP (pid (k, lane::AsDrive), 18.f); q.setP (pid (k, lane::AsBias), even);
+            return render (q, hit, 0.5);
+        };
+        const auto s0 = make (0.f), s1 = make (0.8f);
+        const double r0 = bandEnergy (s0, 100, 200, 105, 115) / (bandEnergy (s0, 100, 200, 50, 60) + 1e-12);
+        const double r1 = bandEnergy (s1, 100, 200, 105, 115) / (bandEnergy (s1, 100, 200, 50, 60) + 1e-12);
+        double dc = 0; for (int i = (int) (0.1 * SR); i < (int) (0.3 * SR); ++i) dc += s1.getSample (0, i); dc /= 0.2 * SR;
+        check (r1 > 100 * r0 && r1 > 0.003 && std::abs (dc) < 0.01, "PROC: ASYM EVEN makes even harmonics, no DC",
+               "2nd/1st " + String (10 * std::log10 (r0 + 1e-15), 1) + " -> " + String (10 * std::log10 (r1), 1) + " dB, dc " + String (dc, 4));
+    }
+    // PRE EQ bell +12 dB at 2 kHz on WHITE noise: the band comes up ~12 dB, 200 Hz stays
+    {
+        auto make = [&] (bool on)
+        {
+            G4Processor q; const int k = srcLane (q, lane::Noise, 400.f); q.setP (lid (k, "noise_width"), 0.f); q.setP (lid (k, "noise_freq"), 18000.f);
+            q.setP (pid (k, lane::PeqOn), on ? 1.f : 0.f); q.setP (pid (k, lane::PeqFreq), 2000.f); q.setP (pid (k, lane::PeqGain), 12.f); q.setP (pid (k, lane::PeqQ), 2.f);
+            q.setP (lid (k, "sustain"), 1.f);
+            return render (q, hit, 0.4);
+        };
+        const auto a = make (false), b = make (true);
+        const double up = 10 * std::log10 (bandEnergy (b, 20, 300, 1900, 2100) / bandEnergy (a, 20, 300, 1900, 2100));
+        const double low = 10 * std::log10 (bandEnergy (b, 20, 300, 180, 220) / bandEnergy (a, 20, 300, 180, 220));
+        check (std::abs (up - 12.0) < 2.0 && std::abs (low) < 1.0, "PROC: PRE EQ bell +12 dB at 2 kHz", String (up, 1) + " dB at 2 kHz, " + String (low, 1) + " dB at 200 Hz");
+    }
+    // the chain never depends on the block size
+    {
+        auto make = [&] (G4Processor& q)
+        {
+            q.newKick();
+            for (int k : patch::ordered (q.apvts))
+            {
+                q.setP (pid (k, lane::D1On), 1.f); q.setP (pid (k, lane::PoqOn), 1.f); q.setP (pid (k, lane::PoqGain), -6.f);
+                q.setP (pid (k, lane::AsOn), 1.f); q.setP (pid (k, lane::ClOn), 1.f);
+            }
+            q.setP ("kp_eq_on", 1.f); q.setP ("kp_eq_low", 4.f); q.setP ("kp_d_on", 1.f); q.setP ("kp_sat_on", 1.f); q.setP ("kp_cl_on", 1.f);
+        };
+        G4Processor a; make (a); const auto ra = render (a, hit, 0.6, 512);
+        G4Processor b; make (b); const auto rb = render (b, hit, 0.6, 37);
+        check (diffDb (ra, rb) < -100.0, "PROC: the full chain sounds the same with any block size", String (diffDb (ra, rb), 0) + " dB");
+    }
+
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
         G4Processor p; const int a = p.laneAdd (lane::Audio, lane::Sine, "SUB"); p.setP (lid (a, "level"), -6.f); p.laneAdd (lane::Audio, lane::Sine, "TAIL"); p.laneMove (1, 0);
@@ -428,6 +552,15 @@ int main (int argc, char** argv)
             ed->canvas.pump();
             auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
             FileOutputStream os (outDir.getChildFile ("gui_kick.png")); os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os);
+            {   // the FX tab with a few stages on
+                const int k = patch::ordered (p.apvts)[1];
+                p.setP (def (lane::proc (k, lane::D1On)).id, 1.f); p.setP (def (lane::proc (k, lane::PeqOn)).id, 1.f); p.setP (def (lane::proc (k, lane::PeqLow)).id, 3.f);
+                p.setP (def (lane::proc (k, lane::ClOn)).id, 1.f); p.setP ("kp_cl_on", 1.f); p.setP ("kp_sat_on", 1.f);
+                ed->canvas.selectLane (k); ed->canvas.dockTab (4);
+                for (int t = 0; t < 40; ++t) { ed->canvas.pump(); Thread::sleep (25); }
+                auto im2 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
+                FileOutputStream o2 (outDir.getChildFile ("gui_fx.png")); o2.setPosition (0); o2.truncate(); PNGImageFormat().writeImageToStream (im2, o2);
+            }
         }
         check (true, "GUI: the editor opens and closes (snapshot gui_kick.png)");
     }

@@ -88,7 +88,7 @@ namespace g4::ui
         explicit Choice (G4Processor& p) : Bound (p) {}
         void set (int index, const juce::String& pre, const juce::String& tip) { prefix = pre; setTooltip (tipOf (index, tip)); binding = true; bind (index, [this] { repaint(); if (onChange && ! binding) onChange(); }); binding = false; repaint(); }
         juce::String text() const { return id < 0 ? juce::String() : (prefix.isNotEmpty() ? prefix + " " : juce::String()) + def (id).choices()[(int) std::lround (real())]; }
-        int preferredWidth() const { return (int) juce::GlyphArrangement::getStringWidth (ba (12.f), text() + " v") + 24; }
+        int preferredWidth() const { return juce::jmax (66, (int) juce::GlyphArrangement::getStringWidth (ba (12.f), text() + " v") + 30); }
         void paint (juce::Graphics& g) override
         {
             using namespace juce;

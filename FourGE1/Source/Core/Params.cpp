@@ -21,6 +21,7 @@ namespace g4
         const juce::StringArray& noiseTypes() { static const juce::StringArray a { "WHITE", "PINK", "SNARE", "TONAL" }; return a; }
         const juce::StringArray& pitchShapes(){ static const juce::StringArray a { "FALL", "S-CURVE", "SLOW START", "TWO STAGE" }; return a; }
         const juce::StringArray& pitchSyncs() { static const juce::StringArray a { "FREE", "LANE LENGTH", "1/16", "1/8", "1/4", "1/2" }; return a; }
+        const juce::StringArray& distTypes()  { static const juce::StringArray a { "SOFT CLIP", "HARD CLIP", "SATURATION", "WAVESHAPE", "DRIVE" }; return a; }
         const juce::StringArray& none()       { static const juce::StringArray a; return a; }
     }
 

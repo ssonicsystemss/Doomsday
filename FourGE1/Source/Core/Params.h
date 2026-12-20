@@ -34,6 +34,7 @@ namespace g4
         const juce::StringArray& noiseTypes();    // WHITE / PINK / SNARE / TONAL (spec V2 6.3)
         const juce::StringArray& pitchShapes();   // FALL / S-CURVE / SLOW START / TWO STAGE (spec V2 6.2)
         const juce::StringArray& pitchSyncs();    // FREE / LANE LENGTH / 1/16 .. 1/2 (spec V2 6.2 "synchronizacja")
+        const juce::StringArray& distTypes();     // SOFT / HARD / SATURATION / WAVESHAPE / DRIVE (spec V2 7.3)
         const juce::StringArray& none();
     }
     inline constexpr int noteBase = 12;           // notes() index 0 = MIDI 12 (C0)
@@ -51,8 +52,13 @@ namespace g4
     G4_SRC (F, B, C, 1)  G4_SRC (F, B, C, 2)  G4_SRC (F, B, C, 3)  G4_SRC (F, B, C, 4)  G4_SRC (F, B, C, 5)  G4_SRC (F, B, C, 6)  G4_SRC (F, B, C, 7)  G4_SRC (F, B, C, 8) \
     G4_SRC (F, B, C, 9)  G4_SRC (F, B, C, 10) G4_SRC (F, B, C, 11) G4_SRC (F, B, C, 12) G4_SRC (F, B, C, 13) G4_SRC (F, B, C, 14) G4_SRC (F, B, C, 15) G4_SRC (F, B, C, 16) \
     G4_SRC (F, B, C, 17) G4_SRC (F, B, C, 18) G4_SRC (F, B, C, 19) G4_SRC (F, B, C, 20) G4_SRC (F, B, C, 21) G4_SRC (F, B, C, 22) G4_SRC (F, B, C, 23) G4_SRC (F, B, C, 24) \
-    G4_SRC (F, B, C, 25) G4_SRC (F, B, C, 26) G4_SRC (F, B, C, 27) G4_SRC (F, B, C, 28) G4_SRC (F, B, C, 29) G4_SRC (F, B, C, 30) G4_SRC (F, B, C, 31) G4_SRC (F, B, C, 32)
-    // ---- APPEND NEW PARAMETERS BELOW (processing chain per lane = the next per-lane block) - never insert above
+    G4_SRC (F, B, C, 25) G4_SRC (F, B, C, 26) G4_SRC (F, B, C, 27) G4_SRC (F, B, C, 28) G4_SRC (F, B, C, 29) G4_SRC (F, B, C, 30) G4_SRC (F, B, C, 31) G4_SRC (F, B, C, 32) \
+    G4_PROC (F, B, C, 1) G4_PROC (F, B, C, 2) G4_PROC (F, B, C, 3) G4_PROC (F, B, C, 4) G4_PROC (F, B, C, 5) G4_PROC (F, B, C, 6) G4_PROC (F, B, C, 7) G4_PROC (F, B, C, 8) \
+    G4_PROC (F, B, C, 9) G4_PROC (F, B, C, 10) G4_PROC (F, B, C, 11) G4_PROC (F, B, C, 12) G4_PROC (F, B, C, 13) G4_PROC (F, B, C, 14) G4_PROC (F, B, C, 15) G4_PROC (F, B, C, 16) \
+    G4_PROC (F, B, C, 17) G4_PROC (F, B, C, 18) G4_PROC (F, B, C, 19) G4_PROC (F, B, C, 20) G4_PROC (F, B, C, 21) G4_PROC (F, B, C, 22) G4_PROC (F, B, C, 23) G4_PROC (F, B, C, 24) \
+    G4_PROC (F, B, C, 25) G4_PROC (F, B, C, 26) G4_PROC (F, B, C, 27) G4_PROC (F, B, C, 28) G4_PROC (F, B, C, 29) G4_PROC (F, B, C, 30) G4_PROC (F, B, C, 31) G4_PROC (F, B, C, 32) \
+    G4_KPROC (F, B, C)
+    // ---- APPEND NEW PARAMETERS BELOW - never insert above
 
     // one LANE slot (spec V2 4): GENERAL (kind / enable / mute / solo / source / level / pan / start / length / phase / polarity),
     // PITCH (mode / key / start / end / time / curve / range), AMP envelope AHDSR (lane time), SYNC (mode / grid / start % / lane)
@@ -106,6 +112,53 @@ namespace g4
     C (l##n##PShape,    "l" #n "_pitch_shape", "Lane " #n " Pitch Shape",  pitchShapes, 0, FNone) \
     C (l##n##PSync,     "l" #n "_pitch_sync",  "Lane " #n " Pitch Sync",   pitchSyncs, 0, FNone)
 
+    // STAGE 4 (2026-12-20, spec V2 7): the PROCESSING CHAIN of one AUDIO lane, after its envelope:
+    // PRE EQ (low shelf / mid bell FREQ GAIN Q / high shelf) -> DISTORTION (type / drive / mix / out) -> POST EQ -> DISTORTION 2 ->
+    // ASYMMETRIC DRIVE (drive / EVEN = bias / out) -> CLIPPER (ceiling / knee). Every stage has its own ON.
+#define G4_EQ(F, B, C, n, p, P2, nm) \
+    B (l##n##P2##On,   "l" #n "_" p "_on",   "Lane " #n " " nm " On",   false, FNone) \
+    F (l##n##P2##Low,  "l" #n "_" p "_low",  "Lane " #n " " nm " Low",  Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    F (l##n##P2##Freq, "l" #n "_" p "_freq", "Lane " #n " " nm " Mid Freq", Unit::Hz, 30.f, 16000.f, 1000.f, 800.f, FMod) \
+    F (l##n##P2##Gain, "l" #n "_" p "_gain", "Lane " #n " " nm " Mid Gain", Unit::Db, -24.f, 24.f, 0.f, 0.f, FMod) \
+    F (l##n##P2##Q,    "l" #n "_" p "_q",    "Lane " #n " " nm " Mid Q", Unit::None, 0.2f, 12.f, 1.f, 1.5f, FMod) \
+    F (l##n##P2##High, "l" #n "_" p "_high", "Lane " #n " " nm " High", Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod)
+#define G4_DIST(F, B, C, n, p, P2, nm, ty) \
+    B (l##n##P2##On,   "l" #n "_" p "_on",   "Lane " #n " " nm " On",    false, FNone) \
+    C (l##n##P2##Type, "l" #n "_" p "_type", "Lane " #n " " nm " Type",  distTypes, ty, FNone) \
+    F (l##n##P2##Drive,"l" #n "_" p "_drive","Lane " #n " " nm " Drive", Unit::Db, 0.f, 48.f, 12.f, 0.f, FMod) \
+    F (l##n##P2##Mix,  "l" #n "_" p "_mix",  "Lane " #n " " nm " Mix",   Unit::Pct, 0.f, 1.f, 1.f, 0.f, FMod) \
+    F (l##n##P2##Out,  "l" #n "_" p "_out",  "Lane " #n " " nm " Output", Unit::Db, -36.f, 12.f, 0.f, 0.f, FMod)
+#define G4_PROC(F, B, C, n) \
+    G4_EQ (F, B, C, n, "peq", Peq, "Pre EQ") \
+    G4_DIST (F, B, C, n, "d1", D1, "Distortion", 0) \
+    G4_EQ (F, B, C, n, "poq", Poq, "Post EQ") \
+    G4_DIST (F, B, C, n, "d2", D2, "Distortion 2", 3) \
+    B (l##n##AsOn,    "l" #n "_as_on",    "Lane " #n " Asym On",     false, FNone) \
+    F (l##n##AsDrive, "l" #n "_as_drive", "Lane " #n " Asym Drive",  Unit::Db, 0.f, 36.f, 9.f, 0.f, FMod) \
+    F (l##n##AsBias,  "l" #n "_as_bias",  "Lane " #n " Asym Even",   Unit::Pct, 0.f, 1.f, 0.4f, 0.f, FMod) \
+    F (l##n##AsOut,   "l" #n "_as_out",   "Lane " #n " Asym Output", Unit::Db, -36.f, 12.f, 0.f, 0.f, FMod) \
+    B (l##n##ClOn,    "l" #n "_cl_on",    "Lane " #n " Clipper On",  false, FNone) \
+    F (l##n##ClCeil,  "l" #n "_cl_ceil",  "Lane " #n " Clipper Ceiling", Unit::Db, -30.f, 0.f, -0.3f, 0.f, FMod) \
+    F (l##n##ClSoft,  "l" #n "_cl_soft",  "Lane " #n " Clipper Knee", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod)
+
+    // STAGE 4: KICK PROCESSING (spec V2 9) on the sum of the lanes: EQ -> DISTORTION -> SATURATION -> CLIPPER (then MASTER OUT)
+#define G4_KPROC(F, B, C) \
+    B (kpEqOn,    "kp_eq_on",    "Kick EQ On",        false, FNone) \
+    F (kpEqLow,   "kp_eq_low",   "Kick EQ Low",       Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    F (kpEqFreq,  "kp_eq_freq",  "Kick EQ Mid Freq",  Unit::Hz, 30.f, 16000.f, 1000.f, 800.f, FMod) \
+    F (kpEqGain,  "kp_eq_gain",  "Kick EQ Mid Gain",  Unit::Db, -24.f, 24.f, 0.f, 0.f, FMod) \
+    F (kpEqQ,     "kp_eq_q",     "Kick EQ Mid Q",     Unit::None, 0.2f, 12.f, 1.f, 1.5f, FMod) \
+    F (kpEqHigh,  "kp_eq_high",  "Kick EQ High",      Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    B (kpDOn,     "kp_d_on",     "Kick Distortion On",     false, FNone) \
+    C (kpDType,   "kp_d_type",   "Kick Distortion Type",   distTypes, 0, FNone) \
+    F (kpDDrive,  "kp_d_drive",  "Kick Distortion Drive",  Unit::Db, 0.f, 48.f, 12.f, 0.f, FMod) \
+    F (kpDMix,    "kp_d_mix",    "Kick Distortion Mix",    Unit::Pct, 0.f, 1.f, 1.f, 0.f, FMod) \
+    F (kpDOut,    "kp_d_out",    "Kick Distortion Output", Unit::Db, -36.f, 12.f, 0.f, 0.f, FMod) \
+    B (kpSatOn,   "kp_sat_on",   "Kick Saturation On",     false, FNone) \
+    F (kpSat,     "kp_sat",      "Kick Saturation",        Unit::Pct, 0.f, 1.f, 0.3f, 0.f, FMod) \
+    B (kpClOn,    "kp_cl_on",    "Kick Clipper On",        false, FNone) \
+    F (kpClCeil,  "kp_cl_ceil",  "Kick Clipper Ceiling",   Unit::Db, -30.f, 0.f, -0.3f, 0.f, FMod)
+
     namespace P
     {
 #define G4_ENUM(e, ...) e,
@@ -152,9 +205,17 @@ namespace g4
         inline constexpr int srcStride = P::l2Tune - P::l1Tune;
         static_assert (srcStride == NumSrcFields, "the SrcField enum must match G4_SRC");
         inline int src (int slot, int field) { return P::l1Tune + slot * srcStride + field; }
-        // every parameter of a slot (both blocks): i = 0 .. numAll - 1
-        inline constexpr int numAll = NumFields + NumSrcFields;
-        inline int paramAt (int slot, int i) { return i < NumFields ? param (slot, i) : src (slot, i - NumFields); }
+        // the PROCESSING CHAIN block (stage 4)
+        enum ProcField : int { PeqOn = 0, PeqLow, PeqFreq, PeqGain, PeqQ, PeqHigh, D1On, D1Type, D1Drive, D1Mix, D1Out,
+                               PoqOn, PoqLow, PoqFreq, PoqGain, PoqQ, PoqHigh, D2On, D2Type, D2Drive, D2Mix, D2Out,
+                               AsOn, AsDrive, AsBias, AsOut, ClOn, ClCeil, ClSoft, NumProcFields };
+        inline constexpr int procStride = P::l2PeqOn - P::l1PeqOn;
+        static_assert (procStride == NumProcFields, "the ProcField enum must match G4_PROC");
+        inline int proc (int slot, int field) { return P::l1PeqOn + slot * procStride + field; }
+        // every parameter of a slot (all blocks): i = 0 .. numAll - 1
+        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields;
+        inline int paramAt (int slot, int i) { return i < NumFields ? param (slot, i) : i < NumFields + NumSrcFields ? src (slot, i - NumFields) : proc (slot, i - NumFields - NumSrcFields); }
+        enum DistValue : int { DSoft = 0, DHard, DSat, DShape, DDrive };
         enum KindValue : int { Empty = 0, Audio, Control };
         enum SourceValue : int { Sine = 0, Tr909, Bd, Hybrid, Noise, Sample };
         enum SyncValue : int { Free = 0, Bpm, Note, LaneSync };

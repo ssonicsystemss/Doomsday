@@ -20,7 +20,7 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
 - **Panel lane** na dole: źródło, FOLLOW MIDI / CONSTANT KEY, SYNC, INV, zakładki LANE / PITCH / AMP z gałkami
   oraz **wykres obwiedni** – przeciągasz punkty AMP (atak, hold, decay + sustain, release) i PITCH (start, czas + koniec).
 - **MASTER**: OUT, VEL, BPM, CLIP, mierniki, widmo uderzenia, LUFS / PEAK / długość.
-- MACROS i KICK PROCESSING są widoczne na szaro z etapem, w którym przyjdą (5 i 4).
+- MACROS są widoczne na szaro (przyjdą w etapie 5).
 - **NEW KICK** = świeży kick z lane TOK (909) / PUNCH (BD) / BODY (HYBRID) / TAIL (909) / SUB (SINE) / CRACK (NOISE). **SAVE** / lista presetów (pliki `.4ge`).
 - **SET**: oktawa klawiatury, cofnij / ponów. Ctrl+Z / Ctrl+Y, strzałki = poprzedni / następny lane, Delete = usuń lane.
 - Dolny pasek podpowiada, co robi rzecz pod myszką.
@@ -38,9 +38,19 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   z długością lane albo z siatką 1/16 – 1/2.
 - WAV przeciągnięty na pusty obszar = nowy lane SAMPLE.
 
+## Obróbka (ETAP 4, część 1)
+- Każdy lane ma **własny łańcuch** (panel lane → zakładka **FX**): PRE EQ → DISTORTION → POST EQ → DISTORTION 2 → ASYM DRIVE → CLIPPER.
+  Każdy etap ma swoje ON, klik w wiersz pokazuje jego gałki.
+  - EQ: LOW (półka 100 Hz), środek FREQ / GAIN / Q, HIGH (półka 5 kHz).
+  - DISTORTION: SOFT CLIP / HARD CLIP / SATURATION / WAVESHAPE / DRIVE + DRIVE / MIX / OUT.
+  - ASYM DRIVE: DRIVE, EVEN (parzyste harmoniczne), OUT. CLIPPER: CEILING, KNEE.
+- **KICK PROCESSING** (prawa kolumna) = obróbka całego kicka po zsumowaniu: EQ → DISTORTION → SATURATION → CLIPPER.
+  Klik w kafelek otwiera jego gałki.
+- Część 2: gotowe presety lane odtwarzające zaakceptowane brzmienia (HARDCORE OPS 31, GABBER, EUPHORIC trzask, MILLENNIUM, RAW CRACK).
+
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- Łańcuch PRE EQ → DIST → POST EQ → DIST2 → ASYM → CLIPPER, makra, wersje, eksport.
+- Makra, wersje, eksport, presety lane ze starego 4GE.
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

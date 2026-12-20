@@ -6,7 +6,7 @@ using namespace g4;
 using namespace g4::ui;
 
 Canvas::Canvas (G4Processor& p)
-    : proc (p), view (p), scope (view), lanes (view), dock (view), master (view)
+    : proc (p), view (p), scope (view), lanes (view), dock (view), procPanel (view), master (view)
 {
     setLookAndFeel (&look);
     setSize (W, H);
@@ -77,7 +77,7 @@ void Canvas::timerCallback()
         view.frame = f;
         proc.previewer.request (f, 26, proc.samples.all());                  // D1 - the owner's kick note (2026-12-04)
         if (dock.layoutSig() != dockSig) { dockSig = dock.layoutSig(); dock.rebind(); }
-        scope.repaint(); lanes.repaint(); dock.refreshGraph(); dock.repaint();
+        scope.repaint(); lanes.repaint(); dock.refreshGraph(); dock.repaint(); procPanel.repaint();
     }
     preview::Result r;
     if (proc.previewer.fetch (r, view.pv.version))

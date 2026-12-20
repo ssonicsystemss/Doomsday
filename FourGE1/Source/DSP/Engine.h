@@ -4,11 +4,13 @@
 //  Rendered at 4x (the distortion chain of stage 4 needs it), down-sampled at the end (its latency is reported to the host).
 //  One kick at a time: a new note CHOKES the old one with a 3 ms fade (never a click). Time is counted in samples (the sound never
 //  depends on the block size). Per lane: timing window (Lanes/LaneTiming.h) -> source -> PITCH (start -> end, curve, range,
-//  FOLLOW MIDI / CONSTANT KEY) -> AMP AHDSR on the lane's own time -> polarity -> volume x velocity -> pan.
+//  FOLLOW MIDI / CONSTANT KEY) -> AMP AHDSR on the lane's own time -> PROCESSING CHAIN (stage 4, DSP/Proc/Chain.h) -> polarity ->
+//  volume x velocity -> pan. Sum -> KICK PROCESSING -> MASTER OUT -> safety clip.
 // =====================================================================
 #include "../Core/Params.h"
 #include "../Lanes/LaneTiming.h"
 #include "Sources/Sources.h"
+#include "Proc/Chain.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <memory>
@@ -42,6 +44,7 @@ namespace g4::dsp
             os = std::make_unique<juce::dsp::Oversampling<float>> (2, osFactorLog2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
             os->initProcessing ((size_t) maxBlock);
             for (auto& v : voices) v = Voice {};
+            kickState.reset();
             gain.reset (fs, 0.02); gainFresh = true;
         }
         int latency() const { return os != nullptr ? (int) std::lround (os->getLatencyInSamples()) : 0; }
@@ -75,7 +78,10 @@ namespace g4::dsp
             bool anySolo = false;
             for (int k = 0; k < lane::numSlots; ++k)
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio && f.on (lane::param (k, lane::Solo))) anySolo = true;
+            for (int k = 0; k < lane::numSlots; ++k)
+                if (f.idx (lane::param (k, lane::FKind)) == lane::Audio) cooks[(size_t) k] = proc::cookLane (f, k, fs);
             for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, N, anySolo);
+            proc::runKick (proc::cookKick (f, fs), kickState, L, R, N);
             const float gt = f[P::masterGain] <= -59.9f ? 0.f : juce::Decibels::decibelsToGain (f[P::masterGain]);
             if (gainFresh) { gain.setCurrentAndTargetValue (gt); gainFresh = false; } else gain.setTargetValue (gt);   // (no fade-in after prepare)
             for (int i = 0; i < N; ++i) { const float g = gain.getNextValue(); L[i] *= g; R[i] *= g; }
@@ -85,7 +91,7 @@ namespace g4::dsp
         }
 
     private:
-        struct LaneState { bool restart = true; SourceState src; float envLast = 0.f, relFrom = -1.f; };
+        struct LaneState { bool restart = true; SourceState src; proc::LaneChainState ch; float envLast = 0.f, relFrom = -1.f; };
         struct Voice
         {
             bool active = false, fading = false; int note = 33; float vel = 1.f; int64_t n = 0; float noteOffMs = -1.f; int fadeLeft = 0;
@@ -140,17 +146,19 @@ namespace g4::dsp
                 const float a = f[param (k, Attack)], h = f[param (k, Hold)], d = f[param (k, Decay)], su = f[param (k, Sustain)];
                 const auto sp = SrcParams::from (f, k);
                 const auto* smp = samples[(size_t) k];
+                const auto& ck = cooks[(size_t) k];
                 for (int i = 0; i < N; ++i)
                 {
                     const float ms = (float) ((double) (v.n + i) * msPerSample) - w.startMs;
                     if (ms < 0.f) continue;
-                    if (s.restart) { s.restart = false; s.src.reset (sp.phase, 0x9e3779b9u + 7919u * (uint32_t) k); s.envLast = 0.f; s.relFrom = -1.f; }
+                    if (s.restart) { s.restart = false; s.src.reset (sp.phase, 0x9e3779b9u + 7919u * (uint32_t) k); s.ch.reset(); s.envLast = 0.f; s.relFrom = -1.f; }
                     const float e = env (s, ms, w.endMs - w.startMs, a, h, d, su, relMs);
                     if (e <= 0.f && ms > w.endMs - w.startMs) continue;
                     const float st = laneSemis (f, k, ms, pT) + tuneSt;
                     const double hz = std::clamp ((double) base * std::exp2 (st / 12.0), 5.0, fs * 0.45);
                     float x = tick (sp, s.src, hz, shiftRatio, fs, ms, smp);
                     x *= e;
+                    if (ck.any) x = proc::runLane (ck, s.ch, x);
                     float fade = 1.f;
                     if (v.fading) fade = std::max (0, v.fadeLeft - i) / (float) fadeLen();
                     L[i] += x * gl * fade; R[i] += x * gr * fade;
@@ -166,5 +174,7 @@ namespace g4::dsp
         std::unique_ptr<juce::dsp::Oversampling<float>> os;
         std::array<Voice, 2> voices {};
         juce::SmoothedValue<float> gain; bool gainFresh = true;
+        std::array<proc::LaneCook, lane::numSlots> cooks {};
+        proc::KickState kickState;
     };
 }

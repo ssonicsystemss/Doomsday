@@ -21,20 +21,21 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   oraz **wykres obwiedni** – przeciągasz punkty AMP (atak, hold, decay + sustain, release) i PITCH (start, czas + koniec).
 - **MASTER**: OUT, VEL, BPM, CLIP, mierniki, widmo uderzenia, LUFS / PEAK / długość.
 - MACROS są widoczne na szaro (przyjdą w etapie 5).
-- **NEW KICK** = świeży kick z lane TOK (909) / PUNCH (BD) / BODY (HYBRID) / TAIL (909) / SUB (SINE) / CRACK (NOISE). **SAVE** / lista presetów (pliki `.4ge`).
+- **NEW KICK** = świeży kick z prostych generatorów: TOK (TRIANGLE) / PUNCH (SINE) / TAIL (TRIANGLE + SOFT CLIP) / SUB (SINE) / CRACK (NOISE). **SAVE** / lista presetów (pliki `.4ge`).
 - **SET**: oktawa klawiatury, cofnij / ponów. Ctrl+Z / Ctrl+Y, strzałki = poprzedni / następny lane, Delete = usuń lane.
 - Dolny pasek podpowiada, co robi rzecz pod myszką.
 
-## Źródła dźwięku i pitch (ETAP 3)
-- Każdy lane ma **źródło**, wybierane w panelu lane (zakładka SOURCE):
-  - **SINE** – TUNE / FINE / SHAPE (50 % = czysty sinus, w lewo trójkąt, w prawo przester).
-  - **909** – klasyczny 909: SHAPE (okrągły → przesterowany), CLICK.
-  - **BD** – stopa z alikwotami: TONE, CLICK (knock).
-  - **HYBRID** – dwa źródła A / B (SINE / 909 / BD / NOISE / SAW / SQUARE) i MIX.
-  - **NOISE** – WHITE / PINK / SNARE / TONAL: FREQ, WIDTH, przy SNARE także ilość szumu.
+## Generatory i pitch
+- Zasada (właściciel 2026-12-20): **proste generatory + efekty + modulacje**. Charakter kicka robisz pitchem, obwiednią i FX,
+  a nie gotowymi bębnami schowanymi w generatorze.
+- Każdy lane ma **generator** (panel lane, zakładka SOURCE), zawsze z TUNE / FINE:
+  - **SINE** – SHAPE (50 % = czysty sinus, w lewo w stronę trójkąta, w prawo przester).
+  - **TRIANGLE**, **SAW** – czyste fale.
+  - **SQUARE** – WIDTH (szerokość impulsu, 50 % = kwadrat).
+  - **NOISE** – WHITE / PINK: FREQ, WIDTH (0 = low-pass, w górę = wąskie pasmo).
   - **SAMPLE** – przeciągnij WAV na lane albo LOAD: START, TRACK (podąża za nutą, ROOT = nuta sampla), REV (od tyłu).
     Sample jest zapisany w projekcie i presecie.
-- **PITCH**: kształt zjazdu FALL / S-CURVE / SLOW START / TWO STAGE, czas FREE albo zsynchronizowany
+- **PITCH**: kształt zjazdu FALL / S-CURVE / SLOW START / TWO STAGE / LINEAR, HOLD (trzyma wysoki ton przed zjazdem), czas FREE albo zsynchronizowany
   z długością lane albo z siatką 1/16 – 1/2.
 - WAV przeciągnięty na pusty obszar = nowy lane SAMPLE.
 
@@ -47,25 +48,14 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
 - **KICK PROCESSING** (prawa kolumna) = obróbka całego kicka po zsumowaniu: EQ → DISTORTION → SATURATION → CLIPPER.
   Klik w kafelek otwiera jego gałki.
 
-## Presety lane i kicki fabryczne (ETAP 4, część 2)
-- **Preset lane** = jeden lane razem ze źródłem, pitchem, obwiednią, czasem i swoim łańcuchem FX.
+## Presety lane
+- **Preset lane** = jeden lane razem z generatorem, pitchem, obwiednią, czasem i swoim łańcuchem FX.
   - Prawy klik na lane → **Save as lane preset...** (pliki `.4gl` w folderze `Lane Presets`).
-  - **+ ADD LANE** otwiera menu: pusty lane (wybierasz źródło), **Factory lane presets** albo **My lane presets**.
-- **Kicki fabryczne** (klik w nazwę presetu → **FACTORY**): zaakceptowane brzmienia starego 4GE odtworzone na lane'ach:
-  HARDCORE – OPS 31, GABBER – Kick 8, MILLENNIUM – Lanes T – zbudowane na nowym DRIVE ENGINE (EUPHORIC i RAW wrócą z nowymi silnikami punchu).
-  Każdy lane z tych kicków jest też osobnym fabrycznym presetem lane (np. sam TAIL z GABBER).
-- Dopasowane automatycznie do starego 4GE (narzędzie `Tools/lane_fit.py`) – to przybliżenie, nie kopia 1:1. Oceniasz uszami.
-
-## DRIVE ENGINE (ETAP 4, część 3 – nowy silnik)
-- Tak jak w prawdziwych kickach hardstyle / hardcore: **lane'y z BUS = DRIVE są najpierw sumowane, a potem przesterowane RAZEM**
-  (tok, zjazd, drugi ton i szum ścierają się w jednym przesterze). Lane z BUS = DRY (np. sub) omija silnik i zostaje czysty.
-- Otwierasz go kliknięciem w kafelek **DRIVE ENGINE** w KICK PROCESSING – etapy pokazują się w dolnym panelu:
-  IN / PRE EQ → DRIVE 1 (TUBE / SOFT / HARD / FUZZ / FOLD) → BETWEEN (EQ + low-pass) → COMPRESSOR → DRIVE 2 → ASYM / CLIP → POST EQ → OUT (+ OUT CLIP).
-- Lane: przełącznik **BUS** (zakładka LANE), w PITCH nowe **HOLD** (trzyma wysoki ton przed zjazdem) i kształt **LINEAR**.
+  - **+ ADD LANE** otwiera menu: nowy lane z wybranym generatorem albo **My lane presets**.
 
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- Makra, wersje, eksport, presety lane ze starego 4GE.
+- **Modulacje** (obwiednie / LFO na dowolną gałkę) – następny krok. Makra, wersje, eksport.
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

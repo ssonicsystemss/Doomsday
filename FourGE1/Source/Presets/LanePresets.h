@@ -1,10 +1,9 @@
 #pragma once
 // =====================================================================
 //  4GE v1.0 - LANE PRESETS (stage 4 part 2, spec V2 3 / REBUILD_V1 4): one lane = its source + pitch + envelope + timing + its own
-//  processing chain, saved on its own and inserted into any kick (the old engines' sounds come back this way: "presety LANE").
+//  processing chain, saved on its own and inserted into any kick.
 //  A lane preset = a ValueTree LANEPRESET { name, colour, <field>=value for every parameter of the slot without its "l<n>_" prefix }.
-//  Files: ".4gl" (XML) in the user folder "Lane Presets". FACTORY kicks / lanes = settings text (Presets/FactoryKicks.h, the same
-//  format as RenderTest --render, fitted to the accepted old 4GE sounds by Tools/lane_fit.py).
+//  Files: ".4gl" (XML) in the user folder "Lane Presets".
 //  Message thread only (never the audio thread). No DSP, no GUI.
 // =====================================================================
 #include "Patch.h"
@@ -59,60 +58,4 @@ namespace g4::lanepresets
     }
     inline bool save (const juce::ValueTree& t, const juce::File& f) { auto x = t.createXml(); return x != nullptr && x->writeTo (f.withFileExtension (ext())); }
     inline juce::ValueTree load (const juce::File& f) { if (auto x = juce::XmlDocument::parse (f)) return juce::ValueTree::fromXml (*x); return {}; }
-
-    // ---- settings text (RenderTest --render / Tools/lane_fit.py format): "lane <SOURCE> <NAME>" starts a lane, "field=value" lines
-    // belong to it, a known global id (kp_*, master_gain ...) goes to the kick. -> LANEPRESET trees + the globals
-    struct Kick { juce::String name; std::vector<juce::ValueTree> lanes; std::vector<std::pair<juce::String, float>> globals; };
-    inline Kick parse (const juce::String& name, const juce::String& text, const std::array<uint32_t, 5>& colours = {})
-    {
-        Kick k; k.name = name;
-        juce::StringArray lines; lines.addLines (text);
-        juce::ValueTree cur;
-        auto isLaneField = [] (const juce::String& f) { for (int i = 0; i < lane::numAll; ++i) if (field (0, i) == f) return true; return false; };
-        for (auto l : lines)
-        {
-            l = l.trim();
-            if (l.isEmpty() || l.startsWith ("#")) continue;
-            if (l.startsWith ("lane "))
-            {
-                const auto parts = juce::StringArray::fromTokens (l.substring (5), " ", "");
-                cur = juce::ValueTree ("LANEPRESET");
-                cur.setProperty ("source", Choices::sources().indexOf (parts[0]), nullptr);
-                cur.setProperty ("name", parts.size() > 1 ? parts[1] : parts[0], nullptr);
-                const size_t n = k.lanes.size();
-                if (n < colours.size() && colours[n] != 0) cur.setProperty ("colour", juce::String::toHexString ((juce::int64) colours[n]), nullptr);
-                k.lanes.push_back (cur);
-                continue;
-            }
-            const auto f = l.upToFirstOccurrenceOf ("=", false, false).trim();
-            const float v = l.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
-            if (cur.isValid() && isLaneField (f)) cur.setProperty (juce::Identifier (f), v, nullptr);
-            else k.globals.push_back ({ f, v });
-        }
-        return k;
-    }
-    // the lane colour by its usual name (TOK / PUNCH / BODY / TAIL / SUB / CRACK)
-    inline uint32_t colourFor (const juce::String& laneName)
-    {
-        static const std::pair<const char*, uint32_t> c[] { { "TOK", 0xffa0a5ad }, { "PUNCH", 0xffe33135 }, { "BODY", 0xffe6a23c }, { "TAIL", 0xff9b70d5 },
-                                                             { "SUB", 0xff36a9d6 }, { "CRACK", 0xfff0605f } };
-        for (auto& [n, col] : c) if (laneName.startsWithIgnoreCase (n)) return col;
-        return 0;
-    }
-    // LOAD a whole kick (factory): every lane cleared, the kick globals back to their defaults, then the kick's lanes + globals
-    inline void applyKick (APVTS& s, const Kick& k, juce::UndoManager* um)
-    {
-        patch::clear (s, um);
-        for (int id = P::kpEqOn; id <= P::kpClCeil; ++id) patch::setParam (s, id, def (id).def, um);
-        patch::setParam (s, P::masterGain, def (P::masterGain).def, um);
-        int order = 0;
-        for (auto t : k.lanes)
-        {
-            if (! t.hasProperty ("colour")) if (const auto c = colourFor (t.getProperty ("name").toString()); c != 0) t = t.createCopy(), t.setProperty ("colour", juce::String::toHexString ((juce::int64) c), nullptr);
-            const int slot = insert (s, t, um);
-            if (slot >= 0) patch::laneNode (s, slot, true, um).setProperty ("order", order++, um);
-        }
-        for (auto& [id, v] : k.globals)
-            for (int i = 0; i < P::count; ++i) if (id == def (i).id) { patch::setParam (s, i, v, um); break; }
-    }
 }

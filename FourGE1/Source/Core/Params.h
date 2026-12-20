@@ -30,12 +30,12 @@ namespace g4
         const juce::StringArray& syncModes();     // FREE / BPM / NOTE / LANE (spec V2 5.1)
         const juce::StringArray& syncDivs();      // 1/16 .. 1 BAR (spec V2 5.2)
         const juce::StringArray& laneRefs();      // LANE 1 .. LANE 32
-        const juce::StringArray& hybridSrcs();    // SINE / 909 / BD / NOISE / SAW / SQUARE (the two halves of a HYBRID lane)
-        const juce::StringArray& noiseTypes();    // WHITE / PINK / SNARE / TONAL (spec V2 6.3)
+        const juce::StringArray& hybridSrcs();    // (retired with HYBRID: l<n>_hyb_* stay registered, unused)
+        const juce::StringArray& noiseTypes();    // WHITE / PINK
         const juce::StringArray& pitchShapes();   // FALL / S-CURVE / SLOW START / TWO STAGE (spec V2 6.2)
         const juce::StringArray& pitchSyncs();    // FREE / LANE LENGTH / 1/16 .. 1/2 (spec V2 6.2 "synchronizacja")
         const juce::StringArray& distTypes();     // SOFT / HARD / SATURATION / WAVESHAPE / DRIVE (spec V2 7.3)
-        const juce::StringArray& busModes();      // DRIVE / DRY
+        const juce::StringArray& busModes();      // DRIVE / DRY (retired with the DRIVE ENGINE: l<n>_bus / dv_* stay registered, unused)
         const juce::StringArray& driveTypes();    // TUBE / SOFT / HARD / FUZZ / FOLD
         const juce::StringArray& clipTypes();     // HARD / SOFT / FOLD
         const juce::StringArray& none();
@@ -100,8 +100,8 @@ namespace g4
     C (l##n##SyncLane, "l" #n "_sync_lane", "Lane " #n " Sync Lane",   laneRefs, 0, FNone)
 
     // STAGE 3 (2026-12-20): the SOURCE + PITCH ENGINE block of one lane (appended after the 32 lanes - the stage-1 IDs never move):
-    // TUNE / FINE, TONE (909 shape, BD overtones, SINE drive, SNARE noise) / CLICK (909 / BD attack), HYBRID A / B / MIX, NOISE type /
-    // FREQ / WIDTH, SAMPLE start / track / reverse / root, PITCH SHAPE + PITCH SYNC
+    // TUNE / FINE, TONE (= SHAPE: SINE towards triangle / driven, SQUARE pulse width), NOISE type / FREQ / WIDTH, SAMPLE start /
+    // track / reverse / root, PITCH SHAPE + PITCH SYNC. Retired 2026-12-20 (owner: basic generators only): CLICK, HYBRID A / B / MIX.
 #define G4_SRC(F, B, C, n) \
     F (l##n##Tune,      "l" #n "_tune",        "Lane " #n " Tune",         Unit::Semi, -48.f,    48.f,    0.f,    0.f, FMod) \
     F (l##n##Fine,      "l" #n "_fine",        "Lane " #n " Fine",         Unit::Cents,-100.f,  100.f,    0.f,    0.f, FMod) \
@@ -279,9 +279,9 @@ namespace g4
         }
         enum DistValue : int { DSoft = 0, DHard, DSat, DShape, DDrive };
         enum KindValue : int { Empty = 0, Audio, Control };
-        enum SourceValue : int { Sine = 0, Tr909, Bd, Hybrid, Noise, Sample };
+        enum SourceValue : int { Sine = 0, Triangle, Saw, Square, Noise, Sample };   // (2026-12-20: the basic generators; 909 / BD / HYBRID retired)
         enum SyncValue : int { Free = 0, Bpm, Note, LaneSync };
         enum HybValue : int { HSine = 0, H909, HBd, HNoise, HSaw, HSquare };
-        enum NoiseValue : int { White = 0, Pink, Snare, Tonal };
+        enum NoiseValue : int { White = 0, Pink };
     }
 }

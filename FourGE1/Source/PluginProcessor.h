@@ -9,7 +9,7 @@
 #include "Presets/KickPreview.h"
 #include "Presets/PresetFiles.h"
 #include "Presets/SampleBank.h"
-#include "Presets/FactoryKicks.h"
+#include "Presets/LanePresets.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
@@ -65,7 +65,6 @@ public:
         if (k >= 0) samples.clear (k);
         return k;
     }
-    void loadKick (const g4::lanepresets::Kick& k)    { step ("Load " + k.name); g4::lanepresets::applyKick (apvts, k, &undo); samples.clearAll(); presetName = k.name; }
     // a sample file -> the lane (decoded in the background; the lane's SOURCE becomes SAMPLE when it is in)
     void laneLoadSample (int slot, const juce::File& f, std::function<void (bool, juce::String)> done = {});
     juce::ValueTree fullState();                                         // parameters + lanes + samples (project / preset)

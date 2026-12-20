@@ -1,15 +1,15 @@
 #pragma once
 // =====================================================================
-//  4GE v1.0 - SOUND ENGINES (spec V2 6, build stage 3). Pure DSP: no files, no GUI, no allocation. One SourceState per lane per
-//  voice; tick() = one sample at the engine rate (4x). Deterministic (a fixed noise seed per lane): every hit, the preview and the
-//  export sound the same. Blocks taken from the old 4GE (HARDCORE 909 / BD source, owner-approved sounds) and rebuilt.
-//    SINE    a sine; TONE = SHAPE (50 % = pure, left = towards a triangle, right = driven)
-//    909     the 909 bass drum: a triangle rounded towards a sine (TONE = how much + its drive) + the attack CLICK (noise tick + blip)
-//    BD      an analog bass drum: the sine + overtones (TONE) + a short knock at the start (CLICK)
-//    HYBRID  A + B (SINE / 909 / BD / NOISE / SAW / SQUARE) blended by MIX - both on the lane's pitch
-//    NOISE   WHITE / PINK (FREQ = colour, WIDTH = from a low-pass to a narrow band), SNARE (2 drum modes on the pitch + band noise,
-//            TONE = noise share - "a snare +14 st" from the spec = TUNE +14), TONAL (noise band-passed ON the pitch, WIDTH = how tonal)
-//    SAMPLE  the lane's own sample (mono, Hermite), START, REVERSE, TRACK = follows the pitch from its ROOT note (else as recorded + TUNE)
+//  4GE v1.0 - BASIC GENERATORS (owner 2026-12-20: "basic generatory rozwiniete o efekty i modulacje", simple and logical).
+//  Pure DSP: no files, no GUI, no allocation. One SourceState per lane per voice; tick() = one sample at the engine rate (4x).
+//  Deterministic (a fixed noise seed per lane). The character of a kick comes from the lane's PITCH / ENVELOPE + its FX chain,
+//  never from a hidden ready-made drum inside the generator.
+//    SINE      a sine; SHAPE 50 % = pure, left = towards a triangle, right = driven (rounder, louder top)
+//    TRIANGLE  a triangle (in phase with the sine)
+//    SAW       a band-limited saw (PolyBLEP)
+//    SQUARE    a band-limited pulse; SHAPE = pulse width (50 % = square)
+//    NOISE     WHITE / PINK; FREQ = colour, WIDTH 0 = a low-pass at FREQ, up = a narrower band around FREQ
+//    SAMPLE    the lane's own sample (mono, Hermite), START, REVERSE, TRACK = follows the pitch from its ROOT note
 // =====================================================================
 #include "../../Core/Params.h"
 #include <cmath>
@@ -50,15 +50,15 @@ namespace g4::dsp
     // the per-lane source settings (read once per block)
     struct SrcParams
     {
-        int type = 0, hybA = 0, hybB = 1, noise = 0;
-        float tone = 0.5f, click = 0.5f, mix = 0.5f, nFreq = 3000.f, nWidth = 0.3f, smpStart = 0.f, rootHz = 32.7f, phase = 0.f;
+        int type = 0, noise = 0;
+        float tone = 0.5f, nFreq = 3000.f, nWidth = 0.3f, smpStart = 0.f, rootHz = 32.7f, phase = 0.f;
         bool track = false, reverse = false;
         static SrcParams from (const Frame& f, int k)
         {
             using namespace lane;
             SrcParams p;
-            p.type = f.idx (param (k, Source)); p.hybA = f.idx (src (k, HybA)); p.hybB = f.idx (src (k, HybB)); p.noise = f.idx (src (k, NoiseType));
-            p.tone = f[src (k, Tone)]; p.click = f[src (k, Click)]; p.mix = f[src (k, HybMix)];
+            p.type = f.idx (param (k, Source)); p.noise = f.idx (src (k, NoiseType));
+            p.tone = f[src (k, Tone)];
             p.nFreq = f[src (k, NoiseFreq)]; p.nWidth = f[src (k, NoiseWidth)]; p.smpStart = f[src (k, SmpStart)];
             p.track = f.on (src (k, SmpTrack)); p.reverse = f.on (src (k, SmpReverse));
             p.rootHz = 440.f * std::exp2 (((float) (f.idx (src (k, SmpRoot)) + noteBase) - 69.f) / 12.f);
@@ -87,14 +87,14 @@ namespace g4::dsp
 
     struct SourceState
     {
-        double ph = 0.0, ph2 = 0.0, pos = 0.0; bool smpOn = false, smpDone = false;
+        double ph = 0.0, pos = 0.0; bool smpOn = false, smpDone = false;
         uint32_t rng = 1u;
-        float pk[3] {}, hp = 0.f;
-        Svf f1, f2;
+        float pk[3] {};
+        Svf f1;
         int64_t n = 0;
         void reset (float phase01, uint32_t seed)
         {
-            ph = phase01 - std::floor (phase01); ph2 = ph; pos = 0.0; smpOn = smpDone = false; rng = seed | 1u; pk[0] = pk[1] = pk[2] = 0.f; hp = 0.f; f1.reset(); f2.reset(); n = 0;
+            ph = phase01 - std::floor (phase01); pos = 0.0; smpOn = smpDone = false; rng = seed | 1u; pk[0] = pk[1] = pk[2] = 0.f; f1.reset(); n = 0;
         }
         float white() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float) (int32_t) rng * (1.f / 2147483648.f); }
         float pink()
@@ -112,30 +112,7 @@ namespace g4::dsp
         return 0.f;
     }
 
-    // ---- the blocks (ph = this sample's phase 0..1, ms = lane time)
-    inline float s909 (const SrcParams& p, SourceState& s, double ph, float ms)
-    {
-        const float sn = (float) std::sin (6.283185307179586 * ph);
-        const float tri = (float) (1.0 - 4.0 * std::abs (ph - 0.5));
-        const float round = 0.15f + 0.6f * p.tone;                                   // TONE: how much of the rounded triangle
-        const float body0 = (1.f - round) * sn + round * std::tanh (1.6f * tri) / std::tanh (1.6f);
-        const float drive = 1.f + 3.f * p.tone;
-        const float body = std::tanh (drive * body0) / std::tanh (drive);
-        float clk = 0.f;
-        if (ms < 12.f && p.click > 0.f)
-        {
-            const float w = s.white(); const float h = w - s.hp; s.hp = w;               // (a high-passed tick)
-            clk = 2.f * p.click * std::exp (-ms / 1.2f) * (0.6f * h + 0.4f * (float) std::sin (6.283185307 * 1100.0 * ms * 0.001));
-        }
-        return body + clk;
-    }
-    inline float sBd (const SrcParams& p, double ph, float ms)
-    {
-        const double w = 6.283185307179586 * ph;
-        const float x = (float) (std::sin (w) + p.tone * (0.45 * std::sin (2.0 * w) + 0.2 * std::sin (3.0 * w))) / (1.f + 0.5f * p.tone);
-        const float knock = ms < 0.4f ? 1.2f * p.click * (float) std::sin (3.14159265 * ms / 0.4f) : 0.f;   // the analog knock
-        return x + knock;
-    }
+    // ---- the generators (ph = this sample's phase 0..1)
     inline float sSine (const SrcParams& p, double ph)
     {
         // SHAPE: 50 % = a pure sine, left = towards a triangle (brighter, odd harmonics), right = driven (warmer, rounder top)
@@ -143,70 +120,40 @@ namespace g4::dsp
         if (std::abs (p.tone - 0.5f) < 0.001f) return sn;
         if (p.tone < 0.5f)
         {
-            double q = ph + 0.25; q -= std::floor (q);
-            const float tri = (float) (1.0 - 4.0 * std::abs (q - 0.5));                // (in phase with the sine)
+            const float tri = (float) (1.0 - 4.0 * std::abs ((ph + 0.25 - std::floor (ph + 0.25)) - 0.5));
             const float m = (0.5f - p.tone) * 2.f;
             return (1.f - m) * sn + m * tri;
         }
         const float d = 1.f + 8.f * (p.tone - 0.5f) * 2.f;
         return std::tanh (d * sn) / std::tanh (d);
     }
-    // NOISE (also used inside HYBRID): hz = the lane's pitch now, fs = the engine rate
-    inline float sNoise (const SrcParams& p, SourceState& s, double hz, double fs, double ph, double ph2)
+    inline float sTri (double ph)
+    {
+        double q = ph + 0.25; q -= std::floor (q);
+        return (float) (1.0 - 4.0 * std::abs (q - 0.5));                              // (in phase with the sine)
+    }
+    inline float sSaw (double ph, double dt) { return (float) (2.0 * ph - 1.0) - polyBlep (ph, dt); }
+    inline float sSquare (const SrcParams& p, double ph, double dt)
+    {
+        const double w = 0.05 + 0.9 * std::clamp ((double) p.tone, 0.0, 1.0);           // SHAPE = pulse width
+        double t2 = ph + (1.0 - w); t2 -= std::floor (t2);
+        const float x = (ph < w ? 1.f : -1.f) + polyBlep (ph, dt) - polyBlep (t2, dt);
+        return x - (float) (2.0 * w - 1.0);                                            // (no DC at a narrow width)
+    }
+    // NOISE: WHITE / PINK through a low-pass (WIDTH 0) or a band (WIDTH up) at FREQ
+    inline float sNoise (const SrcParams& p, SourceState& s, double fs)
     {
         const bool upd = (s.n & 7) == 0;                                             // coefficients every 8 samples (on the lane's own count)
-        switch (p.noise)
+        const float w = p.noise == lane::Pink ? s.pink() : s.white();
+        if (p.nWidth < 0.02f)
         {
-            case lane::Tonal:
-            {
-                const float q = 2.f + 30.f * p.nWidth;
-                if (upd) s.f1.set (hz, fs, q);
-                s.f1.tick (s.white());
-                const float bw = (float) hz / q;
-                const float gain = std::min (200.f, std::sqrt ((float) fs * 0.5f / std::max (1.f, bw * 1.5708f)));
-                return std::tanh (s.f1.bp * (1.f / q) * 2.f * gain * 0.6f);
-            }
-            case lane::Snare:
-            {
-                const float modes = 0.6f * (float) std::sin (6.283185307179586 * ph) + 0.4f * (float) std::sin (6.283185307179586 * ph2);
-                const float q = 0.7f + 14.f * p.nWidth;
-                if (upd) s.f1.set (p.nFreq, fs, q);
-                s.f1.tick (s.white());
-                const float nb = s.f1.bp / q * 2.f * std::sqrt (q) * 1.2f;
-                return (1.f - p.tone) * modes + p.tone * nb;
-            }
-            default:
-            {
-                const float w = p.noise == lane::Pink ? s.pink() : s.white();
-                if (p.nWidth < 0.02f)                                                // WIDTH 0 = a low-pass at FREQ (the colour)
-                {
-                    if (upd) s.f1.set (p.nFreq, fs, 0.707f);
-                    s.f1.tick (w); return s.f1.lp * 1.3f;
-                }
-                const float q = 0.7f + 14.f * p.nWidth;
-                if (upd) s.f1.set (p.nFreq, fs, q);
-                s.f1.tick (w);
-                return s.f1.bp / q * 2.f * std::sqrt (q) * 1.1f;
-            }
+            if (upd) s.f1.set (p.nFreq, fs, 0.707f);
+            s.f1.tick (w); return s.f1.lp * 1.3f;
         }
-    }
-    inline float sHalf (int which, const SrcParams& p, SourceState& s, double hz, double fs, double ph, double ph2, float ms)
-    {
-        const double dt = hz / fs;
-        switch (which)
-        {
-            case lane::HSine:  return (float) std::sin (6.283185307179586 * ph);
-            case lane::H909:   { SrcParams q = p; q.tone = 0.6f; return s909 (q, s, ph, ms); }
-            case lane::HBd:    { SrcParams q = p; q.tone = 0.5f; return sBd (q, ph, ms); }
-            case lane::HNoise: { SrcParams q = p; if (q.noise == lane::Snare) q.tone = 0.6f; return sNoise (q, s, hz, fs, ph, ph2); }
-            case lane::HSaw:   return (float) (2.0 * ph - 1.0) - polyBlep (ph, dt);
-            case lane::HSquare:
-            {
-                double t2 = ph + 0.5; t2 -= std::floor (t2);
-                return (ph < 0.5 ? 1.f : -1.f) + polyBlep (ph, dt) - polyBlep (t2, dt);
-            }
-            default: return 0.f;
-        }
+        const float q = 0.7f + 14.f * p.nWidth;
+        if (upd) s.f1.set (p.nFreq, fs, q);
+        s.f1.tick (w);
+        return s.f1.bp / q * 2.f * std::sqrt (q) * 1.1f;
     }
     inline float hermite (const std::vector<float>& x, double pos)
     {
@@ -221,15 +168,15 @@ namespace g4::dsp
     // one sample of the lane's source. hz = the lane's pitch (note + pitch engine + tune), shiftRatio = 2^(tune / 12) (SAMPLE without TRACK)
     inline float tick (const SrcParams& p, SourceState& s, double hz, double shiftRatio, double fs, float ms, const SampleData* smp)
     {
-        const double ph = s.ph, ph2 = s.ph2;
+        const double ph = s.ph, dt = hz / fs;
         float x = 0.f;
         switch (p.type)
         {
-            case lane::Sine:   x = sSine (p, ph); break;
-            case lane::Tr909:  x = s909 (p, s, ph, ms); break;
-            case lane::Bd:     x = sBd (p, ph, ms); break;
-            case lane::Hybrid: x = (1.f - p.mix) * sHalf (p.hybA, p, s, hz, fs, ph, ph2, ms) + p.mix * sHalf (p.hybB, p, s, hz, fs, ph, ph2, ms); break;
-            case lane::Noise:  x = sNoise (p, s, hz, fs, ph, ph2); break;
+            case lane::Sine:     x = sSine (p, ph); break;
+            case lane::Triangle: x = sTri (ph); break;
+            case lane::Saw:      x = sSaw (ph, dt); break;
+            case lane::Square:   x = sSquare (p, ph, dt); break;
+            case lane::Noise:    x = sNoise (p, s, fs); break;
             case lane::Sample:
             {
                 if (smp == nullptr || smp->size() < 4) break;
@@ -246,8 +193,7 @@ namespace g4::dsp
             }
             default: break;
         }
-        s.ph += hz / fs; s.ph -= std::floor (s.ph);
-        s.ph2 += hz * 1.593 / fs; s.ph2 -= std::floor (s.ph2);                         // (the 2nd drum mode: SNARE)
+        s.ph += dt; s.ph -= std::floor (s.ph);
         ++s.n;
         return x;
     }

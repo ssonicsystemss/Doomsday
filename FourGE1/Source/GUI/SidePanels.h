@@ -65,26 +65,21 @@ namespace g4::ui
     class ProcPanel : public juce::Component, public juce::SettableTooltipClient
     {
     public:
-        std::function<void()> onDrive;           // (the canvas opens the DRIVE ENGINE in the dock)
-        explicit ProcPanel (View& v) : view (v), dv (v.proc)
+        explicit ProcPanel (View& v) : view (v)
         {
-            dv.set (P::dvOn, "ON", C::red, "the DRIVE ENGINE: the DRIVE lanes summed, then distorted together");
-            addAndMakeVisible (dv);
-            setTooltip ("KICK PROCESSING|DRIVE ENGINE (click = its stages in the bottom panel), then EQ > DISTORTION > SATURATION > CLIPPER on the whole kick. Click a card = its knobs");
+            setTooltip ("KICK PROCESSING|the effects on the whole kick (all lanes summed): EQ > DISTORTION > SATURATION > CLIPPER. Click a card = its knobs");
             static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn };
             for (int i = 0; i < 4; ++i) { ons[(size_t) i] = std::make_unique<Toggle> (v.proc); ons[(size_t) i]->set (ids[i], "ON", C::red, "turns this stage on / off"); addAndMakeVisible (*ons[(size_t) i]); }
         }
         static const char* name (int i) { static const char* n[] { "EQ", "DISTORTION", "SATURATION", "CLIPPER" }; return n[i]; }
-        juce::Rectangle<float> driveCard() const { return { 12.f, 32.f, getWidth() - 24.f, 46.f }; }
-        juce::Rectangle<float> card (int i) const
+        juce::Rectangle<float> card (int i) const                                     // 2 x 2, in signal order
         {
-            const float tw = (getWidth() - 24.f - 3 * 5.f) / 4.f;
-            return { 12.f + i * (tw + 5.f), 84.f, tw, 44.f };
+            const float tw = (getWidth() - 24.f - 6.f) / 2.f;
+            return { 12.f + (i % 2) * (tw + 6.f), 32.f + (i / 2) * 50.f, tw, 44.f };
         }
         void resized() override
         {
             for (int i = 0; i < 4; ++i) { auto r = card (i); ons[(size_t) i]->setBounds ((int) r.getRight() - 34, (int) r.getBottom() - 20, 28, 15); }
-            auto d = driveCard(); dv.setBounds ((int) d.getRight() - 42, (int) d.getY() + 8, 32, 18);
         }
         juce::String summary (int i) const
         {
@@ -104,20 +99,8 @@ namespace g4::ui
             using namespace juce;
             panel (g, getLocalBounds().toFloat());
             title (g, "KICK PROCESSING", { 14, 10, getWidth() - 28, 14 }, {});
-            {
-                const auto r = driveCard(); const auto& f = view.frame; const bool on = f.on (P::dvOn);
-                g.setColour (Colour (0xff1a1b1e)); g.fillRoundedRectangle (r, 6.f);
-                g.setColour (on ? C::red.withAlpha (0.6f) : Colour (0xff222428)); g.drawRoundedRectangle (r.reduced (0.5f), 6.f, 1.f);
-                g.setFont (mi (8.f)); g.setColour (on ? C::text : C::faint);
-                g.drawText ("DRIVE ENGINE", Rectangle<float> (r.getX() + 10.f, r.getY() + 6.f, 200.f, 16.f), Justification::centredLeft, false);
-                auto fm = [&] (int id) { return formatValue (def (id), f[id]); };
-                const String sum = Choices::driveTypes()[f.idx (P::dvD1Type)] + " " + fm (P::dvD1) + (f.on (P::dvD2On) ? "  >  " + Choices::driveTypes()[f.idx (P::dvD2Type)] + " " + fm (P::dvD2) : String())
-                                 + "  >  " + Choices::clipTypes()[f.idx (P::dvClipType)] + " " + fm (P::dvClip);
-                g.setFont (ba (11.f)); g.setColour (on ? C::text3 : C::ghost);
-                g.drawText (sum, Rectangle<float> (r.getX() + 10.f, r.getY() + 24.f, r.getWidth() - 60.f, 15.f), Justification::centredLeft, true);
-            }
             static const int ids[] { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn };
-            static const char* sh[] { "EQ", "DIST", "SAT", "CLIP" };
+            static const char* sh[] { "1  EQ", "2  DISTORTION", "3  SATURATION", "4  CLIPPER" };
             for (int i = 0; i < 4; ++i)
             {
                 const auto r = card (i);
@@ -126,11 +109,12 @@ namespace g4::ui
                 g.setColour (on ? C::red.withAlpha (0.5f) : Colour (0xff222428)); g.drawRoundedRectangle (r.reduced (0.5f), 6.f, 1.f);
                 g.setFont (mi (7.5f)); g.setColour (on ? C::text : C::faint);
                 g.drawText (sh[i], Rectangle<float> (r.getX() + 8.f, r.getY() + 5.f, r.getWidth() - 10.f, 14.f), Justification::centredLeft, false);
+                g.setFont (ba (11.f)); g.setColour (on ? C::text3 : C::ghost);
+                g.drawText (summary (i), Rectangle<float> (r.getX() + 8.f, r.getY() + 23.f, r.getWidth() - 46.f, 15.f), Justification::centredLeft, true);
             }
         }
         void mouseDown (const juce::MouseEvent& e) override
         {
-            if (driveCard().contains (e.position)) { if (onDrive) onDrive(); return; }
             for (int i = 0; i < 4; ++i)
                 if (card (i).contains (e.position))
                     juce::CallOutBox::launchAsynchronously (std::make_unique<ProcEditor> (view, i), localAreaToGlobal (card (i).toNearestInt()), nullptr);
@@ -138,7 +122,6 @@ namespace g4::ui
         void refresh() { repaint(); }
     private:
         View& view;
-        Toggle dv;
         std::array<std::unique_ptr<Toggle>, 4> ons;
     };
 

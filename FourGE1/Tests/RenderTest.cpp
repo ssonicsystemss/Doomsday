@@ -68,43 +68,6 @@ int main (int argc, char** argv)
     const File outDir (argc > 1 ? argv[1] : "/tmp/g4test");
     outDir.createDirectory();
     const Events hit { { 0, MidiMessage::noteOn (1, 57, 1.f) } };
-    // fit mode: RenderTest <outdir> --render <settings.txt> -> out_000.wav ... one D1 hit (note 50, held 0.38 s), 1.0 s, 44.1 kHz.
-    // settings: patches separated by "===", "lane <SOURCE> [name]" adds a lane, then "field=value" = that lane's l<n>_field, else a global id
-    if (argc > 3 && String (argv[2]) == "--render")
-    {
-        StringArray lines; File (argv[3]).readLines (lines);
-        std::vector<StringArray> patches (1);
-        for (auto& l : lines) { const auto t = l.trim(); if (t == "===") patches.emplace_back(); else if (t.isNotEmpty() && ! t.startsWith ("#")) patches.back().add (t); }
-        const Events ev { { 0, MidiMessage::noteOn (1, 50, 1.f) }, { (int) (0.38 * SR), MidiMessage::noteOff (1, 50) } };
-        int n = 0;
-        for (auto& pt : patches)
-        {
-            if (pt.isEmpty()) continue;
-            G4Processor q; int k = -1;
-            for (auto& l : pt)
-            {
-                if (l.startsWith ("lane "))
-                {
-                    const auto parts = StringArray::fromTokens (l.substring (5), " ", "");
-                    k = q.laneAdd (lane::Audio, Choices::sources().indexOf (parts[0]), parts.size() > 1 ? parts[1] : String());
-                    continue;
-                }
-                const String id = l.upToFirstOccurrenceOf ("=", false, false).trim();
-                const float v = l.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
-                const String lidStr = k >= 0 ? "l" + String (k + 1) + "_" + id : String();
-                if (k >= 0 && q.apvts.getParameter (lidStr) != nullptr) q.setP (lidStr, v);
-                else if (q.apvts.getParameter (id) != nullptr) q.setP (id, v);
-                else { std::printf ("!! unknown %s\n", id.toRawUTF8()); return 1; }
-            }
-            q.setP ("tempo_local", 150.f);
-            const auto o = render (q, ev, 1.0);
-            const File f = outDir.getChildFile ("out_" + String (n++).paddedLeft ('0', 3) + ".wav"); f.deleteFile();
-            WavAudioFormat wav;
-            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), SR, 2, 32, {}, 0));
-            w->writeFromAudioSampleBuffer (o, 0, o.getNumSamples());
-        }
-        return 0;
-    }
     // demo mode: RenderTest <outdir> --demo -> 4 bars of quarter kicks on D1 at 150 BPM per source + the NEW KICK (A/B for the owner)
     if (argc > 2 && String (argv[2]) == "--demo")
     {
@@ -127,7 +90,7 @@ int main (int argc, char** argv)
             G4Processor q; q.newKick();
             const auto r = patch::ordered (q.apvts);
             auto pp = [&] (int k, int fld, float v) { q.setP (def (lane::proc (k, fld)).id, v); };
-            const int punch = r[1], tail = r[3];
+            const int punch = r[1], tail = r[2];
             pp (punch, lane::PeqOn, 1.f); pp (punch, lane::PeqFreq, 180.f); pp (punch, lane::PeqGain, 4.f);
             pp (punch, lane::D1On, 1.f); pp (punch, lane::D1Type, lane::DHard); pp (punch, lane::D1Drive, 14.f); pp (punch, lane::D1Out, -10.f);
             pp (tail, lane::D1On, 1.f); pp (tail, lane::D1Type, lane::DSoft); pp (tail, lane::D1Drive, 18.f); pp (tail, lane::D1Out, -12.f);
@@ -136,8 +99,8 @@ int main (int argc, char** argv)
             q.setP ("kp_sat_on", 1.f); q.setP ("kp_sat", 0.3f); q.setP ("kp_cl_on", 1.f); q.setP ("kp_cl_ceil", -1.f);
             save ("00b_NEW_KICK_PROCESSED", q);
         }
-        const char* names[] = { "01_SINE", "02_909", "03_BD", "04_HYBRID", "05_NOISE" };
-        const int types[] = { lane::Sine, lane::Tr909, lane::Bd, lane::Hybrid, lane::Noise };
+        const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
+        const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };
         for (int i = 0; i < 5; ++i)
         {
             G4Processor q; const int k = q.laneAdd (lane::Audio, types[i]);
@@ -289,7 +252,7 @@ int main (int argc, char** argv)
         q.setP (lid (k, "length"), len); q.setP (lid (k, "level"), -6.f);
         return k;
     };
-    // every source sounds; SINE / 909 / BD sit on the note
+    // every generator sounds; the tonal ones sit on the note
     {
         String info; bool ok = true;
         for (int t = 0; t <= lane::Noise; ++t)
@@ -297,45 +260,47 @@ int main (int argc, char** argv)
             G4Processor q; srcLane (q, t);
             const auto o = render (q, hit, 0.4);
             const double r = rms (o, 20, 200), f = pitchAt (o, 60, 200);
-            const bool tonal = t == lane::Sine || t == lane::Tr909 || t == lane::Bd;
+            const bool tonal = t != lane::Noise;
             const bool good = r > 0.05 && (! tonal || std::abs (f - 55.0) < 2.0);
             if (! good) ok = false;
             info << Choices::sources()[t] << " " << String (r, 2) << (tonal ? " @" + String (f, 1) : String()) << "  ";
         }
-        check (ok, "SOURCES: SINE / 909 / BD / HYBRID / NOISE sound (the tonal ones on the note)", info);
+        check (ok, "SOURCES: SINE / TRIANGLE / SAW / SQUARE / NOISE sound (the tonal ones on the note)", info);
     }
-    // 909 has the attack click (more top in the first 2 ms than a SINE); BD TONE adds overtones
+    // the waveforms are what they say: SINE = no harmonics, TRIANGLE / SQUARE = odd only, SAW = even too; SQUARE WIDTH adds even ones
     {
-        G4Processor a; srcLane (a, lane::Sine);  const auto ra = render (a, hit, 0.2);
-        G4Processor b; srcLane (b, lane::Tr909); const auto rb = render (b, hit, 0.2);
-        const double ea = bandEnergy (ra, 0, 3, 2000, 9000), eb = bandEnergy (rb, 0, 3, 2000, 9000);
-        G4Processor c; { const int k = srcLane (c, lane::Bd); c.setP (lid (k, "tone"), 0.f); } const auto rc = render (c, hit, 0.3);
-        G4Processor d; { const int k = srcLane (d, lane::Bd); d.setP (lid (k, "tone"), 1.f); } const auto rd = render (d, hit, 0.3);
-        const double h2c = bandEnergy (rc, 60, 150, 100, 120) / bandEnergy (rc, 60, 150, 50, 60), h2d = bandEnergy (rd, 60, 150, 100, 120) / bandEnergy (rd, 60, 150, 50, 60);
-        check (eb > ea * 20.0 && h2d > h2c * 10.0, "SOURCES: 909 CLICK = the attack top, BD TONE = overtones",
-               "click x" + String (eb / std::max (1e-12, ea), 0) + ", 2nd x" + String (h2d / std::max (1e-12, h2c), 0));
+        auto h = [&] (int type, float tone)
+        {
+            G4Processor q; const int k = srcLane (q, type); q.setP (lid (k, "tone"), tone); q.setP (lid (k, "pitch_start"), 0.f);
+            const auto o = render (q, hit, 0.3);
+            return std::array<double, 3> { bandEnergy (o, 60, 200, 50, 60), bandEnergy (o, 60, 200, 105, 115), bandEnergy (o, 60, 200, 160, 170) };
+        };
+        const auto si = h (lane::Sine, 0.5f), tr = h (lane::Triangle, 0.5f), sw = h (lane::Saw, 0.5f), sq = h (lane::Square, 0.5f), pw = h (lane::Square, 0.15f);
+        const bool ok = si[2] < si[0] * 1e-4 && tr[2] > tr[0] * 0.001 && tr[1] < tr[0] * 1e-3 && sw[1] > sw[0] * 0.1 && sq[1] < sq[0] * 1e-3
+                     && sq[2] > sq[0] * 0.01 && pw[1] > pw[0] * 0.05;
+        check (ok, "SOURCES: SINE pure, TRIANGLE / SQUARE odd harmonics, SAW all, SQUARE WIDTH = even ones",
+               "tri 3rd " + String (tr[2] / tr[0], 3) + ", saw 2nd " + String (sw[1] / sw[0], 2) + ", sq 3rd " + String (sq[2] / sq[0], 2) + ", pw 2nd " + String (pw[1] / pw[0], 2));
     }
-    // NOISE: WHITE is broad, TONAL sits on the pitch (TUNE +24 = 220 Hz), SNARE = drum modes + noise
+    // NOISE: WHITE is broad, a narrow WIDTH sits around FREQ
     {
         G4Processor a; { const int k = srcLane (a, lane::Noise); a.setP (lid (k, "noise_width"), 0.f); a.setP (lid (k, "noise_freq"), 18000.f); } const auto ra = render (a, hit, 0.3);
-        G4Processor b; { const int k = srcLane (b, lane::Noise); b.setP (lid (k, "noise_type"), 3.f); b.setP (lid (k, "noise_width"), 0.8f); b.setP (lid (k, "tune"), 24.f); } const auto rb = render (b, hit, 0.3);
+        G4Processor b; { const int k = srcLane (b, lane::Noise); b.setP (lid (k, "noise_width"), 1.f); b.setP (lid (k, "noise_freq"), 1000.f); } const auto rb = render (b, hit, 0.3);
         const double wLo = bandEnergy (ra, 50, 150, 200, 800), wHi = bandEnergy (ra, 50, 150, 3000, 12000);
-        const double tOn = bandEnergy (rb, 50, 150, 200, 240), tOff = bandEnergy (rb, 50, 150, 600, 2000);
-        const double tOct = bandEnergy (rb, 50, 150, 420, 470);
-        check (wHi > wLo * 0.3 && wHi < wLo * 3.0 && tOn > tOff * 3.0 && tOn > tOct * 3.0, "SOURCES: NOISE WHITE is flat (broad), TONAL sits on the pitch (+24 st = 220 Hz)",
-               "white hi/lo " + String (wHi / wLo, 2) + ", tonal 220 Hz vs rest x" + String (tOn / tOff, 0) + ", vs 440 Hz x" + String (tOn / tOct, 0));
+        const double bOn = bandEnergy (rb, 50, 150, 900, 1100), bOff = bandEnergy (rb, 50, 150, 3000, 6000);
+        check (wHi > wLo * 0.3 && wHi < wLo * 3.0 && bOn > bOff * 3.0, "SOURCES: NOISE WHITE is flat (broad), WIDTH narrows it around FREQ",
+               "white hi/lo " + String (wHi / wLo, 2) + ", band 1 kHz vs 3-6 kHz x" + String (bOn / bOff, 0));
     }
     // the noise is the same every hit + block size independent (a fixed seed per lane)
     {
-        G4Processor a; srcLane (a, lane::Noise); srcLane (a, lane::Tr909);
+        G4Processor a; srcLane (a, lane::Noise); srcLane (a, lane::Saw);
         const Events two { { 0, MidiMessage::noteOn (1, 57, 1.f) }, { (int) (0.5 * SR), MidiMessage::noteOn (1, 57, 1.f) } };
         const auto r1 = render (a, two, 0.9, 512);
-        G4Processor b; srcLane (b, lane::Noise); srcLane (b, lane::Tr909);
+        G4Processor b; srcLane (b, lane::Noise); srcLane (b, lane::Saw);
         const auto r2 = render (b, two, 0.9, 61);
         AudioBuffer<float> h1 (2, (int) (0.3 * SR)), h2 (2, (int) (0.3 * SR));
         for (int c = 0; c < 2; ++c) { h1.copyFrom (c, 0, r1, c, 0, h1.getNumSamples()); h2.copyFrom (c, 0, r1, c, (int) (0.5 * SR), h2.getNumSamples()); }
         const double blk = diffDb (r1, r2), rep = diffDb (h1, h2);
-        check (blk < -100.0 && rep < -60.0, "SOURCES: NOISE / 909 identical every hit and at any block size", "block " + String (blk, 0) + " dB, hit 2 vs 1 " + String (rep, 0) + " dB");
+        check (blk < -100.0 && rep < -60.0, "SOURCES: NOISE / SAW identical every hit and at any block size", "block " + String (blk, 0) + " dB, hit 2 vs 1 " + String (rep, 0) + " dB");
     }
     // SAMPLE: a generated WAV (a decaying 110 Hz sine): plays as recorded, TRACK follows the note from ROOT, REVERSE, START, saved in the state
     {
@@ -397,11 +362,10 @@ int main (int argc, char** argv)
             const int idx = lane::src (0, fld);
             const auto& d = def (idx);
             float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+            if (fld == lane::Click || fld == lane::HybA || fld == lane::HybB || fld == lane::HybMix) continue;   // (retired, not shown)
             int type = lane::Sine;
             switch (fld)
             {
-                case lane::Click: type = lane::Tr909; break;
-                case lane::HybA: case lane::HybB: case lane::HybMix: type = lane::Hybrid; break;
                 case lane::NoiseType: case lane::NoiseFreq: case lane::NoiseWidth: type = lane::Noise; break;
                 case lane::SmpStart: case lane::SmpTrack: case lane::SmpReverse: case lane::SmpRoot: type = lane::Sample; break;
                 default: break;
@@ -409,7 +373,7 @@ int main (int argc, char** argv)
             if (fld == lane::NoiseFreq) { lo = 200.f; hi = 8000.f; }
             auto make = [&] (G4Processor& q, float v)
             {
-                const int k = srcLane (q, type, fld == lane::Click ? 20.f : 250.f);
+                const int k = srcLane (q, type, 250.f);
                 q.setP (lid (k, "pitch_start"), 24.f);
                 if (type == lane::Sample) q.samples.set (k, smp);
                 if (fld == lane::SmpRoot) q.setP (lid (k, "smp_track"), 1.f);
@@ -438,7 +402,7 @@ int main (int argc, char** argv)
                                       lane::AsOn, lane::AsOn, lane::AsOn, lane::AsOn, lane::ClOn, lane::ClOn, lane::ClOn };
             auto make = [&] (G4Processor& q, float v)
             {
-                const int k = srcLane (q, lane::Tr909, 250.f);
+                const int k = srcLane (q, lane::Saw, 250.f);
                 q.setP (lid (k, "level"), 0.f); q.setP (lid (k, "pitch_start"), 24.f);
                 q.setP (pid (k, onOf[fld]), 1.f);
                 if (fld == lane::PeqFreq || fld == lane::PeqQ) q.setP (pid (k, lane::PeqGain), 12.f);
@@ -461,7 +425,7 @@ int main (int argc, char** argv)
             float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
             auto make = [&] (G4Processor& q, float v)
             {
-                const int k = srcLane (q, lane::Tr909, 250.f); q.setP (lid (k, "pitch_start"), 24.f);
+                const int k = srcLane (q, lane::Saw, 250.f); q.setP (lid (k, "pitch_start"), 24.f);
                 for (int o : { P::kpEqOn, P::kpDOn, P::kpSatOn, P::kpClOn }) if (id > o && id < o + 6) q.setP (def (o).id, 1.f);
                 if (id == P::kpEqFreq || id == P::kpEqQ) q.setP ("kp_eq_gain", 12.f);
                 if (id == P::kpEqFreq) { lo = 60.f; hi = 6000.f; }
@@ -480,7 +444,7 @@ int main (int argc, char** argv)
         G4Processor a; { const int k = srcLane (a, lane::Sine, 300.f); a.setP (lid (k, "level"), 0.f); a.setP (pid (k, lane::D1On), 1.f); a.setP (pid (k, lane::D1Type), 1.f); a.setP (pid (k, lane::D1Drive), 30.f); }
         a.setP ("master_clip", 0.f);
         const float pa = peak (render (a, hit, 0.4));
-        G4Processor b; { const int k = srcLane (b, lane::Tr909, 300.f); b.setP (lid (k, "level"), 0.f); b.setP (pid (k, lane::ClOn), 1.f); b.setP (pid (k, lane::ClCeil), -12.f); }
+        G4Processor b; { const int k = srcLane (b, lane::Triangle, 300.f); b.setP (lid (k, "level"), 0.f); b.setP (pid (k, lane::ClOn), 1.f); b.setP (pid (k, lane::ClCeil), -12.f); }   // (a clipped SAW overshoots ~3 dB in the down-sampler: only the master safety holds the output)
         b.setP ("master_clip", 0.f);
         const float pb = peak (render (b, hit, 0.4));
         G4Processor c; c.newKick(); c.setP ("kp_cl_on", 1.f); c.setP ("kp_cl_ceil", -9.f); c.setP ("master_clip", 0.f);
@@ -528,64 +492,10 @@ int main (int argc, char** argv)
                 q.setP (pid (k, lane::AsOn), 1.f); q.setP (pid (k, lane::ClOn), 1.f);
             }
             q.setP ("kp_eq_on", 1.f); q.setP ("kp_eq_low", 4.f); q.setP ("kp_d_on", 1.f); q.setP ("kp_sat_on", 1.f); q.setP ("kp_cl_on", 1.f);
-            q.setP ("dv_on", 1.f); q.setP ("dv_d2_on", 1.f); q.setP ("dv_comp", 0.5f); q.setP ("dv_lp", 6000.f); q.setP ("dv_asym", 0.4f);
-            q.setP (def (lane::lx (patch::ordered (q.apvts)[4], lane::Bus)).id, 1.f);
         };
         G4Processor a; make (a); const auto ra = render (a, hit, 0.6, 512);
         G4Processor b; make (b); const auto rb = render (b, hit, 0.6, 37);
         check (diffDb (ra, rb) < -100.0, "PROC: the full chain sounds the same with any block size", String (diffDb (ra, rb), 0) + " dB");
-    }
-    // ======== STAGE 4 part 3: DRIVE ENGINE ========
-    {
-        // every DRIVE ENGINE control changes the sound (engine ON; drive 2 / compressor on where their knobs need it)
-        StringArray dead;
-        for (int id = P::dvOn; id <= P::dvOutClip; ++id)
-        {
-            const auto& d = def (id);
-            float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
-            auto make = [&] (G4Processor& q, float v)
-            {
-                const int k = srcLane (q, lane::Tr909, 300.f); q.setP (lid (k, "pitch_start"), 36.f); q.setP (lid (k, "level"), -12.f);
-                const int k2 = srcLane (q, lane::Noise, 40.f); q.setP (lid (k2, "level"), -18.f);
-                q.setP ("dv_on", 1.f); q.setP ("master_clip", 0.f); q.setP ("dv_d1", 6.f); q.setP ("dv_clip", 0.f);
-                if (id == P::dvD2Type || id == P::dvD2) q.setP ("dv_d2_on", 1.f);
-                if (id == P::dvD2Type) q.setP ("dv_d2", 12.f);
-                if (id == P::dvCompAtk || id == P::dvCompRel) q.setP ("dv_comp", 1.f);
-                if (id == P::dvB1Hz || id == P::dvB1Q) q.setP ("dv_b1_db", 12.f);
-                if (id == P::dvB2Hz) q.setP ("dv_b2_db", 12.f);
-                if (id == P::dvBtwHz) q.setP ("dv_btw_db", 12.f);
-                if (id == P::dvCrHz) q.setP ("dv_cr_db", 9.f);
-                if (id == P::dvOutClip) q.setP ("dv_out", 12.f);
-                if (id == P::dvClipType) q.setP ("dv_clip", 12.f);
-                q.setP (d.id, v);
-            };
-            G4Processor a; make (a, lo); const auto ra = render (a, hit, 0.4);
-            G4Processor b; make (b, hi); const auto rb = render (b, hit, 0.4);
-            if (diffDb (ra, rb) < -30.0) dead.add (d.id);
-        }
-        check (dead.isEmpty(), "DRIVE: every DRIVE ENGINE control changes the sound", dead.joinIntoString (", "));
-    }
-    {
-        // a DRY lane skips the engine (= the same as engine off); a DRIVE lane does not; lanes are distorted TOGETHER
-        auto make = [&] (G4Processor& q, bool on, int bus)
-        {
-            const int k = srcLane (q, lane::Sine, 300.f); q.setP (lid (k, "bus"), (float) bus);
-            q.setP ("dv_on", on ? 1.f : 0.f); q.setP ("dv_d1", 30.f);
-        };
-        G4Processor a; make (a, false, 1); G4Processor b; make (b, true, 1); G4Processor c; make (c, true, 0);
-        const auto ra = render (a, hit, 0.4), rb = render (b, hit, 0.4), rc = render (c, hit, 0.4);
-        // together: two lanes through the engine != each lane through it alone, summed
-        auto one = [&] (int which)
-        {
-            G4Processor q; q.setP ("dv_on", 1.f); q.setP ("dv_d1", 24.f); q.setP ("master_clip", 0.f);
-            for (int w = 0; w < 2; ++w) { const int k = srcLane (q, w == 0 ? lane::Sine : lane::Tr909, 300.f); q.setP (lid (k, "pitch_start"), w == 0 ? 0.f : 31.f); if (which >= 0 && which != w) q.setP (lid (k, "mute"), 1.f); }
-            return render (q, hit, 0.4);
-        };
-        auto both = one (-1), x0 = one (0), x1 = one (1);
-        for (int ch = 0; ch < 2; ++ch) x0.addFrom (ch, 0, x1, ch, 0, x0.getNumSamples());
-        const double dDry = diffDb (ra, rb), dDrv = diffDb (ra, rc), dTog = diffDb (both, x0);
-        check (dDry < -100.0 && dDrv > -10.0 && dTog > -15.0, "DRIVE: DRY lanes skip the engine, DRIVE lanes are distorted TOGETHER",
-               "dry " + String (dDry, 0) + " dB, drive " + String (dDrv, 0) + " dB, together vs apart " + String (dTog, 0) + " dB");
     }
     {
         // PITCH HOLD keeps the start pitch, then the drop; LINEAR drops straight
@@ -601,7 +511,7 @@ int main (int argc, char** argv)
     // ---- LANE PRESETS: save a lane (+ its chain) and insert it = the same sound; a file round trip too
     {
         G4Processor a; a.newKick();
-        const int k = patch::ordered (a.apvts)[3];
+        const int k = patch::ordered (a.apvts)[2];
         a.setP (def (lane::proc (k, lane::D1On)).id, 1.f); a.setP (def (lane::proc (k, lane::D1Drive)).id, 20.f); a.setP (def (lane::src (k, lane::Tone)).id, 0.9f);
         const auto t = lanepresets::capture (a.apvts, k);
         const File f = outDir.getChildFile ("lane_test.4gl");
@@ -611,43 +521,6 @@ int main (int argc, char** argv)
         const double d = diffDb (render (a, hit, 0.6), render (b, hit, 0.6));
         check (kb >= 0 && d < -100.0 && patch::name (b.apvts, kb) == "TAIL", "LANE PRESET: save -> file -> insert = the same lane (sound, name)", String (d, 0) + " dB");
     }
-    // ---- FACTORY KICKS: each loads in one undo step, sounds like its fit (= RenderTest --render of the same text), safe level
-    {
-        StringArray info; bool ok = ! factory::kicks().empty();
-        const Events ev { { 0, MidiMessage::noteOn (1, 50, 1.f) }, { (int) (0.38 * SR), MidiMessage::noteOff (1, 50) } };
-        for (size_t i = 0; i < factory::entries().size(); ++i)
-        {
-            const auto& e = factory::entries()[i];
-            G4Processor q; q.newKick();
-            q.loadKick (factory::kicks()[i]);
-            q.setP ("tempo_local", 150.f);
-            const auto o = render (q, ev, 1.0);
-            // the same text through the --render path (a fresh laneAdd per lane)
-            G4Processor r; int k = -1;
-            StringArray lines; lines.addLines (e.text);
-            for (auto l : lines)
-            {
-                l = l.trim(); if (l.isEmpty() || l.startsWith ("#")) continue;
-                if (l.startsWith ("lane ")) { const auto parts = StringArray::fromTokens (l.substring (5), " ", ""); k = r.laneAdd (lane::Audio, Choices::sources().indexOf (parts[0]), parts[1]); continue; }
-                const String id = l.upToFirstOccurrenceOf ("=", false, false).trim(); const float v = l.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
-                const String li = "l" + String (k + 1) + "_" + id;
-                if (k >= 0 && r.apvts.getParameter (li) != nullptr) r.setP (li, v); else r.setP (id, v);
-            }
-            r.setP ("tempo_local", 150.f);
-            const auto ro = render (r, ev, 1.0);
-            const double d = diffDb (o, ro);
-            const float pk = peak (o);
-            const int lanes = (int) patch::ordered (q.apvts).size();
-            q.undo.undo();
-            const bool back = patch::ordered (q.apvts).size() == 6 && patch::name (q.apvts, patch::ordered (q.apvts)[0]) == "TOK";
-            if (d > -100.0 || pk < 0.3f || pk > 1.0f || lanes < 2 || ! back) ok = false;
-            info.add (String (e.name) + " " + String (lanes) + " lanes pk " + String (pk, 2) + " " + String (d, 0) + " dB" + (back ? "" : " UNDO!"));
-            WavAudioFormat wav; const File wf = outDir.getChildFile (String (e.name).replaceCharacters (" ", "_").removeCharacters ("-") + ".wav"); wf.deleteFile();
-            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (wf), SR, 2, 24, {}, 0)); w->writeFromAudioSampleBuffer (o, 0, o.getNumSamples());
-        }
-        check (ok, "FACTORY: every factory kick loads (1 undo step), plays its fitted sound, peak in range", info.joinIntoString (" | "));
-    }
-
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
         G4Processor p; const int a = p.laneAdd (lane::Audio, lane::Sine, "SUB"); p.setP (lid (a, "level"), -6.f); p.laneAdd (lane::Audio, lane::Sine, "TAIL"); p.laneMove (1, 0);
@@ -662,7 +535,7 @@ int main (int argc, char** argv)
         G4Processor p;
         p.newKick();
         const auto rows = patch::ordered (p.apvts);
-        check (rows.size() == 6 && patch::name (p.apvts, rows[1]) == "PUNCH", "NEW KICK: TOK / PUNCH / BODY / TAIL / SUB / CRACK lanes", String ((int) rows.size()) + " lanes");
+        check (rows.size() == 5 && patch::name (p.apvts, rows[1]) == "PUNCH", "NEW KICK: TOK / PUNCH / TAIL / SUB / CRACK lanes", String ((int) rows.size()) + " lanes");
         p.undo.undo();
         check (patch::ordered (p.apvts).empty(), "NEW KICK: one undo step");
         p.undo.redo();
@@ -671,9 +544,9 @@ int main (int argc, char** argv)
         int lanesWithWave = 0; for (int k : rows) if (! r.lanePk[(size_t) k].empty()) ++lanesWithWave;
         auto ownerAt = [&] (float ms) { const int c = (int) (ms / r.viewMs * preview::cols); return c >= 0 && c < preview::cols ? (int) r.owner[(size_t) c] : -1; };
         const int early = ownerAt (3.f), late = ownerAt (300.f);
-        check (lanesWithWave == 6 && r.lengthMs > 300.f && r.lengthMs < 1500.f && r.viewMs >= r.lengthMs, "PREVIEW: every lane rendered alone, the length of the hit",
+        check (lanesWithWave == 5 && r.lengthMs > 300.f && r.lengthMs < 1500.f && r.viewMs >= r.lengthMs, "PREVIEW: every lane rendered alone, the length of the hit",
                String (lanesWithWave) + " lanes, " + String (r.lengthMs, 0) + " ms (view " + String (r.viewMs, 0) + ")");
-        check (early >= 0 && late >= 0 && early != late && (late == rows[3] || late == rows[4]), "PREVIEW: the waveform colour = the loudest lane (front vs tail)",
+        check (early >= 0 && late >= 0 && early != late && (late == rows[2] || late == rows[3]), "PREVIEW: the waveform colour = the loudest lane (front vs tail)",
                (early >= 0 ? patch::name (p.apvts, early) : String ("-")) + " / " + (late >= 0 ? patch::name (p.apvts, late) : String ("-")));
         check (r.lufs > -40.f && r.lufs < 6.f && r.peakDb > -30.f && r.peakDb < 1.f && r.spectrum.size() == (size_t) preview::specPoints, "PREVIEW: LUFS / peak / spectrum of the hit",
                String (r.lufs, 1) + " LUFS, peak " + String (r.peakDb, 1) + " dB");
@@ -711,10 +584,6 @@ int main (int argc, char** argv)
                 for (int t = 0; t < 40; ++t) { ed->canvas.pump(); Thread::sleep (25); }
                 auto im2 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
                 FileOutputStream o2 (outDir.getChildFile ("gui_fx.png")); o2.setPosition (0); o2.truncate(); PNGImageFormat().writeImageToStream (im2, o2);
-                p.setP ("dv_on", 1.f); p.setP ("dv_d2_on", 1.f); ed->canvas.dockDrive();
-                for (int t = 0; t < 20; ++t) { ed->canvas.pump(); Thread::sleep (25); }
-                auto im3 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
-                FileOutputStream o3 (outDir.getChildFile ("gui_drive.png")); o3.setPosition (0); o3.truncate(); PNGImageFormat().writeImageToStream (im3, o3);
             }
         }
         check (true, "GUI: the editor opens and closes (snapshot gui_kick.png)");

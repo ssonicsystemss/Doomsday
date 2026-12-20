@@ -123,13 +123,15 @@ namespace g4::mods
         return set;
     }
 
-    class Publisher : private juce::Timer
+    // an immutable object for the audio thread (an atomic pointer; a replaced one lives 2 s more) - the LFO set, the drawn curves
+    template <typename T>
+    class PublisherOf : private juce::Timer
     {
     public:
-        ~Publisher() override { stopTimer(); live.store (nullptr); }
-        const dsp::mod::ModSet* audio() const { return live.load (std::memory_order_acquire); }
-        std::shared_ptr<const dsp::mod::ModSet> shared() const { const juce::ScopedLock sl (lock); return owned; }
-        void publish (std::shared_ptr<dsp::mod::ModSet> s)
+        ~PublisherOf() override { stopTimer(); live.store (nullptr); }
+        const T* audio() const { return live.load (std::memory_order_acquire); }
+        std::shared_ptr<const T> shared() const { const juce::ScopedLock sl (lock); return owned; }
+        void publish (std::shared_ptr<T> s)
         {
             const juce::ScopedLock sl (lock);
             if (owned != nullptr) { grave.push_back ({ juce::Time::getMillisecondCounterHiRes(), owned }); startTimer (500); }
@@ -147,8 +149,9 @@ namespace g4::mods
             if (grave.empty()) stopTimer();
         }
         juce::CriticalSection lock;
-        std::shared_ptr<const dsp::mod::ModSet> owned;
-        std::atomic<const dsp::mod::ModSet*> live { nullptr };
-        std::vector<std::pair<double, std::shared_ptr<const dsp::mod::ModSet>>> grave;
+        std::shared_ptr<const T> owned;
+        std::atomic<const T*> live { nullptr };
+        std::vector<std::pair<double, std::shared_ptr<const T>>> grave;
     };
+    using Publisher = PublisherOf<dsp::mod::ModSet>;
 }

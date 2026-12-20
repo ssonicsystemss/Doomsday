@@ -3,10 +3,12 @@
 //  4GE v1.0 - PROCESSING (stage 4, spec V2 7 + 9). Pure DSP, no allocation: coefficients are cooked once per block (cookLane /
 //  cookKick), the per-sample state lives with its owner (per voice per lane for the lane chain, in the engine for KICK PROCESSING).
 //  Runs at the engine's 4x rate, so the shapers alias little.
-//  LANE CHAIN: PRE EQ -> DISTORTION -> POST EQ -> DISTORTION 2 -> ASYMMETRIC DRIVE -> CLIPPER (each stage with its own ON).
+//  LANE CHAIN (owner spec LANES SYSTEM): EQ -> DISTORTION MODULE (3 stages, Distortion.h) -> CLIP (each with its own ON).
+//  (POST EQ / DISTORTION 2 / ASYMMETRIC DRIVE and the old one-knob DISTORTION are retired: registered, never run.)
 //  KICK PROCESSING: EQ -> DISTORTION -> SATURATION -> CLIPPER on the stereo sum.
 // =====================================================================
 #include "../../Core/Params.h"
+#include "Distortion.h"
 #include <cmath>
 #include <algorithm>
 
@@ -104,43 +106,36 @@ namespace g4::dsp::proc
     }
 
     // ---- one lane's chain
-    struct LaneCook { bool any = false; EqCook pre, post; DistCook d1, d2; AsymCook as; ClipCook cl; };
-    struct LaneChainState { EqState pre, post; AsymState as; void reset() { *this = {}; } };
-    inline LaneCook cookLane (const Frame& f, int k, double fs)
+    struct LaneCook { bool any = false; EqCook pre; dist::ModCook d; ClipCook cl; };
+    struct LaneChainState { EqState pre; dist::ModState d; void reset() { *this = {}; } };
+    inline LaneCook cookLane (const Frame& f, int k, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr)
     {
         using namespace lane;
         auto p = [&] (int fld) { return f[lane::proc (k, fld)]; };
         auto on = [&] (int fld) { return f.on (lane::proc (k, fld)); };
         LaneCook c;
         c.pre  = cookEq (fs, on (PeqOn), p (PeqLow), p (PeqFreq), p (PeqGain), p (PeqQ), p (PeqHigh));
-        c.d1   = cookDist (on (D1On), f.idx (lane::proc (k, D1Type)), p (D1Drive), p (D1Mix), p (D1Out));
-        // owner spec 2026-12-20: the lane FX = EQ -> DISTORTION -> CLIP. POST EQ / DISTORTION 2 / ASYM are retired (hidden, never run)
-        c.post = cookEq (fs, false, 0.f, 1000.f, 0.f, 0.7f, 0.f);
-        c.d2   = cookDist (false, 0, 0.f, 1.f, 0.f);
-        c.as   = cookAsym (fs, false, 0.f, 0.f, 0.f);
+        c.d    = dist::cookModule (f, k, fs, curves, caches);
         c.cl   = cookClip (on (ClOn), p (ClCeil), p (ClSoft));
-        c.any = c.pre.on || c.d1.on || c.post.on || c.d2.on || c.as.on || c.cl.on;
+        c.any = c.pre.on || c.d.on || c.cl.on;
         return c;
     }
     inline float runLane (const LaneCook& c, LaneChainState& s, float x)
     {
         if (c.pre.on)  x = s.pre.run (c.pre, x);
-        if (c.d1.on)   x = runDist (c.d1, x);
-        if (c.post.on) x = s.post.run (c.post, x);
-        if (c.d2.on)   x = runDist (c.d2, x);
-        if (c.as.on)   x = runAsym (c.as, s.as, x);
+        if (c.d.on)    x = dist::run (c.d, s.d, x);
         if (c.cl.on)   x = runClip (c.cl, x);
         return x;
     }
 
     // ---- KICK PROCESSING (stereo): EQ -> DISTORTION -> SATURATION -> CLIPPER
-    struct KickCook { bool any = false; EqCook eq; DistCook d; bool satOn = false; float sat = 1.f, satNorm = 1.f; ClipCook cl; };
-    struct KickState { EqState eq[2]; void reset() { *this = {}; } };
-    inline KickCook cookKick (const Frame& f, double fs)
+    struct KickCook { bool any = false; EqCook eq; dist::ModCook d; bool satOn = false; float sat = 1.f, satNorm = 1.f; ClipCook cl; };
+    struct KickState { EqState eq[2]; dist::ModState d[2]; void reset() { *this = {}; } };
+    inline KickCook cookKick (const Frame& f, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr)
     {
         KickCook c;
         c.eq = cookEq (fs, f.on (P::kpEqOn), f[P::kpEqLow], f[P::kpEqFreq], f[P::kpEqGain], f[P::kpEqQ], f[P::kpEqHigh]);
-        c.d  = cookDist (f.on (P::kpDOn), f.idx (P::kpDType), f[P::kpDDrive], f[P::kpDMix], f[P::kpDOut]);
+        c.d  = dist::cookModule (f, g4::dist::kickModule, fs, curves, caches);      // GLOBAL DISTORTION = the same 3-stage module
         c.satOn = f.on (P::kpSatOn); c.sat = 1.f + 7.f * f[P::kpSat]; c.satNorm = 1.f / std::tanh (c.sat * 0.7f) * 0.7f;
         c.cl = cookClip (f.on (P::kpClOn), f[P::kpClCeil], 0.f);
         c.any = c.eq.on || c.d.on || c.satOn || c.cl.on;
@@ -157,7 +152,7 @@ namespace g4::dsp::proc
             {
                 float y = x[i];
                 if (c.eq.on) y = s.eq[k].run (c.eq, y);
-                if (c.d.on)  y = runDist (c.d, y);
+                if (c.d.on)  y = dist::run (c.d, s.d[k], y);
                 if (c.satOn) y = std::tanh (c.sat * y) * c.satNorm;                // (gain-matched at 0.7: louder parts squash, quiet parts stay)
                 if (c.cl.on) y = runClip (c.cl, y);
                 x[i] = y;

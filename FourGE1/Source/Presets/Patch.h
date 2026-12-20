@@ -140,11 +140,11 @@ namespace g4::patch
     {
         clear (s, um);
         static const LaneInit init[] {
-            { "TOK",   0xffa0a5ad, lane::Triangle, -16.f, 0.f,  18.f, 84.f, 60.f,   4.f,   8.f, 0.0f,  6.f,  0.f, lane::DSoft,   0.f },
-            { "PUNCH", 0xffe33135, lane::Sine,      -5.f, 0.f,  70.f, 60.f, 24.f,  22.f,  60.f, 0.0f, 20.f,  0.f, lane::DSoft,   0.f },
-            { "TAIL",  0xff9b70d5, lane::Triangle, -13.f, 0.f, 420.f, 24.f,  0.f,  80.f, 360.f, 0.6f, 60.f, 10.f, lane::DSoft,   0.f },
-            { "SUB",   0xff36a9d6, lane::Sine,     -14.f, 0.f, 460.f,  0.f,  0.f,  40.f, 500.f, 0.8f, 60.f,  0.f, lane::DSoft,   0.f },
-            { "CRACK", 0xfff0605f, lane::Noise,    -22.f, 0.f,  25.f,  0.f,  0.f,  40.f,  12.f, 0.0f,  8.f, 18.f, lane::DHard, -12.f } };
+            { "TOK",   0xffa0a5ad, lane::Triangle, -16.f, 0.f,  18.f, 84.f, 60.f,   4.f,   8.f, 0.0f,  6.f,  0.f, g4::dist::Soft,   0.f },
+            { "PUNCH", 0xffe33135, lane::Sine,      -5.f, 0.f,  70.f, 60.f, 24.f,  22.f,  60.f, 0.0f, 20.f,  0.f, g4::dist::Soft,   0.f },
+            { "TAIL",  0xff9b70d5, lane::Triangle, -13.f, 0.f, 420.f, 24.f,  0.f,  80.f, 360.f, 0.6f, 60.f, 10.f, g4::dist::Soft,   0.f },
+            { "SUB",   0xff36a9d6, lane::Sine,     -14.f, 0.f, 460.f,  0.f,  0.f,  40.f, 500.f, 0.8f, 60.f,  0.f, g4::dist::Soft,   0.f },
+            { "CRACK", 0xfff0605f, lane::Noise,    -22.f, 0.f,  25.f,  0.f,  0.f,  40.f,  12.f, 0.0f,  8.f, 18.f, g4::dist::Hard, -12.f } };
         int order = 0;
         for (auto& l : init)
         {
@@ -157,8 +157,10 @@ namespace g4::patch
             set (lane::Decay, l.decay); set (lane::Sustain, l.sustain); set (lane::Release, l.release);
             if (l.drive > 0.f)
             {
-                setParam (s, lane::proc (k, lane::D1On), 1.f, um); setParam (s, lane::proc (k, lane::D1Type), (float) l.dtype, um);
-                setParam (s, lane::proc (k, lane::D1Drive), l.drive, um);
+                setParam (s, lane::proc (k, lane::D1On), 1.f, um);                                   // the DISTORTION MODULE, STAGE 1
+                setParam (s, dist::stage (k, 0, dist::SType), (float) l.dtype, um);
+                setParam (s, dist::stage (k, 0, dist::SDrive), l.drive, um);
+                if (l.dtype == dist::Soft) setParam (s, dist::stage (k, 0, dist::SChar), 0.8f, um);    // (a round knee, close to tanh)
             }
             if (l.eqLow != 0.f) { setParam (s, lane::proc (k, lane::PeqOn), 1.f, um); setParam (s, lane::proc (k, lane::PeqLow), l.eqLow, um); }
             if (l.source == lane::Noise) { setS (lane::NoiseFreq, 6000.f); setS (lane::NoiseWidth, 0.3f); }

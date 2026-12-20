@@ -67,6 +67,7 @@ namespace g4::dsp
         void allOff() { for (auto& v : voices) v.active = false; }
         // the lanes' samples (set before process(): the processor from its SampleBank, the preview from its copies)
         std::array<const SampleData*, lane::numSlots> samples {};
+        const dist::CurveSet* curves = nullptr;                             // the drawn CUSTOM distortion curves (set before process())
 
         // adds nothing: writes the kick into out (2 channels, n host samples)
         void process (const Frame& f, juce::AudioBuffer<float>& out, int start, int n)
@@ -81,9 +82,9 @@ namespace g4::dsp
             for (int k = 0; k < lane::numSlots; ++k)
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio && f.on (lane::param (k, lane::Solo))) anySolo = true;
             for (int k = 0; k < lane::numSlots; ++k)
-                if (f.idx (lane::param (k, lane::FKind)) == lane::Audio) cooks[(size_t) k] = proc::cookLane (f, k, fs);
+                if (f.idx (lane::param (k, lane::FKind)) == lane::Audio) cooks[(size_t) k] = proc::cookLane (f, k, fs, curves, &shapeCache[(size_t) (k * dist::numStages)]);
             for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, N, anySolo);
-            proc::runKick (proc::cookKick (f, fs), kickState, L, R, N);
+            proc::runKick (proc::cookKick (f, fs, curves, &shapeCache[(size_t) (g4::dist::kickModule * dist::numStages)]), kickState, L, R, N);
             const float gt = f[P::masterGain] <= -59.9f ? 0.f : juce::Decibels::decibelsToGain (f[P::masterGain]);
             if (gainFresh) { gain.setCurrentAndTargetValue (gt); gainFresh = false; } else gain.setTargetValue (gt);   // (no fade-in after prepare)
             for (int i = 0; i < N; ++i) { const float g = gain.getNextValue(); L[i] *= g; R[i] *= g; }
@@ -180,5 +181,6 @@ namespace g4::dsp
         juce::SmoothedValue<float> gain; bool gainFresh = true;
         std::array<proc::LaneCook, lane::numSlots> cooks {};
         proc::KickState kickState;
+        std::array<dist::ShapeCache, g4::dist::numModules * g4::dist::numStages> shapeCache {};     // (the DISTORTION curves as tables, per module + stage)
     };
 }

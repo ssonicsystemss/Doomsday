@@ -6,7 +6,7 @@
 //  Files: ".4gl" (XML) in the user folder "Lane Presets".
 //  Message thread only (never the audio thread). No DSP, no GUI.
 // =====================================================================
-#include "Mods.h"
+#include "DistState.h"
 
 namespace g4::lanepresets
 {
@@ -40,6 +40,7 @@ namespace g4::lanepresets
             if (v != def (id).def) t.setProperty (juce::Identifier (field (slot, i)), v, nullptr);   // (only what differs: old files survive new fields)
         }
         for (auto& m : mods::ofSlot (s, slot)) t.appendChild (m, nullptr);                         // the lane's LFOs travel with it
+        for (auto& c : curves::ofSlot (s, slot)) t.appendChild (c, nullptr);                       // + its drawn distortion curves
         return t;
     }
     // INSERT: a new AUDIO lane in the first free slot with the preset's values (one undo step - the caller starts it). -1 = full.
@@ -57,6 +58,17 @@ namespace g4::lanepresets
         if (t.hasProperty ("colour")) patch::setColour (s, k, (uint32_t) t.getProperty ("colour").toString().getHexValue64(), um);
         mods::removeSlot (s, k, um);
         for (auto c : t) if (c.hasType (mods::tLfo)) mods::addToSlot (s, k, c, um);
+        curves::removeSlot (s, k, um);
+        for (auto c : t) if (c.hasType (curves::tCurve)) curves::addToSlot (s, k, c, um);
+        // a lane preset saved before the DISTORTION MODULE: its one-knob distortion -> STAGE 1
+        if (t.hasProperty ("d1_type") && ! t.hasProperty ("ds_s1_type"))
+        {
+            static const int map[] { dist::Soft, dist::Hard, dist::Tube, dist::SineFold, dist::Overdrive };
+            patch::setParam (s, dist::stage (k, 0, dist::SType), (float) map[juce::jlimit (0, 4, (int) t.getProperty ("d1_type"))], um);
+            if (t.hasProperty ("d1_drive")) patch::setParam (s, dist::stage (k, 0, dist::SDrive), (float) t.getProperty ("d1_drive"), um);
+            if (t.hasProperty ("d1_mix"))   patch::setParam (s, dist::stage (k, 0, dist::SMix), (float) t.getProperty ("d1_mix"), um);
+            if (t.hasProperty ("d1_out"))   patch::setParam (s, dist::stage (k, 0, dist::SOut), (float) t.getProperty ("d1_out"), um);
+        }
         return k;
     }
     inline bool save (const juce::ValueTree& t, const juce::File& f) { auto x = t.createXml(); return x != nullptr && x->writeTo (f.withFileExtension (ext())); }

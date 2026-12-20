@@ -25,6 +25,9 @@ namespace g4
         const juce::StringArray& busModes()   { static const juce::StringArray a { "DRIVE", "DRY" }; return a; }
         const juce::StringArray& driveTypes() { static const juce::StringArray a { "TUBE", "SOFT", "HARD", "FUZZ", "FOLD" }; return a; }
         const juce::StringArray& clipTypes()  { static const juce::StringArray a { "HARD", "SOFT", "FOLD" }; return a; }
+        const juce::StringArray& distAlgos()  { static const juce::StringArray a { "HARD CLIP", "SOFT CLIP", "TUBE", "DIODE", "OVERDRIVE", "ASYMMETRIC", "FOLDBACK", "RECTIFY",
+                                                                                 "SINE FOLD", "CUSTOM", "BITCRUSH", "DOWNSAMPLE", "DIGITAL CRUSH" }; return a; }
+        const juce::StringArray& osModes()    { static const juce::StringArray a { "OFF", "2x", "4x", "8x" }; return a; }
         const juce::StringArray& none()       { static const juce::StringArray a; return a; }
     }
 
@@ -52,6 +55,7 @@ namespace g4
             case Unit::Semi:  return (v > 0.f ? "+" : "") + juce::String (v, 1) + " st";
             case Unit::Cents: return juce::String ((int) std::lround (v)) + " ct";
             case Unit::Deg:   return juce::String ((int) std::lround (v)) + juce::String (juce::CharPointer_UTF8 ("\xc2\xb0"));
+            case Unit::Sgn:   return (v > 0.004f ? "+" : "") + juce::String ((int) std::lround (v * 100.f)) + " %";
             case Unit::Bip:   return std::abs (v) < 0.005f ? juce::String ("C") : (v < 0.f ? "L" : "R") + juce::String ((int) std::lround (std::abs (v) * 100.f));
             default:          return juce::String (v, 2);
         }
@@ -61,7 +65,7 @@ namespace g4
         const auto s = t.trim().toLowerCase();
         float v = s.retainCharacters ("-+.0123456789").getFloatValue();
         if (d.unit == Unit::Hz && s.contains ("k")) v *= 1000.f;
-        if (d.unit == Unit::Pct) v /= 100.f;
+        if (d.unit == Unit::Pct || d.unit == Unit::Sgn) v /= 100.f;
         if (d.unit == Unit::Bip) { if (s.startsWith ("l")) v = -v / 100.f; else if (s.startsWith ("r")) v /= 100.f; else if (s == "c") v = 0.f; }
         return juce::jlimit (d.min, d.max, v);
     }

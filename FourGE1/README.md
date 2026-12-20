@@ -43,10 +43,28 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
 - Każdy lane ma **własne FX** (panel lane → zakładka **FX**): 1 EQ → 2 DISTORTION → 3 CLIP.
   Każdy ma swoje ON, klik w wiersz pokazuje jego gałki.
   - EQ: LOW (półka 100 Hz), środek FREQ / GAIN / Q, HIGH (półka 5 kHz).
-  - DISTORTION: SOFT CLIP / HARD CLIP / SATURATION / WAVESHAPE / DRIVE + DRIVE / MIX / OUT.
+  - DISTORTION = moduł przesteru (niżej), w panelu widać DRIVE każdego włączonego stopnia + przycisk **EDIT DISTORTION**.
   - CLIP: CEILING, KNEE.
 - **KICK PROCESSING** (prawa kolumna) = obróbka całego kicka po zsumowaniu: EQ → DISTORTION → SATURATION → CLIPPER.
-  Klik w kafelek otwiera jego gałki.
+  Klik w kafelek otwiera jego gałki (DISTORTION = ten sam edytor przesteru co w lane, ale osobny, na całym kicku).
+
+## Przester (DISTORTION MODULE)
+- Każdy lane ma **własny** moduł, KICK PROCESSING ma **swój** – niezależne od siebie, ten sam silnik.
+- **3 stopnie po kolei** (STAGE 1 → 2 → 3), każdy z własnym ON (wyłączony = omijany) i TYPEM:
+  - CLASSIC: HARD CLIP, SOFT CLIP, TUBE, DIODE, OVERDRIVE;
+  - WAVESHAPING: ASYMMETRIC, FOLDBACK, RECTIFY, SINE FOLD, **CUSTOM** (krzywą rysujesz sam);
+  - DIGITAL: BITCRUSH, DOWNSAMPLE, DIGITAL CRUSH.
+- Gałki stopnia: **INPUT** (ile wchodzi), **DRIVE** (jak mocno), **MIX** (0 % = czysty), **OUTPUT**, **SYMMETRY** (więcej przesteru
+  na górnej / dolnej połówce), **BIAS** (przesuwa punkt pracy krzywej), gałka typu (KNEE / EVEN / HARDNESS / NEG / THRESH / RECTIFY /
+  FOLDS / BITS / RATE / CRUSH – pokazuje się tylko tam, gdzie coś robi).
+- **PRE FILTER** (HP / LP / RES – co wchodzi w przester, np. HP 150 Hz = sub zostaje czysty) i **POST FILTER** (co wychodzi).
+  Nic nie tnie dołu automatycznie – decydujesz Ty.
+- Cały moduł: **OVERSAMPLING** OFF / 2x / **4x** (domyślnie, bez dodatkowego CPU) / 8x (czystsze góry), **DC** (zdejmuje przesunięcie
+  od asymetrii / BIAS / RECTIFY; symetrycznego clipa nie rusza), **AUTO GAIN** (głośność zostaje podobna przy kręceniu DRIVE).
+- Po prawej **krzywa przejścia** (wejście → wyjście) i jeden okres sinusa przed / po. W **CUSTOM** rysujesz ją: przeciągasz punkty,
+  dwuklik = dodaj / usuń, prawy klik = usuń, małe kółka = wygięcie; **LOAD** (gotowe krzywe), **SYMMETRIC** (lewa połowa = odbicie
+  prawej, bez DC) albo osobno górna i dolna połówka, **RESET**.
+- Każda gałka przesteru ma automatyzację w FL (stałe ID) i LFO (prawy klik). Stare projekty: dawny jednogałkowy przester trafia do STAGE 1.
 
 ## Presety lane
 - **Preset lane** = jeden lane razem z generatorem, pitchem, obwiednią, czasem i swoim łańcuchem FX.

@@ -12,7 +12,7 @@
 namespace g4
 {
     enum class Kind : uint8_t { Float, Bool, Choice };
-    enum class Unit : uint8_t { None, Hz, Ms, Db, Pct, Semi, Cents, Deg, Bip };
+    enum class Unit : uint8_t { None, Hz, Ms, Db, Pct, Semi, Cents, Deg, Bip, Sgn };   // Sgn = signed % (-100 .. +100)
     enum Flags : uint32_t
     {
         FNone   = 0,
@@ -38,6 +38,8 @@ namespace g4
         const juce::StringArray& busModes();      // DRIVE / DRY (retired with the DRIVE ENGINE: l<n>_bus / dv_* stay registered, unused)
         const juce::StringArray& driveTypes();    // TUBE / SOFT / HARD / FUZZ / FOLD
         const juce::StringArray& clipTypes();     // HARD / SOFT / FOLD
+        const juce::StringArray& distAlgos();     // the 13 DISTORTION algorithms (owner spec FourGE/DISTORTION_MODULE.md 3)
+        const juce::StringArray& osModes();       // OFF / 2x / 4x / 8x
         const juce::StringArray& none();
     }
     inline constexpr int noteBase = 12;           // notes() index 0 = MIDI 12 (C0)
@@ -65,7 +67,12 @@ namespace g4
     G4_LX (F, B, C, 9) G4_LX (F, B, C, 10) G4_LX (F, B, C, 11) G4_LX (F, B, C, 12) G4_LX (F, B, C, 13) G4_LX (F, B, C, 14) G4_LX (F, B, C, 15) G4_LX (F, B, C, 16) \
     G4_LX (F, B, C, 17) G4_LX (F, B, C, 18) G4_LX (F, B, C, 19) G4_LX (F, B, C, 20) G4_LX (F, B, C, 21) G4_LX (F, B, C, 22) G4_LX (F, B, C, 23) G4_LX (F, B, C, 24) \
     G4_LX (F, B, C, 25) G4_LX (F, B, C, 26) G4_LX (F, B, C, 27) G4_LX (F, B, C, 28) G4_LX (F, B, C, 29) G4_LX (F, B, C, 30) G4_LX (F, B, C, 31) G4_LX (F, B, C, 32) \
-    G4_DRV (F, B, C)
+    G4_DRV (F, B, C) \
+    G4_LDIST (F, B, C, 1)  G4_LDIST (F, B, C, 2)  G4_LDIST (F, B, C, 3)  G4_LDIST (F, B, C, 4)  G4_LDIST (F, B, C, 5)  G4_LDIST (F, B, C, 6)  G4_LDIST (F, B, C, 7)  G4_LDIST (F, B, C, 8) \
+    G4_LDIST (F, B, C, 9)  G4_LDIST (F, B, C, 10) G4_LDIST (F, B, C, 11) G4_LDIST (F, B, C, 12) G4_LDIST (F, B, C, 13) G4_LDIST (F, B, C, 14) G4_LDIST (F, B, C, 15) G4_LDIST (F, B, C, 16) \
+    G4_LDIST (F, B, C, 17) G4_LDIST (F, B, C, 18) G4_LDIST (F, B, C, 19) G4_LDIST (F, B, C, 20) G4_LDIST (F, B, C, 21) G4_LDIST (F, B, C, 22) G4_LDIST (F, B, C, 23) G4_LDIST (F, B, C, 24) \
+    G4_LDIST (F, B, C, 25) G4_LDIST (F, B, C, 26) G4_LDIST (F, B, C, 27) G4_LDIST (F, B, C, 28) G4_LDIST (F, B, C, 29) G4_LDIST (F, B, C, 30) G4_LDIST (F, B, C, 31) G4_LDIST (F, B, C, 32) \
+    G4_DMOD (F, B, C, kd, "kd", "Kick Dist")
     // ---- APPEND NEW PARAMETERS BELOW - never insert above
 
     // one LANE slot (spec V2 4): GENERAL (kind / enable / mute / solo / source / level / pan / start / length / phase / polarity),
@@ -209,6 +216,35 @@ namespace g4
     F (dvOut,      "dv_out",       "Drive Out",                Unit::Db, -24.f, 12.f, 0.f, 0.f, FMod) \
     B (dvOutClip,  "dv_out_clip",  "Drive Out Clip",           false, FNone)
 
+    // DISTORTION MODULE (owner spec 2026-12-20, FourGE/DISTORTION_MODULE.md): one module per lane (l<n>_ds_*) + one in KICK PROCESSING
+    // (kd_*), the same DSP (DSP/Proc/Distortion.h). Module: OVERSAMPLING / DC BLOCKER / AUTO GAIN; then 3 serial STAGES, each with ON,
+    // TYPE, INPUT, DRIVE, MIX, OUTPUT, SYMMETRY, BIAS, CHARACTER (the algorithm's own knob), PRE FILTER (HP / LP / RES), POST FILTER.
+    // The module's ON stays l<n>_d1_on / kp_d_on (the row toggle); d1_type / drive / mix / out and kp_d_type / drive / mix / out are retired
+    // (old states are moved to STAGE 1 on load, Presets/DistState.h). HP at 20 Hz / LP at 20 kHz = the filter is off.
+#define G4_DST(F, B, C, e, id, nm, s, ty, on) \
+    B (e##S##s##On,     id "_s" #s "_on",      nm " " #s " On",          on, FNone) \
+    C (e##S##s##Type,   id "_s" #s "_type",    nm " " #s " Type",        distAlgos, ty, FNone) \
+    F (e##S##s##In,     id "_s" #s "_in",      nm " " #s " Input",       Unit::Db, -24.f, 24.f, 0.f, 0.f, FMod | FSmooth) \
+    F (e##S##s##Drive,  id "_s" #s "_drive",   nm " " #s " Drive",       Unit::Db, 0.f, 48.f, 12.f, 0.f, FMod | FSmooth) \
+    F (e##S##s##Mix,    id "_s" #s "_mix",     nm " " #s " Mix",         Unit::Pct, 0.f, 1.f, 1.f, 0.f, FMod | FSmooth) \
+    F (e##S##s##Out,    id "_s" #s "_out",     nm " " #s " Output",      Unit::Db, -36.f, 12.f, 0.f, 0.f, FMod | FSmooth) \
+    F (e##S##s##Sym,    id "_s" #s "_sym",     nm " " #s " Symmetry",    Unit::Sgn, -1.f, 1.f, 0.f, 0.f, FMod | FSmooth) \
+    F (e##S##s##Bias,   id "_s" #s "_bias",    nm " " #s " Bias",        Unit::Sgn, -1.f, 1.f, 0.f, 0.f, FMod | FSmooth) \
+    F (e##S##s##Char,   id "_s" #s "_char",    nm " " #s " Character",   Unit::Pct, 0.f, 1.f, 0.5f, 0.f, FMod | FSmooth) \
+    F (e##S##s##PreHp,  id "_s" #s "_pre_hp",  nm " " #s " Pre High-pass",  Unit::Hz, 20.f, 2000.f, 20.f, 150.f, FMod | FSmooth) \
+    F (e##S##s##PreLp,  id "_s" #s "_pre_lp",  nm " " #s " Pre Low-pass",   Unit::Hz, 200.f, 20000.f, 20000.f, 2500.f, FMod | FSmooth) \
+    F (e##S##s##PreRes, id "_s" #s "_pre_res", nm " " #s " Pre Resonance",  Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod | FSmooth) \
+    F (e##S##s##PostHp, id "_s" #s "_post_hp", nm " " #s " Post High-pass", Unit::Hz, 20.f, 2000.f, 20.f, 150.f, FMod | FSmooth) \
+    F (e##S##s##PostLp, id "_s" #s "_post_lp", nm " " #s " Post Low-pass",  Unit::Hz, 200.f, 20000.f, 20000.f, 2500.f, FMod | FSmooth) \
+    F (e##S##s##PostRes,id "_s" #s "_post_res",nm " " #s " Post Resonance", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod | FSmooth)
+#define G4_DMOD(F, B, C, e, id, nm) \
+    C (e##Os,   id "_os",   nm " Oversampling", osModes, 2, FNone) \
+    B (e##Dc,   id "_dc",   nm " DC Blocker",   true, FNone) \
+    B (e##Auto, id "_auto", nm " Auto Gain",    false, FNone) \
+    G4_DST (F, B, C, e, id, nm, 1, 1, true) \
+    G4_DST (F, B, C, e, id, nm, 2, 0, false) \
+    G4_DST (F, B, C, e, id, nm, 3, 2, false)
+#define G4_LDIST(F, B, C, n) G4_DMOD (F, B, C, l##n##Ds, "l" #n "_ds", "Lane " #n " Dist")
     namespace P
     {
 #define G4_ENUM(e, ...) e,
@@ -268,14 +304,17 @@ namespace g4
         static_assert (lxStride == NumLxFields, "the LxField enum must match G4_LX");
         inline int lx (int slot, int field) { return P::l1Bus + slot * lxStride + field; }
         enum BusValue : int { BusDrive = 0, BusDry };
+        // the DISTORTION MODULE block (owner spec 2026-12-20)
+        inline constexpr int dsStride = P::l2DsOs - P::l1DsOs;
         // every parameter of a slot (all blocks): i = 0 .. numAll - 1
-        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields + NumLxFields;
+        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields + NumLxFields + dsStride;
         inline int paramAt (int slot, int i)
         {
             if (i < NumFields) return param (slot, i);
             if (i < NumFields + NumSrcFields) return src (slot, i - NumFields);
             if (i < NumFields + NumSrcFields + NumProcFields) return proc (slot, i - NumFields - NumSrcFields);
-            return lx (slot, i - NumFields - NumSrcFields - NumProcFields);
+            if (i < NumFields + NumSrcFields + NumProcFields + NumLxFields) return lx (slot, i - NumFields - NumSrcFields - NumProcFields);
+            return P::l1DsOs + slot * dsStride + (i - NumFields - NumSrcFields - NumProcFields - NumLxFields);
         }
         enum DistValue : int { DSoft = 0, DHard, DSat, DShape, DDrive };
         enum KindValue : int { Empty = 0, Audio, Control };
@@ -283,5 +322,22 @@ namespace g4
         enum SyncValue : int { Free = 0, Bpm, Note, LaneSync };
         enum HybValue : int { HSine = 0, H909, HBd, HNoise, HSaw, HSquare };
         enum NoiseValue : int { White = 0, Pink };
+    }
+
+    // ---- the DISTORTION MODULES: 0 .. 31 = the lanes, 32 = KICK PROCESSING. Same fields in the same order everywhere.
+    namespace dist
+    {
+        inline constexpr int numModules = lane::numSlots + 1, kickModule = lane::numSlots, numStages = 3;
+        enum ModField : int { Os = 0, Dc, Auto, NumModFields };
+        enum StageField : int { SOn = 0, SType, SIn, SDrive, SMix, SOut, SSym, SBias, SChar, SPreHp, SPreLp, SPreRes, SPostHp, SPostLp, SPostRes, NumStageFields };
+        inline constexpr int blockSize = NumModFields + numStages * NumStageFields;
+        static_assert (blockSize == lane::dsStride, "the dist fields must match G4_DMOD");
+        static_assert (P::kdS3PostRes == P::kdOs + blockSize - 1, "kick dist block");
+        inline int base (int module) { return module == kickModule ? (int) P::kdOs : P::l1DsOs + module * blockSize; }
+        inline int param (int module, int field) { return base (module) + field; }
+        inline int stage (int module, int s, int field) { return base (module) + NumModFields + s * NumStageFields + field; }
+        inline int onParam (int module) { return module == kickModule ? (int) P::kpDOn : lane::proc (module, lane::D1On); }   // the module's ON (the row toggle)
+        enum Algo : int { Hard = 0, Soft, Tube, Diode, Overdrive, Asym, Foldback, Rectify, SineFold, Custom, Bitcrush, Downsample, DigiCrush, NumAlgos };
+        enum OsValue : int { OsOff = 0, Os2, Os4, Os8 };
     }
 }

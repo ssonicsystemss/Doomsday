@@ -92,8 +92,8 @@ int main (int argc, char** argv)
             auto pp = [&] (int k, int fld, float v) { q.setP (def (lane::proc (k, fld)).id, v); };
             const int punch = r[1], tail = r[2];
             pp (punch, lane::PeqOn, 1.f); pp (punch, lane::PeqFreq, 180.f); pp (punch, lane::PeqGain, 4.f);
-            pp (punch, lane::D1On, 1.f); pp (punch, lane::D1Type, lane::DHard); pp (punch, lane::D1Drive, 14.f); pp (punch, lane::D1Out, -10.f);
-            pp (tail, lane::D1On, 1.f); pp (tail, lane::D1Type, lane::DSoft); pp (tail, lane::D1Drive, 18.f); pp (tail, lane::D1Out, -12.f);
+            pp (punch, lane::D1On, 1.f); q.setP (def (dist::stage (punch, 0, dist::SType)).id, (float) dist::Hard); q.setP (def (dist::stage (punch, 0, dist::SDrive)).id, 14.f); q.setP (def (dist::stage (punch, 0, dist::SOut)).id, -10.f);
+            pp (tail, lane::D1On, 1.f); q.setP (def (dist::stage (tail, 0, dist::SDrive)).id, 18.f); q.setP (def (dist::stage (tail, 0, dist::SOut)).id, -12.f);
             pp (tail, lane::ClOn, 1.f); pp (tail, lane::ClCeil, -14.f); pp (tail, lane::ClSoft, 0.3f);
             q.setP ("kp_sat_on", 1.f); q.setP ("kp_sat", 0.3f); q.setP ("kp_cl_on", 1.f); q.setP ("kp_cl_ceil", -1.f);
             save ("00b_NEW_KICK_PROCESSED", q);
@@ -108,9 +108,23 @@ int main (int argc, char** argv)
                 t.setProperty ("points", mods::toText (g4::dsp::mod::preset (shape)), nullptr);
                 mods::add (q.apvts, t, nullptr);
             };
-            lf (def (lane::proc (tail, lane::D1Drive)).id, 0.4f, g4::dsp::mod::ShSawDown, 6);
+            lf (def (dist::stage (tail, 0, dist::SDrive)).id, 0.4f, g4::dsp::mod::ShSawDown, 6);
             lf (lid (tail, "tune"), 0.03f, g4::dsp::mod::ShSine, 5);
             save ("00c_NEW_KICK_LFO", q);
+        }
+        {   // NEW KICK through the DISTORTION MODULE: TAIL = SOFT CLIP > ASYMMETRIC (bias) > POST low-pass; KICK = TUBE with a PRE high-pass
+            // (the sub stays clean), 8x
+            G4Processor q; q.newKick();
+            const int tail = patch::ordered (q.apvts)[2];
+            auto ds = [&] (int m, int st, int fld, float v) { q.setP (def (dist::stage (m, st, fld)).id, v); };
+            ds (tail, 0, dist::SDrive, 16.f); ds (tail, 0, dist::SOut, -6.f);
+            ds (tail, 1, dist::SOn, 1.f); ds (tail, 1, dist::SType, (float) dist::Asym); ds (tail, 1, dist::SDrive, 10.f); ds (tail, 1, dist::SBias, 0.35f);
+            ds (tail, 1, dist::SPostLp, 7000.f); ds (tail, 1, dist::SOut, -6.f);
+            q.setP (def (dist::param (tail, dist::Os)).id, 3.f);
+            q.setP ("kp_d_on", 1.f); q.setP ("kd_os", 3.f);
+            ds (dist::kickModule, 0, dist::SType, (float) dist::Tube); ds (dist::kickModule, 0, dist::SDrive, 9.f); ds (dist::kickModule, 0, dist::SPreHp, 150.f);
+            ds (dist::kickModule, 0, dist::SMix, 0.6f); ds (dist::kickModule, 0, dist::SOut, -3.f);
+            save ("00d_NEW_KICK_DISTORTION", q);
         }
         const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };
@@ -409,7 +423,7 @@ int main (int argc, char** argv)
         {
             const int idx = lane::proc (0, fld);
             const auto& d = def (idx);
-            if (fld >= lane::PoqOn && fld <= lane::AsOut) continue;   // (retired: POST EQ / DISTORTION 2 / ASYM, hidden, never run)
+            if ((fld >= lane::PoqOn && fld <= lane::AsOut) || (fld > lane::D1On && fld <= lane::D1Out)) continue;   // (retired: POST EQ / DISTORTION 2 / ASYM / the one-knob DISTORTION -> the DISTORTION MODULE)
             float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
             static const int onOf[] { lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::D1On, lane::D1On, lane::D1On, lane::D1On, lane::D1On,
                                       lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::D2On, lane::D2On, lane::D2On, lane::D2On, lane::D2On,
@@ -435,6 +449,7 @@ int main (int argc, char** argv)
         StringArray deadK;
         for (int id = P::kpEqOn; id <= P::kpClCeil; ++id)
         {
+            if (id > P::kpDOn && id <= P::kpDOut) continue;               // (retired: the one-knob DISTORTION -> the DISTORTION MODULE kd_*)
             const auto& d = def (id);
             float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
             auto make = [&] (G4Processor& q, float v)
@@ -455,7 +470,7 @@ int main (int argc, char** argv)
     }
     // HARD CLIP limits the lane, the CLIPPER holds its ceiling, KICK CLIPPER holds the whole kick
     {
-        G4Processor a; { const int k = srcLane (a, lane::Sine, 300.f); a.setP (lid (k, "level"), 0.f); a.setP (pid (k, lane::D1On), 1.f); a.setP (pid (k, lane::D1Type), 1.f); a.setP (pid (k, lane::D1Drive), 30.f); }
+        G4Processor a; { const int k = srcLane (a, lane::Sine, 300.f); a.setP (lid (k, "level"), 0.f); a.setP (pid (k, lane::D1On), 1.f); a.setP (def (dist::stage (k, 0, dist::SType)).id, (float) dist::Hard); a.setP (def (dist::stage (k, 0, dist::SDrive)).id, 30.f); a.setP (def (dist::param (k, dist::Os)).id, 3.f); }
         a.setP ("master_clip", 0.f);
         const float pa = peak (render (a, hit, 0.4));
         G4Processor b; { const int k = srcLane (b, lane::Triangle, 300.f); b.setP (lid (k, "level"), 0.f); b.setP (pid (k, lane::ClOn), 1.f); b.setP (pid (k, lane::ClCeil), -12.f); }   // (a clipped SAW overshoots ~3 dB in the down-sampler: only the master safety holds the output)
@@ -465,6 +480,241 @@ int main (int argc, char** argv)
         const float pc = peak (render (c, hit, 0.6));
         check (pa < 1.08f && pa > 0.9f && pb < 0.27f && pc < 0.40f, "PROC: HARD CLIP / CLIPPER -12 dB / KICK CLIPPER -9 dB hold their ceilings",
                String (pa, 3) + " / " + String (pb, 3) + " (0.251) / " + String (pc, 3) + " (0.355)");
+    }
+    // ======== DISTORTION MODULE (owner spec FourGE/DISTORTION_MODULE.md): 3 stages x 13 algorithms, per lane + KICK PROCESSING ========
+    auto dsId = [] (int module, int st, int fld) { return String (def (dist::stage (module, st, fld)).id); };
+    auto dmId = [] (int module, int fld) { return String (def (dist::param (module, fld)).id); };
+    // one SINE lane on a constant 55 Hz (or + tune), its DISTORTION module ON with stage 1 as given
+    auto distLane = [&] (G4Processor& q, int algo, float drive, int source = lane::Sine, float tune = 0.f)
+    {
+        const int k = srcLane (q, source, 300.f);
+        q.setP (lid (k, "level"), -3.f); q.setP (lid (k, "tune"), tune);
+        q.setP (pid (k, lane::D1On), 1.f); q.setP (dsId (k, 0, dist::SType), (float) algo); q.setP (dsId (k, 0, dist::SDrive), drive);
+        q.setP ("master_clip", 0.f);
+        return k;
+    };
+    {
+        // every algorithm sounds, differs from the clean lane and from every other algorithm; CHARACTER changes it where it is shown
+        std::vector<AudioBuffer<float>> outs; StringArray bad, deadC, same;
+        G4Processor dry; { const int k = distLane (dry, 0, 12.f); dry.setP (pid (k, lane::D1On), 0.f); }
+        const auto rd = render (dry, hit, 0.35);
+        for (int a = 0; a < dist::NumAlgos; ++a)
+        {
+            G4Processor q; distLane (q, a, 12.f);
+            auto o = render (q, hit, 0.35);
+            const float pk = peak (o);
+            if (! std::isfinite (pk) || pk < 0.01f || pk > 4.f || diffDb (o, rd) < -20.0) bad.add (Choices::distAlgos()[a] + " " + String (pk, 2));
+            outs.push_back (o);
+            if (g4::dsp::dist::charName (a) != nullptr)
+            {
+                G4Processor c0; { const int k = distLane (c0, a, 12.f); c0.setP (dsId (k, 0, dist::SChar), 0.f); }
+                G4Processor c1; { const int k = distLane (c1, a, 12.f); c1.setP (dsId (k, 0, dist::SChar), 1.f); }
+                if (diffDb (render (c0, hit, 0.35), render (c1, hit, 0.35)) < -30.0) deadC.add (Choices::distAlgos()[a]);
+            }
+        }
+        for (size_t a = 0; a < outs.size(); ++a) for (size_t b = a + 1; b < outs.size(); ++b)
+            if (diffDb (outs[a], outs[b]) < -30.0) same.add (Choices::distAlgos()[(int) a] + "=" + Choices::distAlgos()[(int) b]);
+        check (bad.isEmpty() && deadC.isEmpty() && same.isEmpty(), "DIST: all 13 algorithms sound, each its own; CHARACTER changes every algorithm that shows it",
+               bad.joinIntoString (", ") + " " + deadC.joinIntoString (", ") + " " + same.joinIntoString (", "));
+    }
+    {
+        // every control of the module changes the sound (min vs max, in a context where it matters) - a lane module and the KICK one
+        StringArray dead;
+        for (int module : { 0, (int) dist::kickModule })
+            for (int i = 0; i < dist::blockSize; ++i)
+            {
+                const int idx = dist::base (module) + i;
+                const auto& d = def (idx);
+                const int st = i < dist::NumModFields ? 0 : (i - dist::NumModFields) / dist::NumStageFields;
+                const int fld = i < dist::NumModFields ? -1 : (i - dist::NumModFields) % dist::NumStageFields;
+                float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+                auto make = [&] (G4Processor& q, float v)
+                {
+                    const int k = srcLane (q, lane::Saw, 300.f); q.setP (lid (k, "level"), -3.f); q.setP (lid (k, "pitch_start"), 12.f); q.setP ("master_clip", 0.f);
+                    q.setP (def (dist::onParam (module)).id, 1.f);
+                    for (int s2 = 0; s2 < dist::numStages; ++s2) q.setP (dsId (module, s2, dist::SOn), s2 == st ? 1.f : 0.f);
+                    q.setP (dsId (module, st, dist::SType), (float) dist::Soft); q.setP (dsId (module, st, dist::SDrive), 18.f);
+                    if (fld == dist::SPreRes) q.setP (dsId (module, st, dist::SPreHp), 400.f);
+                    if (fld == dist::SPostRes) q.setP (dsId (module, st, dist::SPostLp), 1500.f);
+                    if (fld == dist::SChar) q.setP (dsId (module, st, dist::SType), (float) dist::Foldback);
+                    if (fld == dist::SType) { lo = (float) dist::Hard; hi = (float) dist::Rectify; }
+                    if (i == dist::Dc) { q.setP (dsId (module, 0, dist::SType), (float) dist::Rectify); q.setP (dsId (module, 0, dist::SChar), 1.f); }
+                    if (i == dist::Os) q.setP (dsId (module, 0, dist::SType), (float) dist::Hard);
+                    if (i == dist::Auto) q.setP (dsId (module, 0, dist::SDrive), 40.f);
+                    q.setP (d.id, v);
+                };
+                G4Processor a; make (a, lo); const auto ra = render (a, hit, 0.35);
+                G4Processor b; make (b, hi); const auto rb = render (b, hit, 0.35);
+                if (diffDb (ra, rb) < -30.0) dead.add (d.id);
+            }
+        check (dead.isEmpty(), "DIST: every control of the module changes the sound (lane 1 + KICK, 3 stages)", dead.joinIntoString (", "));
+    }
+    {
+        // a stage OFF = bypassed (its settings do nothing); all stages OFF = the clean lane; MIX 0 = the clean lane
+        G4Processor a; distLane (a, dist::Soft, 12.f);
+        G4Processor b; { const int k = distLane (b, dist::Soft, 12.f); b.setP (dsId (k, 1, dist::SType), (float) dist::Foldback); b.setP (dsId (k, 1, dist::SDrive), 40.f); b.setP (dsId (k, 1, dist::SPreHp), 900.f); }
+        G4Processor c; { const int k = distLane (c, dist::Soft, 12.f); c.setP (dsId (k, 0, dist::SOn), 0.f); }
+        G4Processor d; { const int k = distLane (d, dist::Soft, 12.f); d.setP (pid (k, lane::D1On), 0.f); }
+        G4Processor e; { const int k = distLane (e, dist::Hard, 30.f); e.setP (dsId (k, 0, dist::SMix), 0.f); }
+        G4Processor f3; { const int k = distLane (f3, dist::Soft, 12.f); f3.setP (dsId (k, 1, dist::SOn), 1.f); f3.setP (dsId (k, 2, dist::SOn), 1.f); }
+        const auto ra = render (a, hit, 0.35), rb = render (b, hit, 0.35), rc = render (c, hit, 0.35), rdd = render (d, hit, 0.35), re = render (e, hit, 0.35), rf = render (f3, hit, 0.35);
+        check (diffDb (ra, rb) < -100.0 && diffDb (rc, rdd) < -100.0 && diffDb (re, rdd) < -100.0 && diffDb (rf, ra) > -20.0,
+               "DIST: a stage OFF is bypassed, all OFF / MIX 0 = the clean lane, 3 stages in series change it",
+               String (diffDb (ra, rb), 0) + " / " + String (diffDb (rc, rdd), 0) + " / " + String (diffDb (re, rdd), 0) + " / " + String (diffDb (rf, ra), 0) + " dB");
+    }
+    // the level of harmonic h of 55 Hz (Goertzel, 100 .. 300 ms)
+    auto harm = [] (const AudioBuffer<float>& b, double hz)
+    {
+        const int a = (int) (0.1 * SR), n = (int) (0.2 * SR);
+        const double w = 2.0 * MathConstants<double>::pi * hz / SR, cw = 2.0 * std::cos (w);
+        double s1 = 0, s2 = 0;
+        for (int i = 0; i < n; ++i) { const double s0 = b.getSample (0, a + i) + cw * s1 - s2; s2 = s1; s1 = s0; }
+        return std::sqrt (s1 * s1 + s2 * s2 - cw * s1 * s2) / n * 2.0;
+    };
+    auto meanOf = [] (const AudioBuffer<float>& b) { double m = 0; const int a = (int) (0.1 * SR), n = (int) (0.2 * SR); for (int i = 0; i < n; ++i) m += b.getSample (0, a + i); return m / n; };
+    {
+        // SYMMETRY and BIAS: separate knobs, both make EVEN harmonics (2nd) on a symmetric clip; the DC blocker takes the DC out
+        G4Processor s0; distLane (s0, dist::Soft, 12.f);
+        G4Processor sy; { const int k = distLane (sy, dist::Soft, 12.f); sy.setP (dsId (k, 0, dist::SSym), 0.6f); }
+        G4Processor bi; { const int k = distLane (bi, dist::Soft, 12.f); bi.setP (dsId (k, 0, dist::SBias), 0.6f); }
+        G4Processor dcOff; { const int k = distLane (dcOff, dist::Rectify, 6.f); dcOff.setP (dsId (k, 0, dist::SChar), 1.f); dcOff.setP (dmId (k, dist::Dc), 0.f); }
+        G4Processor dcOn;  { const int k = distLane (dcOn, dist::Rectify, 6.f); dcOn.setP (dsId (k, 0, dist::SChar), 1.f); }
+        const auto r0 = render (s0, hit, 0.35), ry = render (sy, hit, 0.35), rb = render (bi, hit, 0.35), rOff = render (dcOff, hit, 0.35), rOn = render (dcOn, hit, 0.35);
+        const double h0 = harm (r0, 110.0), hy = harm (ry, 110.0), hb = harm (rb, 110.0);
+        const double mOff = std::abs (meanOf (rOff)) / (rms (rOff, 100, 200) + 1e-9), mOn = std::abs (meanOf (rOn)) / (rms (rOn, 100, 200) + 1e-9);
+        check (hy > 10.0 * h0 + 0.01 && hb > 10.0 * h0 + 0.01 && diffDb (ry, rb) > -20.0 && mOff > 0.3 && mOn < 0.08,
+               "DIST: SYMMETRY / BIAS = even harmonics (separate), DC BLOCKER removes the rectifier's DC",
+               "2nd " + String (h0, 4) + " / " + String (hy, 3) + " / " + String (hb, 3) + ", DC " + String (mOff, 2) + " -> " + String (mOn, 3));
+    }
+    {
+        // PRE FILTER: a 2 kHz high-pass in front = the sub never reaches the shaper (the user decides, no automatic low cut)
+        G4Processor a; distLane (a, dist::Hard, 24.f);
+        G4Processor b; { const int k = distLane (b, dist::Hard, 24.f); b.setP (dsId (k, 0, dist::SPreHp), 2000.f); }
+        G4Processor c; { const int k = distLane (c, dist::Hard, 24.f); c.setP (dsId (k, 0, dist::SPostLp), 200.f); }
+        const auto ra = render (a, hit, 0.35), rb = render (b, hit, 0.35), rc = render (c, hit, 0.35);
+        const double fa = harm (ra, 55.0), fb = harm (rb, 55.0), h7a = harm (ra, 385.0), h7c = harm (rc, 385.0);
+        check (fb < fa * 0.05 && h7c < h7a * 0.3 && fa > 0.3, "DIST: PRE high-pass keeps the sub out of the shaper, POST low-pass darkens it (no automatic low cut)",
+               "55 Hz " + String (fa, 3) + " -> " + String (fb, 4) + ", 7th " + String (h7a, 3) + " -> " + String (h7c, 3));
+    }
+    {
+        // OVERSAMPLING: aliasing (energy away from the harmonics of a 1.76 kHz hard clip) OFF > 2x > 4x >= 8x; CPU of 8x
+        auto alias = [&] (int os, double& ms)
+        {
+            G4Processor q; { const int k = distLane (q, dist::Hard, 30.f, lane::Sine, 48.f); q.setP (dmId (k, dist::Os), (float) os); }
+            const double t0 = Time::getMillisecondCounterHiRes();
+            const auto o = render (q, hit, 0.35);
+            ms = Time::getMillisecondCounterHiRes() - t0;
+            constexpr int order = 13, N = 1 << order;
+            juce::dsp::FFT fft (order); std::vector<float> buf (2 * N, 0.f);
+            const int a = (int) (0.1 * SR);
+            for (int i = 0; i < N; ++i) buf[(size_t) i] = o.getSample (0, a + i) * (0.5f - 0.5f * std::cos (6.2831853f * i / N));
+            fft.performFrequencyOnlyForwardTransform (buf.data());
+            const double f0 = 55.0 * 16.0;
+            double al = 0, all = 0;
+            for (int i = 2; i < N / 2; ++i)
+            {
+                const double hz = i * SR / N, e = (double) buf[(size_t) i] * buf[(size_t) i];
+                const double h = hz / f0, d = std::abs (h - std::round (h)) * f0;
+                all += e; if (d > 30.0) al += e;
+            }
+            return 10.0 * std::log10 (al / all + 1e-20);
+        };
+        double t[4] {}; double a[4];
+        for (int os = 0; os < 4; ++os) a[os] = alias (os, t[os]);
+        check (a[0] > a[1] + 3.0 && a[1] > a[2] + 3.0 && a[3] <= a[2] + 1.0 && a[2] < -40.0,
+               "DIST: OVERSAMPLING OFF / 2x / 4x / 8x - less aliasing each step (4x = the engine's own rate)",
+               String (a[0], 1) + " / " + String (a[1], 1) + " / " + String (a[2], 1) + " / " + String (a[3], 1) + " dB, render " + String (t[2], 0) + " / " + String (t[3], 0) + " ms");
+    }
+    {
+        // AUTO GAIN: DRIVE 0 vs 40 dB much closer in level; CPU: 32 lanes x 3 stages at 8x stays real time
+        auto lvl = [&] (float drive, bool ag)
+        {
+            G4Processor q; { const int k = distLane (q, dist::Soft, drive); q.setP (lid (k, "level"), -12.f); q.setP (dmId (k, dist::Auto), ag ? 1.f : 0.f); }
+            return Decibels::gainToDecibels ((float) rms (render (q, hit, 0.35), 50, 200));
+        };
+        const float l0 = lvl (0.f, false), l40 = lvl (40.f, false), a0 = lvl (0.f, true), a40 = lvl (40.f, true);
+        const float off = std::abs (l40 - l0), on = std::abs (a40 - a0);
+        G4Processor heavy;
+        for (int i = 0; i < 32; ++i)
+        {
+            const int k = srcLane (heavy, lane::Saw, 400.f);
+            heavy.setP (pid (k, lane::D1On), 1.f); heavy.setP (dmId (k, dist::Os), 3.f);
+            for (int s2 = 0; s2 < 3; ++s2) { heavy.setP (dsId (k, s2, dist::SOn), 1.f); heavy.setP (dsId (k, s2, dist::SPreHp), 100.f); heavy.setP (dsId (k, s2, dist::SPostLp), 8000.f); }
+        }
+        const double t0 = Time::getMillisecondCounterHiRes();
+        render (heavy, hit, 0.4);
+        const double rt = (Time::getMillisecondCounterHiRes() - t0) / 400.0;
+        check (on < off * 0.4f && rt < 1.0, "DIST: AUTO GAIN keeps DRIVE 0 vs 40 dB close; 32 lanes x 3 stages x 8x renders faster than real time",
+               String (l0, 1) + " / " + String (l40, 1) + " / " + String (a0, 1) + " / " + String (a40, 1) + ": " + String (off, 1) + " dB -> " + String (on, 1) + " dB, CPU x" + String (rt, 2) + " of real time");
+    }
+    {
+        // CUSTOM: the drawn curve is the DSP (INVERT = the lane upside down), SYM mirrors the right half; it goes with undo / duplicate / lane presets
+        G4Processor dry; { const int k = distLane (dry, dist::Custom, 0.f); dry.setP (pid (k, lane::D1On), 0.f); dry.setP (lid (k, "polarity"), 1.f); }
+        G4Processor q; const int k = distLane (q, dist::Custom, 0.f);
+        q.setCurve (k, 0, { curves::preset (7), false }, true);
+        const auto rd = render (dry, hit, 0.35), rq = render (q, hit, 0.35);
+        G4Processor h; const int kh = distLane (h, dist::Custom, 6.f); h.setCurve (kh, 0, { curves::preset (2), false }, true);
+        G4Processor hs; const int ks = distLane (hs, dist::Custom, 6.f); hs.setCurve (ks, 0, { curves::preset (4), true }, true);
+        G4Processor ha; const int ka = distLane (ha, dist::Custom, 6.f); ha.setCurve (ka, 0, { curves::preset (4), false }, true);
+        const auto rs = render (hs, hit, 0.35), ra = render (ha, hit, 0.35);
+        const bool symOk = harm (rs, 110.0) < 0.2 * harm (ra, 110.0);
+        q.setCurve (k, 0, { curves::preset (0), false }, true);
+        const auto rLin = render (q, hit, 0.35);
+        q.undo.undo();
+        const auto rUndo = render (q, hit, 0.35);
+        const int k2 = q.laneDuplicate (k);
+        q.setP (lid (k, "mute"), 1.f);
+        const auto rDup = render (q, hit, 0.35);
+        G4Processor lp; lp.laneInsertPreset (lanepresets::capture (q.apvts, k2)); lp.setP ("master_clip", 0.f);
+        const auto rLp = render (lp, hit, 0.35);
+        check (diffDb (rq, rd) < -40.0 && diffDb (rLin, rq) > -6.0 && diffDb (rUndo, rq) < -100.0 && diffDb (rDup, rq) < -100.0 && diffDb (rLp, rq) < -100.0 && symOk,
+               "DIST: CUSTOM curve = the DSP (INVERT), SYM mirrors, undo / duplicate / lane preset carry it",
+               String (diffDb (rq, rd), 0) + " / " + String (diffDb (rUndo, rq), 0) + " / " + String (diffDb (rDup, rq), 0) + " / " + String (diffDb (rLp, rq), 0) + " dB, sym " + String ((int) symOk));
+    }
+    {
+        // KICK PROCESSING DISTORTION = the same 3-stage module, independent from the lanes'
+        G4Processor a; a.newKick(); a.setP ("master_clip", 0.f);
+        G4Processor b; b.newKick(); b.setP ("master_clip", 0.f); b.setP ("kp_d_on", 1.f); b.setP ("kd_s1_type", (float) dist::Foldback); b.setP ("kd_s2_on", 1.f); b.setP ("kd_s2_drive", 6.f);
+        const auto ra = render (a, hit, 0.5), rb = render (b, hit, 0.5);
+        const int tail = patch::ordered (b.apvts)[2];
+        check (diffDb (ra, rb) > -10.0 && patch::getParam (b.apvts, dist::stage (tail, 0, dist::SType)) == (float) dist::Soft,
+               "DIST: KICK PROCESSING DISTORTION (3 stages) works on the sum, the lanes keep their own", String (diffDb (ra, rb), 1) + " dB");
+    }
+    {
+        // an old state (the one-knob DISTORTION) loads into STAGE 1 with the same type / drive; a parameter missing in a state = its default
+        G4Processor q; const int k = distLane (q, dist::Hard, 20.f);
+        q.setP (dmId (k, dist::Os), 3.f);
+        auto st = q.fullState();
+        st.removeProperty ("distFormat", nullptr);
+        for (int i = st.getNumChildren(); --i >= 0;) if (st.getChild (i)["id"].toString().contains ("_ds_") || st.getChild (i)["id"].toString().startsWith ("kd_")) st.removeChild (i, nullptr);
+        st.getChildWithProperty ("id", String (def (lane::proc (k, lane::D1Type)).id)).setProperty ("value", 1.f, nullptr);    // HARD CLIP (old list)
+        st.getChildWithProperty ("id", String (def (lane::proc (k, lane::D1Drive)).id)).setProperty ("value", 20.f, nullptr);
+        G4Processor r; r.setP (dmId (k, dist::Os), 1.f); r.setP ("kd_s1_drive", 33.f);
+        r.restoreState (st);
+        const bool moved = patch::getParam (r.apvts, dist::stage (k, 0, dist::SType)) == (float) dist::Hard && std::abs (patch::getParam (r.apvts, dist::stage (k, 0, dist::SDrive)) - 20.f) < 0.01f;
+        const bool defs = patch::getParam (r.apvts, dist::param (k, dist::Os)) == (float) dist::Os4 && std::abs (patch::getParam (r.apvts, P::kdS1Drive) - 12.f) < 0.01f;
+        check (moved && defs, "DIST: an old project's distortion -> STAGE 1; parameters missing in a saved state get their defaults", String ((int) moved) + String ((int) defs));
+    }
+    {
+        // no clicks: OUTPUT -24 dB in the middle of a note glides (5 ms) - the biggest sample step stays like the steady wave's
+        G4Processor q; const int k = distLane (q, dist::Soft, 6.f);
+        q.prepareToPlay (SR, 256);
+        AudioBuffer<float> buf (2, 256); std::vector<float> o;
+        for (int b = 0; b < 40; ++b)
+        {
+            MidiBuffer mb; if (b == 0) mb.addEvent (MidiMessage::noteOn (1, 57, 1.f), 0);
+            if (b == 20) q.setP (dsId (k, 0, dist::SOut), -24.f);
+            buf.clear(); q.processBlock (buf, mb);
+            for (int i = 0; i < 256; ++i) o.push_back (buf.getSample (0, i));
+        }
+        float stepBefore = 0.f, stepAt = 0.f;
+        for (int i = 1; i < (int) o.size(); ++i)
+        {
+            const float d = std::abs (o[(size_t) i] - o[(size_t) i - 1]);
+            if (i > 2000 && i < 20 * 256) stepBefore = std::max (stepBefore, d);
+            if (i >= 20 * 256 && i < 21 * 256) stepAt = std::max (stepAt, d);
+        }
+        check (stepAt <= stepBefore * 1.05f, "DIST: a jump of OUTPUT is smoothed (no click)", String (stepBefore, 4) + " vs " + String (stepAt, 4));
     }
     // the retired stages (POST EQ / DISTORTION 2 / ASYM) never run, even when an old project has them ON
     {
@@ -519,7 +769,7 @@ int main (int argc, char** argv)
     {
         G4Processor a; a.newKick();
         const int k = patch::ordered (a.apvts)[2];
-        a.setP (def (lane::proc (k, lane::D1On)).id, 1.f); a.setP (def (lane::proc (k, lane::D1Drive)).id, 20.f); a.setP (def (lane::src (k, lane::Tone)).id, 0.9f);
+        a.setP (def (lane::proc (k, lane::D1On)).id, 1.f); a.setP (def (dist::stage (k, 0, dist::SDrive)).id, 20.f); a.setP (def (lane::src (k, lane::Tone)).id, 0.9f);
         const auto t = lanepresets::capture (a.apvts, k);
         const File f = outDir.getChildFile ("lane_test.4gl");
         lanepresets::save (t, f);
@@ -578,14 +828,14 @@ int main (int argc, char** argv)
         auto base = [&] (G4Processor& q) { q.newKick(); q.setP ("kp_d_on", 1.f); q.setP ("kp_eq_on", 1.f); q.setP (pid (patch::ordered (q.apvts)[1], lane::D1On), 1.f); };
         G4Processor a; base (a);
         StringArray dead;
-        const String ids[] { pid (patch::ordered (a.apvts)[1], lane::D1Drive), "kp_d_drive", "kp_eq_low", "master_gain", lid (patch::ordered (a.apvts)[2], "decay") };
+        const String ids[] { def (dist::stage (patch::ordered (a.apvts)[1], 0, dist::SDrive)).id, "kd_s1_drive", "kp_eq_low", "master_gain", lid (patch::ordered (a.apvts)[2], "decay") };
         const auto ra = render (a, hit, 0.6);
         for (auto& id : ids) { G4Processor q; base (q); addLfo (q, id, 0.6f, 9.f, g4::dsp::mod::ShTriangle); if (diffDb (render (q, hit, 0.6), ra) < -40.0) dead.add (id); }
-        G4Processor s1; base (s1); addLfo (s1, "kp_d_drive", 0.6f, 1.f, g4::dsp::mod::ShSawUp, true, 0.f, true, 6);
-        G4Processor s2; base (s2); addLfo (s2, "kp_d_drive", 0.6f, 1.f, g4::dsp::mod::ShSawUp, true, 0.f, true, 3);
+        G4Processor s1; base (s1); addLfo (s1, "kd_s1_drive", 0.6f, 1.f, g4::dsp::mod::ShSawUp, true, 0.f, true, 6);
+        G4Processor s2; base (s2); addLfo (s2, "kd_s1_drive", 0.6f, 1.f, g4::dsp::mod::ShSawUp, true, 0.f, true, 3);
         const double dSync = diffDb (render (s1, hit, 0.6), render (s2, hit, 0.6));
-        G4Processor b1; base (b1); addLfo (b1, "kp_d_drive", 0.6f, 9.f, g4::dsp::mod::ShTriangle);
-        G4Processor b2; base (b2); addLfo (b2, "kp_d_drive", 0.6f, 9.f, g4::dsp::mod::ShTriangle);
+        G4Processor b1; base (b1); addLfo (b1, "kd_s1_drive", 0.6f, 9.f, g4::dsp::mod::ShTriangle);
+        G4Processor b2; base (b2); addLfo (b2, "kd_s1_drive", 0.6f, 9.f, g4::dsp::mod::ShTriangle);
         const double dBlk = diffDb (render (b1, hit, 0.6, 512), render (b2, hit, 0.6, 61));
         Frame f; for (int i = 0; i < P::count; ++i) f.v[(size_t) i] = patch::getParam (b1.apvts, i);
         const auto pNo = preview::render (f, 26), pYes = preview::render (f, 26, {}, 48000.0, b1.mods.shared());
@@ -689,6 +939,35 @@ int main (int argc, char** argv)
             ui::LfoEditor le (p, mods::indexOf (lid (patch::ordered (p.apvts)[2], "tune")));
             auto im = le.createComponentSnapshot (le.getLocalBounds(), true, 2.f);
             FileOutputStream o3 (outDir.getChildFile ("gui_lfo.png")); o3.setPosition (0); o3.truncate(); PNGImageFormat().writeImageToStream (im, o3);
+        }
+        {   // the DISTORTION EDITOR: a lane's module with 2 stages + a drawn CUSTOM stage 3 (gui_dist.png, gui_dist_custom.png), the KICK one
+            const int k = patch::ordered (p.apvts)[2];
+            p.setP (def (lane::proc (k, lane::D1On)).id, 1.f);
+            p.setP (def (dist::stage (k, 1, dist::SOn)).id, 1.f); p.setP (def (dist::stage (k, 1, dist::SType)).id, (float) dist::Asym); p.setP (def (dist::stage (k, 1, dist::SBias)).id, 0.3f);
+            p.setP (def (dist::stage (k, 2, dist::SOn)).id, 1.f); p.setP (def (dist::stage (k, 2, dist::SType)).id, (float) dist::Custom);
+            p.setCurve (k, 2, { curves::preset (4), false }, true);
+            {
+                ui::DistEditor de (p, k, Colour (0xff9b70d5), "TAIL");
+                de.mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), de.tab (1).getCentre().toFloat(), ModifierKeys(), 0.f, 0.f, 0.f, 0.f, 0.f, &de, &de, Time(), de.tab (1).getCentre().toFloat(), Time(), 1, false));
+                auto im = de.createComponentSnapshot (de.getLocalBounds(), true, 2.f);
+                FileOutputStream o4 (outDir.getChildFile ("gui_dist.png")); o4.setPosition (0); o4.truncate(); PNGImageFormat().writeImageToStream (im, o4);
+                de.mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), de.tab (2).getCentre().toFloat(), ModifierKeys(), 0.f, 0.f, 0.f, 0.f, 0.f, &de, &de, Time(), de.tab (2).getCentre().toFloat(), Time(), 1, false));
+                auto im2 = de.createComponentSnapshot (de.getLocalBounds(), true, 2.f);
+                FileOutputStream o5 (outDir.getChildFile ("gui_dist_custom.png")); o5.setPosition (0); o5.truncate(); PNGImageFormat().writeImageToStream (im2, o5);
+            }
+            { ui::DistEditor dk (p, dist::kickModule, Colour (0xffe33135), "KICK PROCESSING"); dk.createComponentSnapshot (dk.getLocalBounds(), true, 1.f); }
+            {   // the FX tab with the DISTORTION row selected
+                std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
+                auto* ed = dynamic_cast<G4Editor*> (e.get());
+                if (ed != nullptr)
+                {
+                    ed->setSize (ui::Canvas::W, ui::Canvas::H);
+                    ed->canvas.selectLane (k); ed->canvas.dockTab (4); ed->canvas.dockStage (1);
+                    for (int t = 0; t < 40; ++t) { ed->canvas.pump(); Thread::sleep (25); }
+                    auto im3 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
+                    FileOutputStream o6 (outDir.getChildFile ("gui_fx_dist.png")); o6.setPosition (0); o6.truncate(); PNGImageFormat().writeImageToStream (im3, o6);
+                }
+            }
         }
         check (true, "GUI: the editor opens and closes (snapshot gui_kick.png)");
     }

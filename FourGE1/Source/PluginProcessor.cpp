@@ -36,7 +36,8 @@ G4Processor::G4Processor()
     for (int i = 0; i < P::count; ++i) ptr[(size_t) i] = apvts.getRawParameterValue (def (i).id);
     frame = Frame::defaults();
     apvts.state.addListener (this);
-    rebuildMods();
+    apvts.state.setProperty ("distFormat", 2, nullptr);
+    rebuildMods(); rebuildCurves();
 }
 G4Processor::~G4Processor() { apvts.state.removeListener (this); }
 
@@ -61,6 +62,7 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     engine.setTempo (bpm);
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, buffer.getNumSamples());
     for (int k = 0; k < lane::numSlots; ++k) engine.samples[(size_t) k] = samples.audio (k);
+    engine.curves = curves.audio();
     const int shift = keyShift.load (std::memory_order_relaxed);
     // the LFOs (Runner) step the parameters every 32 samples around the engine calls
     const auto* ms = mods.audio();
@@ -110,6 +112,7 @@ ValueTree G4Processor::fullState()
     st.removeChild (st.getChildWithName ("SAMPLES"), nullptr);
     st.appendChild (samples.toTree(), nullptr);
     st.setProperty ("format", 1, nullptr);                                // the 4GE v1.0 state format (versioned separately from 4GE OLD)
+    st.setProperty ("distFormat", 2, nullptr);                            // (the DISTORTION MODULE: Presets/DistState.h migrate)
     return st;
 }
 void G4Processor::restoreState (const ValueTree& in)
@@ -117,8 +120,9 @@ void G4Processor::restoreState (const ValueTree& in)
     auto t = in.createCopy();
     samples.fromTree (t.getChildWithName ("SAMPLES"));
     t.removeChild (t.getChildWithName ("SAMPLES"), nullptr);
+    curves::migrate (t);                                                  // (an old state: its distortion -> STAGE 1; missing parameters = defaults)
     apvts.replaceState (t);
-    rebuildMods();
+    rebuildMods(); rebuildCurves();
     undo.clearUndoHistory();
 }
 

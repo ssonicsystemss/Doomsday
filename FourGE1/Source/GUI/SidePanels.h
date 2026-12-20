@@ -5,6 +5,7 @@
 //  safety CLIP, live output meters, the spectrum of the hit and its numbers (from the KICK PREVIEW). GUI only.
 // =====================================================================
 #include "KickViews.h"
+#include "DistEditor.h"
 
 namespace g4::ui
 {
@@ -42,8 +43,6 @@ namespace g4::ui
             {
                 case 0: d = { { P::kpEqLow, "LOW", "low shelf at 100 Hz", true }, { P::kpEqFreq, "FREQ", "the mid band's frequency", false }, { P::kpEqGain, "GAIN", "the mid band's boost / cut", true },
                               { P::kpEqQ, "Q", "the mid band's width", false }, { P::kpEqHigh, "HIGH", "high shelf at 5 kHz", true } }; break;
-                case 1: d = { { P::kpDDrive, "DRIVE", "how hard the whole kick hits the shaper", false }, { P::kpDMix, "MIX", "dry / wet", false }, { P::kpDOut, "OUT", "the level after the stage", true } };
-                        type.set (P::kpDType, {}, "SOFT CLIP / HARD CLIP / SATURATION / WAVESHAPE / DRIVE"); addAndMakeVisible (type); break;
                 case 2: d = { { P::kpSat, "AMOUNT", "soft saturation of the whole kick (loud parts squash, quiet parts come up)", false } }; break;
                 default: d = { { P::kpClCeil, "CEILING", "the highest peak of the whole kick", false } };
             }
@@ -89,7 +88,13 @@ namespace g4::ui
             {
                 case 0: { juce::StringArray a; if (std::abs (f[P::kpEqLow]) > 0.01f) a.add ("L " + fmt (P::kpEqLow)); if (std::abs (f[P::kpEqGain]) > 0.01f) a.add (fmt (P::kpEqFreq) + " " + fmt (P::kpEqGain));
                           if (std::abs (f[P::kpEqHigh]) > 0.01f) a.add ("H " + fmt (P::kpEqHigh)); return a.isEmpty() ? juce::String ("flat") : a.joinIntoString (" "); }
-                case 1: return Choices::distTypes()[f.idx (P::kpDType)] + " " + fmt (P::kpDDrive);
+                case 1:
+                {
+                    juce::StringArray a;
+                    for (int st = 0; st < dist::numStages; ++st)
+                        if (f.on (dist::stage (dist::kickModule, st, dist::SOn))) a.add (Choices::distAlgos()[f.idx (dist::stage (dist::kickModule, st, dist::SType))]);
+                    return a.isEmpty() ? juce::String ("no stage on") : a.joinIntoString (" > ");
+                }
                 case 2: return fmt (P::kpSat);
                 default: return fmt (P::kpClCeil);
             }
@@ -117,7 +122,10 @@ namespace g4::ui
         {
             for (int i = 0; i < 4; ++i)
                 if (card (i).contains (e.position))
-                    juce::CallOutBox::launchAsynchronously (std::make_unique<ProcEditor> (view, i), localAreaToGlobal (card (i).toNearestInt()), nullptr);
+                {
+                    if (i == 1) juce::CallOutBox::launchAsynchronously (std::make_unique<DistEditor> (view.proc, dist::kickModule, C::red, "KICK PROCESSING"), localAreaToGlobal (card (i).toNearestInt()), nullptr);
+                    else juce::CallOutBox::launchAsynchronously (std::make_unique<ProcEditor> (view, i), localAreaToGlobal (card (i).toNearestInt()), nullptr);
+                }
         }
         void refresh() { repaint(); }
     private:

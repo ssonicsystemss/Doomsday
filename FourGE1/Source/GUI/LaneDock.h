@@ -5,6 +5,7 @@
 //  points are dragged: attack / hold / decay + sustain / release, pitch start / pitch time + end). GUI only.
 // =====================================================================
 #include "KickViews.h"
+#include "DistEditor.h"
 
 namespace g4::ui
 {
@@ -215,11 +216,18 @@ namespace g4::ui
                 if (std::abs (v (base + 5)) > 0.01f) a.add ("HIGH " + fmt (base + 5));
                 return a.isEmpty() ? juce::String ("flat") : a.joinIntoString ("  ");
             };
-            auto dist = [&] (int base) { return Choices::distTypes()[f.idx (proc (k, base + 1))] + "  " + fmt (base + 2) + (v (base + 3) < 0.995f ? "  MIX " + fmt (base + 3) : juce::String()); };
+            auto distSum = [&]
+            {
+                juce::StringArray a;
+                for (int st = 0; st < g4::dist::numStages; ++st)
+                    if (f.on (g4::dist::stage (k, st, g4::dist::SOn)))
+                        a.add (Choices::distAlgos()[f.idx (g4::dist::stage (k, st, g4::dist::SType))] + " " + formatValue (def (g4::dist::stage (k, st, g4::dist::SDrive)), f[g4::dist::stage (k, st, g4::dist::SDrive)]));
+                return a.isEmpty() ? juce::String ("no stage on") : a.joinIntoString ("  >  ");
+            };
             switch (i)
             {
                 case 0: return eq (PeqOn);
-                case 1: return dist (D1On);
+                case 1: return distSum();
                 default: return fmt (ClCeil) + (v (ClSoft) > 0.005f ? "  KNEE " + fmt (ClSoft) : juce::String ("  HARD"));
             }
         }
@@ -256,12 +264,13 @@ namespace g4::ui
     {
     public:
         explicit LaneDock (View& v)
-            : view (v), graph (v), chain (v), dtype (v.proc), source (v.proc), noiseType (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
+            : view (v), graph (v), chain (v), source (v.proc), noiseType (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
               pmode (v.proc), key (v.proc), pshape (v.proc), psync (v.proc), pol (v.proc), track (v.proc), rev (v.proc)
         {
             for (auto* c : pills()) addChildComponent (c);
             addChildComponent (load);
-            addAndMakeVisible (graph); addAndMakeVisible (tabs); addChildComponent (chain); addChildComponent (dtype);
+            addAndMakeVisible (graph); addAndMakeVisible (tabs); addChildComponent (chain); addChildComponent (distEdit);
+            distEdit.onClick = [this] { openDist(); };
             chain.onSelect = [this] (int) { rebind(); };
             for (auto& k : knobs) { k = std::make_unique<Knob> (v.proc, 44); addChildComponent (*k); }
             tabs.items = { "SOURCE", "LANE", "PITCH", "AMP", "FX" };
@@ -279,7 +288,8 @@ namespace g4::ui
             const auto& f = view.frame;
             return juce::String (k) + "/" + juce::String (tabs.selected) + "/" + juce::String (f.idx (param (k, Source)))
                  + juce::String (f.idx (src (k, NoiseType))) + juce::String ((int) f.on (src (k, SmpTrack))) + juce::String (f.idx (param (k, PMode))) + juce::String (f.idx (param (k, Sync)))
-                 + juce::String (f.idx (src (k, PSync))) + "/" + juce::String (chain.stage) + "/" + view.proc.samples.name (k);
+                 + juce::String (f.idx (src (k, PSync))) + "/" + juce::String (chain.stage) + "/" + view.proc.samples.name (k)
+                 + "/" + juce::String ((int) f.on (g4::dist::stage (k, 0, g4::dist::SOn))) + juce::String ((int) f.on (g4::dist::stage (k, 1, g4::dist::SOn))) + juce::String ((int) f.on (g4::dist::stage (k, 2, g4::dist::SOn)));
         }
 
         void rebind()
@@ -290,7 +300,7 @@ namespace g4::ui
             for (auto* c : pills()) c->setVisible (false);
             load.setVisible (false);
             for (auto& kn : knobs) kn->setVisible (false);
-            dtype.setVisible (false);
+            distEdit.setVisible (false);
             const bool fx = has && tabs.selected == 4;
             tabs.setVisible (has); graph.setVisible (has && ! fx); chain.setVisible (fx);
             if (! has) { repaint(); return; }
@@ -359,9 +369,14 @@ namespace g4::ui
                               { proc (k, PeqHigh), "HIGH", "high shelf at 5 kHz", true } };
                     else if (st == 1)
                     {
-                        dtype.set (proc (k, D1Type), {}, "SOFT CLIP (tanh) / HARD CLIP / SATURATION (cubic, warm) / WAVESHAPE (sine fold) / DRIVE (fuzz)"); show (dtype);
-                        d = { { proc (k, D1Drive), "DRIVE", "how hard the signal hits the shaper", false }, { proc (k, D1Mix), "MIX", "dry / wet", false },
-                              { proc (k, D1Out), "OUT", "the level after the stage", true } };
+                        // the DISTORTION MODULE (3 stages): the DRIVE of every stage that is ON here, everything else in its editor
+                        show (distEdit);
+                        for (int ds = 0; ds < g4::dist::numStages; ++ds)
+                            if (f.on (g4::dist::stage (k, ds, g4::dist::SOn)))
+                            {
+                                static const char* dl[] { "1 DRIVE", "2 DRIVE", "3 DRIVE" };
+                                d.push_back ({ g4::dist::stage (k, ds, g4::dist::SDrive), dl[ds], "the DRIVE of this stage (TYPE, INPUT, MIX, OUTPUT, SYMMETRY, BIAS, filters: EDIT)", false });
+                            }
                     }
                     else
                         d = { { proc (k, ClCeil), "CEILING", "the highest peak the lane lets through", false }, { proc (k, ClSoft), "KNEE", "0 = hard clip, up = rounder", false } };
@@ -381,13 +396,14 @@ namespace g4::ui
         void resized() override
         {
             int x = 14 + 4 + 10 + nameW() + 12;
-            for (auto* c : { &source, &noiseType, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root, &dtype })
+            for (auto* c : { &source, &noiseType, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root })
                 if (c->isVisible()) { c->setBounds (x, 12, c->preferredWidth(), 26); x += c->getWidth() + 8; }
             if (load.isVisible())
             {
                 load.setBounds (x, 12, 62, 26); x += 70;
                 smpNameX = x; x += juce::jmin (180, (int) juce::GlyphArrangement::getStringWidth (ba (12.f), sampleText()) + 12);
             }
+            if (distEdit.isVisible()) { distEdit.setBounds (x, 12, 150, 26); x += 158; }
             for (auto* t : { &pol, &track, &rev }) if (t->isVisible()) { t->setBounds (x, 15, t == &pol ? 34 : 48, 20); x += t->getWidth() + 6; }
             const int tw = tabs.preferredWidth();
             tabs.setBounds (getWidth() - 14 - tw, 11, tw, 28);
@@ -431,13 +447,19 @@ namespace g4::ui
             }
         }
         void refreshGraph() { graph.repaint(); if (chain.isVisible()) chain.repaint(); }
+        void openDist()
+        {
+            const int k = view.selected; if (k < 0) return;
+            juce::CallOutBox::launchAsynchronously (std::make_unique<DistEditor> (view.proc, k, view.colour (k), view.name (k)), distEdit.getScreenBounds(), nullptr);
+        }
         void showTab (int t) { tabs.selected = t; rebind(); }
+        void showStage (int st) { chain.stage = st; rebind(); }
     private:
         std::vector<juce::Component*> pills() { return { &source, &noiseType, &root, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &pol, &track, &rev }; }
         View& view;
         EnvGraph graph;
         ChainList chain;
-        Choice dtype;
+        PillButton distEdit { "EDIT DISTORTION", "DISTORTION|opens the module: 3 stages, 13 types, INPUT / DRIVE / MIX / OUTPUT / SYMMETRY / BIAS, pre / post filters, oversampling, the drawn curve" };
         Choice source, noiseType, root, sync, div, syncLane, pmode, key, pshape, psync;
         Toggle pol, track, rev;
         PillButton load { "LOAD", "SAMPLE|load a WAV / AIFF / FLAC into this lane (or drop a file on the lane)" };

@@ -63,14 +63,15 @@ Owner: „musimy zbudować 4GE od nowa, żeby wszystko było jak należy”. Odp
 - Czas: SYNC FREE / BPM (1/16 … 1 BAR + start w %) / NOTE (NOTE OFF przychodzi później – lane czeka i przedłuża, nigdy nie zgaduje długości
   przy NOTE ON) / LANE SYNC (do innego lane; np. CRACK BODY LINK).
 - PITCH: START / END / RANGE / CURVE (też własna) / TIME, tryb CONSTANT KEY albo FOLLOW MIDI.
-- Liczba lane: „dowolna w ramach zasobów” – ale FL automatyzuje tylko stałą listę parametrów, więc proponuję **32 sloty** z automatyzacją
-  podstawowych gałek (było 16). Do potwierdzenia.
+- Liczba lane: **32 sloty** (decyzja właściciela 2026-12-20): 32 stałe zestawy parametrów, stabilne ID, dodanie / usunięcie lane nie przesuwa
+  automatyzacji, nieużyte sloty nieaktywne; grupowanie i zwijanie lane w GUI.
 
 ## 5. 4GE w up4date (update, nie nowy produkt)
 - Nowa wtyczka buduje się jako **`4GE.vst3`** (nazwa w FL „4GE”) i trafia do tego samego wydania `4ge-latest` / `4GE-VST3-Windows.zip`
   → up4date pokazuje ją jako zwykły update 4GE, bez zmian w up4date.
 - Nowy kod wtyczki (stare projekty jej nie otwierają – zaakceptowane). Żeby stare projekty dalej grały: ostatni stary 4GE jako **„4GE OLD”**
-  (ten sam kod `Fg5K`) w tej samej paczce. Do potwierdzenia.
+  (ten sam kod `Fg5K`, stare DSP / ID / presety bez zmian, bez konwersji do LANES) w tej samej paczce – **decyzja właściciela 2026-12-20**.
+  Test: prawdziwa sesja FL z automatyzacją i presetem starego 4GE musi grać na „4GE OLD” (`sonic-toolbox` bugs: FL szuka VST3 po class ID).
 - Przełączenie CI na nową wtyczkę dopiero po etapie 4 spec (CORE + LANES + źródła + obróbka) i `--guistress` / `--openbench`; do tego czasu
   up4date dostarcza obecny 4GE.
 
@@ -88,7 +89,5 @@ Owner: „musimy zbudować 4GE od nowa, żeby wszystko było jak należy”. Odp
 
 ## 7. Pytania otwarte
 - Układ ekranu KICK: A TIMELINE / B CONSOLE / C SPLIT (makiety).
-- 32 sloty lane (automatyzacja w FL) – OK?
-- „4GE OLD” obok nowego – tak / nie.
-- REVERSE BASS: w V2 „bass pod koniec taila bez specjalnego trybu” – zostaje jako preset lane (źródło SINE / HYBRID + łańcuch), bez osobnego silnika?
+- (rozstrzygnięte 2026-12-20: 32 lane, 4GE OLD tak, REVERSE BASS = preset LANE bez osobnego silnika)
 - 4MULA – odłożone.

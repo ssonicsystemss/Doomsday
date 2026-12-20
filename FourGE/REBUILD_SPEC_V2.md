@@ -1085,3 +1085,126 @@ Nie mogą istnieć żadne ograniczenia wynikające z ich nazw.
 4GE = MODULAR KICK DESIGN SYSTEM.
 
 Konstrukcja, kontrola i swoboda tworzenia — bez narzuconych schematów.
+
+
+---
+
+<!-- Uzupełnienie właściciela 2026-12-20, słowo w słowo -->
+
+# 4GE — DODATKOWE DECYZJE ARCHITEKTONICZNE
+
+Uzupełnienie specyfikacji LANES SYSTEM
+
+1. MAKSYMALNA LICZBA WARSTW — 32 LANE
+
+DECYZJA: 32 niezależne LANE zamiast dotychczasowych 16.
+
+Nowy 4GE powinien obsługiwać maksymalnie 32 warstwy.
+
+Wymagania:
+
+* 32 niezależne AUDIO/CONTROL LANE.
+* Każdy LANE posiada własne parametry i processing.
+* Każdy LANE posiada MUTE, SOLO, ENABLE, DUPLICATE i RENAME.
+* Możliwość grupowania i zwijania warstw w interfejsie.
+* Nie wszystkie warstwy muszą być aktywne jednocześnie.
+* Możliwość dowolnego łączenia i wykorzystywania warstw.
+
+FL Studio Automation
+
+FL Studio automatyzuje parametry pluginu, dlatego architektura musi uwzględniać stałą liczbę parametrów.
+
+Wymagania:
+
+* Przygotować 32 stałe zestawy parametrów LANE.
+* Zachować stabilne identyfikatory parametrów.
+* Nie zmieniać mapowania automatyzacji pomiędzy aktualizacjami.
+* Dodawanie i usuwanie warstw nie może powodować przesuwania identyfikatorów automatyzacji.
+* Niewykorzystane LANE pozostają nieaktywne.
+
+Ważne: liczba 32 oznacza maksymalną liczbę warstw w projekcie, a nie obowiązek aktywowania wszystkich jednocześnie.
+
+---
+
+2. KOMPATYBILNOŚĆ — 4GE OLD
+
+DECYZJA: DOŁĄCZYĆ STARY SILNIK POD NAZWĄ 4GE OLD.
+
+Nowy 4GE będzie całkowicie przebudowany, ale nie możemy stracić możliwości odtwarzania starych projektów.
+
+4GE OLD powinien być osobnym, niezależnym silnikiem zachowującym dotychczasową architekturę i charakterystykę dźwięku.
+
+Wymagania:
+
+* Zachowanie starego DSP.
+* Zachowanie starego mapowania parametrów.
+* Zachowanie identyfikatorów automatyzacji.
+* Obsługa starych presetów.
+* Możliwość odtwarzania kicków ze starszych projektów FL Studio.
+* Zachowanie dotychczasowego brzmienia.
+* Oddzielne wersjonowanie presetów i stanów projektu.
+
+4GE OLD nie powinien być próbą automatycznego przekształcenia starego silnika na LANES.
+
+To osobny tryb kompatybilności.
+
+Priorytet: stare projekty muszą nadal odtwarzać swoje kicki bez konieczności ręcznego odtwarzania ustawień.
+
+Należy również przetestować rzeczywistą kompatybilność zapisanych sesji FL Studio, automatyzacji i presetów.
+
+---
+
+3. REVERSE BASS — PRESET LANE
+
+DECYZJA: REVERSE BASS NIE BĘDZIE OSOBNYM SILNIKIEM.
+
+Reverse Bass będzie realizowany za pomocą standardowego systemu LANES.
+
+Powinien być dostępny jako gotowy preset/projekt, który wykorzystuje istniejące generatory, obwiednie, modulacje i processing.
+
+Przykładowa konstrukcja:
+
+LANE	FUNKCJA
+01	Punch
+02	Tonal Body
+03	Reverse Bass
+04	Sub
+05	Distortion Layer
+
+Powyższy układ jest jedynie przykładem.
+
+Wymagania:
+
+* Reverse Bass musi być w pełni edytowalny.
+* Nie może wymagać osobnego silnika.
+* Użytkownik może zmieniać źródła dźwięku.
+* Użytkownik może zmieniać obwiednie i pitch.
+* Użytkownik może dowolnie modyfikować processing.
+* Możliwość usuwania i duplikowania warstw.
+* Możliwość zapisania własnych wariantów Reverse Bass.
+
+Reverse Bass jest przykładowym zastosowaniem systemu LANES, a nie odrębnym mechanizmem ograniczającym konstrukcję kicka.
+
+---
+
+4. PODSUMOWANIE DECYZJI
+
+ELEMENT	DECYZJA
+Maksymalna liczba warstw	32 LANE
+Typy warstw	AUDIO / CONTROL
+FL Studio Automation	32 stałe zestawy parametrów
+Stary silnik	4GE OLD
+Kompatybilność starych projektów	Priorytet
+Reverse Bass	Preset LANE
+Osobny silnik Reverse Bass	NIE
+Nowy silnik	Modular LANES SYSTEM
+
+NAJWAŻNIEJSZA ZASADA
+
+Nowy 4GE ma być całkowicie modularnym instrumentem.
+
+4GE OLD zachowuje kompatybilność ze starszymi projektami.
+
+Reverse Bass jest jednym z wielu możliwych zastosowań LANES.
+
+Nie tworzymy dodatkowych sztywnych silników dla poszczególnych stylów. Wszystkie nowe konstrukcje kicków powinny korzystać z jednego elastycznego systemu LANES.

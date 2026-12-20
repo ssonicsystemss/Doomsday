@@ -1,0 +1,60 @@
+#pragma once
+// =====================================================================
+//  4GE v1.0 - the processor: parameters (Core/Params), the PATCH (Presets/Patch.h) and the ENGINE (DSP/Engine.h) - kept apart
+//  (owner 2026-11-01: DSP, GUI and files never in one component). Lane actions = one undo step each.
+// =====================================================================
+#include "Core/Params.h"
+#include "DSP/Engine.h"
+#include "Presets/Patch.h"
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
+
+class G4Processor : public juce::AudioProcessor
+{
+public:
+    G4Processor();
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "4GE"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 2.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return "INIT"; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // ---- lane actions (message thread, one undo step each)
+    int laneAdd (int kind = g4::lane::Audio, int source = g4::lane::Sine, const juce::String& name = {}) { step ("Add lane"); return g4::patch::add (apvts, kind, source, name, &undo); }
+    void laneRemove (int slot)                       { step ("Delete lane"); g4::patch::remove (apvts, slot, &undo); }
+    int laneDuplicate (int slot)                     { step ("Duplicate lane"); return g4::patch::duplicate (apvts, slot, &undo); }
+    void laneRename (int slot, const juce::String& n){ step ("Rename lane"); g4::patch::rename (apvts, slot, n, &undo); }
+    void laneMove (int slot, int pos)                { step ("Move lane"); g4::patch::move (apvts, slot, pos, &undo); }
+    void laneSetColour (int slot, uint32_t argb)     { step ("Lane colour"); g4::patch::setColour (apvts, slot, argb, &undo); }
+    void lanesClear()                                { step ("Clear lanes"); g4::patch::clear (apvts, &undo); }
+    void setP (const juce::String& id, float realValue)
+    {
+        if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (realValue));
+    }
+
+    void step (const juce::String& what) { g4::patch::syncTree (apvts); undo.beginNewTransaction (what); }   // one undo step per lane action
+    juce::UndoManager undo;
+    juce::AudioProcessorValueTreeState apvts;
+    // KEYBOARD (owner 2026-12-04, kept from 4GE v0.6): the old C2 plays on C4 = incoming notes 24 lower. Saved with the project.
+    std::atomic<int> keyShift { 24 };
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    std::array<std::atomic<float>*, g4::P::count> ptr {};
+    g4::Frame frame;
+    g4::dsp::Engine engine;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (G4Processor)
+};

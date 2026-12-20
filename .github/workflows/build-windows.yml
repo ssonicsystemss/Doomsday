@@ -17,6 +17,8 @@ on:
       - '.github/workflows/build-throne-of-titans.yml'
       - 'ForgeOfWrath/**'
       - 'FourGE/**'
+      - 'FourGE1/**'
+      - '.github/workflows/build-4ge1.yml'
       - 'FourTune/**'
       - '.github/workflows/build-4tune.yml'
       - '.github/workflows/build-4ge.yml'

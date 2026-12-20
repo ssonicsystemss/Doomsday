@@ -1,0 +1,33 @@
+name: Build 4GE v1 (rebuild, test only)
+
+on:
+  push:
+    paths:
+      - 'FourGE1/**'
+      - 'Shared/**'
+      - '.github/workflows/build-4ge1.yml'
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: FourGE1
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure
+        run: cmake -B build -A x64
+      - name: Build VST3
+        run: cmake --build build --config Release --target FourGE1_VST3 --parallel
+      - name: Remove build leftovers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Get-ChildItem build/FourGE1_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp,*.pdb -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          exit 0
+      - name: Upload VST3 (not published to up4date until the switchover)
+        uses: actions/upload-artifact@v5
+        with:
+          name: 4GE-v1-VST3-Windows
+          path: FourGE1/build/FourGE1_artefacts/Release/VST3/

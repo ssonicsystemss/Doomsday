@@ -42,6 +42,41 @@ LANES = [("TOK", "SINE", {"sustain": 0, "attack": 0, "release": 3}),
          ("CRACK", "NOISE", {"sustain": 0, "attack": 0, "release": 2, "noise_type": 0, "d1_on": 1, "d1_type": 1})]
 GLOBAL = {"kp_sat_on": 1, "kp_cl_on": 1}
 
+# ---- DRIVE templates (stage 4 part 3): every lane but SUB goes into the DRIVE ENGINE = distorted together (HARDCORE_ENGINE.md)
+def drive_template(tone_src, shape, d1t, d2t, clipt):
+    p = [
+        ("TONE", "level", -12, 6, 0), ("TONE", "length", 200, 400, 0), ("TONE", "release", 3, 60, 1), ("TONE", "pitch_start", 12, 72, 0),
+        ("TONE", "pitch_hold", 0, 15, 0), ("TONE", "pitch_time", 5, 80, 1), ("TONE", "pitch_curve", 0, 1, 0), ("TONE", "tone", 0, 1, 0),
+        ("SCREAM", "level", -40, 6, 0), ("SCREAM", "start", 0, 40, 0), ("SCREAM", "length", 20, 120, 0), ("SCREAM", "tune", 19, 48, 0),
+        ("SCREAM", "pitch_start", 0, 48, 0), ("SCREAM", "pitch_time", 3, 60, 1),
+        ("SCREAM2", "level", -40, 6, 0), ("SCREAM2", "start", 100, 220, 0), ("SCREAM2", "length", 60, 300, 0), ("SCREAM2", "tune", 19, 48, 0),
+        ("CRUNCH", "level", -40, 6, 0), ("CRUNCH", "length", 5, 150, 1), ("CRUNCH", "decay", 5, 150, 1), ("CRUNCH", "pitch_start", 0, 48, 0),
+        ("CRUNCH", "pitch_time", 3, 80, 1), ("CRUNCH", "tune", 0, 24, 0), ("CRUNCH", "tone", 0, 1, 0), ("CRUNCH", "click", 0, 1, 0),
+        ("NOISE", "level", -50, 0, 0), ("NOISE", "length", 2, 120, 1), ("NOISE", "decay", 2, 120, 1), ("NOISE", "noise_freq", 300, 12000, 1),
+        ("NOISE", "noise_width", 0, 1, 0),
+        ("SUB", "level", -60, 0, 0), ("SUB", "length", 100, 400, 0),
+        (None, "dv_in", -12, 12, 0), (None, "dv_lo", -12, 12, 0), (None, "dv_b1_hz", 60, 2000, 1), (None, "dv_b1_db", -12, 12, 0),
+        (None, "dv_b2_hz", 500, 8000, 1), (None, "dv_b2_db", -12, 12, 0), (None, "dv_hi", -12, 12, 0), (None, "dv_d1", 0, 36, 0),
+        (None, "dv_btw_hz", 150, 4000, 1), (None, "dv_btw_db", -12, 12, 0), (None, "dv_lp", 2000, 20000, 1), (None, "dv_comp", 0, 1, 0),
+        (None, "dv_comp_atk", 1, 80, 1), (None, "dv_d2", 0, 36, 0), (None, "dv_asym", 0, 1, 0), (None, "dv_clip", 0, 18, 0),
+        (None, "dv_cut", 10, 120, 1), (None, "dv_body", -9, 9, 0), (None, "dv_cr_hz", 1500, 7000, 1), (None, "dv_cr_db", -9, 9, 0),
+        (None, "dv_post_hi", -12, 9, 0), (None, "master_gain", -6, 9, 0),
+    ]
+    lanes = [("TONE", tone_src, {"attack": 0, "sustain": 1, "pitch_end": 0, "pitch_shape": shape}),
+             ("SCREAM", "SINE", {"attack": 1, "sustain": 1, "release": 6, "pitch_shape": 4}),
+             ("SCREAM2", "SINE", {"attack": 8, "sustain": 1, "release": 15}),
+             ("CRUNCH", "909", {"attack": 0, "sustain": 0, "release": 5}),
+             ("NOISE", "NOISE", {"attack": 0, "sustain": 0, "release": 3, "noise_type": 1}),
+             ("SUB", "SINE", {"attack": 1, "sustain": 1, "release": 15, "bus": 1})]
+    glob = {"dv_on": 1, "dv_d1_type": d1t, "dv_d2_on": 1, "dv_d2_type": d2t, "dv_clip_type": clipt, "dv_out_clip": 1}
+    return p, lanes, glob
+
+TEMPLATES = {
+    "drive_hc":     drive_template("SINE", 4, 1, 2, 1),       # OPS: SINE, LINEAR drop, SOFT -> HARD, SOFT clip
+    "drive_gabber": drive_template("909", 0, 0, 2, 0),        # 909, EXP drop, TUBE overdrive -> HARD, HARD clip
+    "drive_mill":   drive_template("909", 0, 0, 2, 0),
+}
+
 
 def value(p, u):
     _, _, lo, hi, lg = p
@@ -53,7 +88,7 @@ def settings(u):
     vals = {(p[0], p[1]): value(p, x) for p, x in zip(P, u)}
     out = []
     for name, src, fixed in LANES:
-        if vals[(name, "level")] <= -48.0 and name != "TAIL":
+        if vals[(name, "level")] <= -38.0 and name not in ("TAIL", "TONE"):
             continue                                                   # (a lane at the floor is dropped)
         out.append(f"lane {src} {name}")
         for k, v in fixed.items(): out.append(f"{k}={v}")
@@ -102,7 +137,7 @@ def invert(path):
         if not l or l.startswith("#"): continue
         if l.startswith("lane "): lane = l.split()[2]; continue
         k, v = l.split("="); vals[(lane if lane else None, k)] = float(v)
-        if k.startswith("kp_") or k == "master_gain": vals[(None, k)] = float(v)
+        if k.startswith(("kp_", "dv_")) or k == "master_gain": vals[(None, k)] = float(v)
     u = []
     for p in P:
         ln, f, lo, hi, lg = p
@@ -123,6 +158,7 @@ def render(batch, tmp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ref"); ap.add_argument("out")
+    ap.add_argument("--template", default="generic", choices=["generic"] + list(TEMPLATES))
     ap.add_argument("--init", default=None, help="start from a best.txt (refinement pass)")
     ap.add_argument("--sigma", type=float, default=0.25)
     ap.add_argument("--env", type=float, default=0.5, help="weight of the broadband envelope")
@@ -132,7 +168,8 @@ def main():
     x, sr = sf.read(a.ref); assert sr == SR, "the reference must be 44.1 kHz"
     ref = features(x)
     tmp = tempfile.mkdtemp()
-    global ENV_W; ENV_W = a.env
+    global ENV_W, P, LANES, GLOBAL; ENV_W = a.env
+    if a.template != "generic": P, LANES, GLOBAL = TEMPLATES[a.template]
     x0 = [0.5] * len(P) if a.init is None else invert(a.init)
     es = cma.CMAEvolutionStrategy(x0, a.sigma, {"bounds": [0, 1], "popsize": a.pop, "seed": a.seed, "verbose": -9})
     best, bestU, log = 1e9, None, open(os.path.join(a.out, "fit.log"), "w")

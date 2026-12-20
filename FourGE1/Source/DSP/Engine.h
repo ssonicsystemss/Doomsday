@@ -11,9 +11,11 @@
 #include "../Lanes/LaneTiming.h"
 #include "Sources/Sources.h"
 #include "Proc/Chain.h"
+#include "Proc/Drive.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace g4::dsp
 {
@@ -30,6 +32,7 @@ namespace g4::dsp
     {
         using namespace lane;
         const float pS = f[param (k, PStart)], pE = f[param (k, PEnd)], pR = f[param (k, PRange)];
+        ms = std::max (0.f, ms - f[lx (k, PHold)]);                                         // PITCH HOLD: the start pitch stays, then the drop
         return pE + pR * (pS - pE) * pitchShape (f.idx (src (k, PShape)), ms / pitchTime, f[param (k, PCurve)]);
     }
     inline float midiHz (float note) { return 440.f * std::exp2 ((note - 69.f) / 12.f); }
@@ -44,7 +47,9 @@ namespace g4::dsp
             os = std::make_unique<juce::dsp::Oversampling<float>> (2, osFactorLog2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
             os->initProcessing ((size_t) maxBlock);
             for (auto& v : voices) v = Voice {};
-            kickState.reset();
+            kickState.reset(); driveState.reset();
+            const size_t cap = (size_t) maxBlock * (1u << osFactorLog2) + 64;
+            dryL.assign (cap, 0.f); dryR.assign (cap, 0.f);
             gain.reset (fs, 0.02); gainFresh = true;
         }
         int latency() const { return os != nullptr ? (int) std::lround (os->getLatencyInSamples()) : 0; }
@@ -80,7 +85,16 @@ namespace g4::dsp
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio && f.on (lane::param (k, lane::Solo))) anySolo = true;
             for (int k = 0; k < lane::numSlots; ++k)
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio) cooks[(size_t) k] = proc::cookLane (f, k, fs);
-            for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, N, anySolo);
+            // DRIVE lanes -> L / R (then the DRIVE ENGINE), DRY lanes -> their own buffer, added after it
+            const bool drv = f.on (P::dvOn);
+            float* DL = drv ? dryL.data() : L; float* DR = drv ? dryR.data() : R;
+            if (drv) { std::fill (DL, DL + N, 0.f); std::fill (DR, DR + N, 0.f); }
+            for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, DL, DR, N, anySolo);
+            if (drv)
+            {
+                drive::process (drive::cook (f, fs), driveState, L, R, N);
+                for (int i = 0; i < N; ++i) { L[i] += DL[i]; R[i] += DR[i]; }
+            }
             proc::runKick (proc::cookKick (f, fs), kickState, L, R, N);
             const float gt = f[P::masterGain] <= -59.9f ? 0.f : juce::Decibels::decibelsToGain (f[P::masterGain]);
             if (gainFresh) { gain.setCurrentAndTargetValue (gt); gainFresh = false; } else gain.setTargetValue (gt);   // (no fade-in after prepare)
@@ -120,7 +134,7 @@ namespace g4::dsp
             return e < 1.0e-5f ? 0.f : e;
         }
 
-        void renderVoice (const Frame& f, Voice& v, float* L, float* R, int N, bool anySolo)
+        void renderVoice (const Frame& f, Voice& v, float* BL, float* BR, float* DL, float* DR, int N, bool anySolo)
         {
             using namespace lane;
             const float velGain = 1.f - f[P::velocity] * (1.f - v.vel);
@@ -149,6 +163,8 @@ namespace g4::dsp
                 const auto sp = SrcParams::from (f, k);
                 const auto* smp = samples[(size_t) k];
                 const auto& ck = cooks[(size_t) k];
+                const bool dry = f.idx (lx (k, Bus)) == BusDry;
+                float* L = dry ? DL : BL; float* R = dry ? DR : BR;
                 for (int i = 0; i < N; ++i)
                 {
                     const float ms = (float) ((double) (v.n + i) * msPerSample) - w.startMs;
@@ -178,5 +194,7 @@ namespace g4::dsp
         juce::SmoothedValue<float> gain; bool gainFresh = true;
         std::array<proc::LaneCook, lane::numSlots> cooks {};
         proc::KickState kickState;
+        drive::State driveState;
+        std::vector<float> dryL, dryR;
     };
 }

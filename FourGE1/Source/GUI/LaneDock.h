@@ -255,29 +255,98 @@ namespace g4::ui
         std::array<std::unique_ptr<Toggle>, numStages> ons;
     };
 
+    // DRIVE ENGINE stages (stage 4 part 3) - the same row look as the lane chain; a click shows the stage's knobs in the dock
+    class DriveList : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        static constexpr int numStages = 8;
+        explicit DriveList (View& v) : view (v), d2 (v.proc), oc (v.proc)
+        {
+            addAndMakeVisible (d2); addAndMakeVisible (oc);
+            d2.set (P::dvD2On, "ON", C::red, "turns DRIVE 2 on / off");
+            oc.set (P::dvOutClip, "ON", C::red, "the last hard clip after the post EQ (flat tops back)");
+            setTooltip ("DRIVE ENGINE|every DRIVE lane is summed first, then distorted TOGETHER through these stages (DRY lanes skip it)");
+        }
+        std::function<void (int)> onSelect;
+        int stage = 1;
+        static const char* stageName (int i) { static const char* n[] { "IN / PRE EQ", "DRIVE 1", "BETWEEN", "COMPRESSOR", "DRIVE 2", "ASYM / CLIP", "POST EQ", "OUT" }; return n[i]; }
+        juce::String summary (int i) const
+        {
+            const auto& f = view.frame;
+            auto fm = [&] (int id) { return formatValue (def (id), f[id]); };
+            switch (i)
+            {
+                case 0: return "IN " + fm (P::dvIn) + "  LOW " + fm (P::dvLo) + "  " + fm (P::dvB1Hz) + " " + fm (P::dvB1Db) + "  " + fm (P::dvB2Hz) + " " + fm (P::dvB2Db) + "  HIGH " + fm (P::dvHi);
+                case 1: return Choices::driveTypes()[f.idx (P::dvD1Type)] + "  " + fm (P::dvD1);
+                case 2: return fm (P::dvBtwHz) + " " + fm (P::dvBtwDb) + (f[P::dvLp] < 19900.f ? "  LP " + fm (P::dvLp) : juce::String());
+                case 3: return f[P::dvComp] > 0.001f ? fm (P::dvComp) + "  ATK " + fm (P::dvCompAtk) + "  REL " + fm (P::dvCompRel) : juce::String ("off");
+                case 4: return Choices::driveTypes()[f.idx (P::dvD2Type)] + "  " + fm (P::dvD2);
+                case 5: return "ASYM " + fm (P::dvAsym) + "  " + Choices::clipTypes()[f.idx (P::dvClipType)] + " " + fm (P::dvClip);
+                case 6: return "CUT " + fm (P::dvCut) + "  BODY " + fm (P::dvBody) + "  " + fm (P::dvCrHz) + " " + fm (P::dvCrDb) + "  HIGH " + fm (P::dvPostHi);
+                default: return fm (P::dvOut) + (f.on (P::dvOutClip) ? "  + CLIP" : "");
+            }
+        }
+        juce::Rectangle<int> row (int i) const { const int h = getHeight() / numStages; return { 0, i * h, getWidth(), h - 3 }; }
+        void resized() override
+        {
+            auto r4 = row (4), r7 = row (7);
+            d2.setBounds (r4.getRight() - 44, r4.getCentreY() - 8, 36, 16); oc.setBounds (r7.getRight() - 44, r7.getCentreY() - 8, 36, 16);
+        }
+        void paint (juce::Graphics& g) override
+        {
+            using namespace juce;
+            const bool on = view.frame.on (P::dvOn);
+            for (int i = 0; i < numStages; ++i)
+            {
+                auto r = row (i).toFloat();
+                const bool act = on && (i != 4 || view.frame.on (P::dvD2On)) && (i != 3 || view.frame[P::dvComp] > 0.001f);
+                g.setColour (i == stage ? C::control.brighter (0.08f) : C::control.darker (0.15f)); g.fillRoundedRectangle (r, 4.f);
+                if (i == stage) { g.setColour (C::red); g.fillRoundedRectangle (r.getX(), r.getY() + 3.f, 3.f, r.getHeight() - 6.f, 1.5f); }
+                g.setFont (mi (7.5f)); g.setColour (act ? C::text : C::mute);
+                g.drawText (stageName (i), (int) r.getX() + 12, (int) r.getY(), 120, (int) r.getHeight(), Justification::centredLeft, false);
+                g.setFont (ba (11.f)); g.setColour (act ? C::text3 : C::faint);
+                g.drawText (summary (i), (int) r.getX() + 132, (int) r.getY(), (int) r.getWidth() - 182, (int) r.getHeight(), Justification::centredLeft, true);
+            }
+        }
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            for (int i = 0; i < numStages; ++i) if (row (i).contains (e.getPosition())) { stage = i; if (onSelect) onSelect (i); repaint(); }
+        }
+    private:
+        View& view;
+        Toggle d2, oc;
+    };
+
     class LaneDock : public juce::Component
     {
     public:
         explicit LaneDock (View& v)
-            : view (v), graph (v), chain (v), dtype (v.proc), source (v.proc), noiseType (v.proc), hybA (v.proc), hybB (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
+            : view (v), graph (v), chain (v), drives (v), dtype (v.proc), ctype (v.proc), bus (v.proc), dvOn (v.proc), source (v.proc), noiseType (v.proc), hybA (v.proc), hybB (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
               pmode (v.proc), key (v.proc), pshape (v.proc), psync (v.proc), pol (v.proc), track (v.proc), rev (v.proc)
         {
             for (auto* c : pills()) addChildComponent (c);
             addChildComponent (load);
             addAndMakeVisible (graph); addAndMakeVisible (tabs); addChildComponent (chain); addChildComponent (dtype);
+            addChildComponent (drives); addChildComponent (ctype); addChildComponent (bus); addChildComponent (dvOn);
             chain.onSelect = [this] (int) { rebind(); };
+            drives.onSelect = [this] (int) { rebind(); };
             for (auto& k : knobs) { k = std::make_unique<Knob> (v.proc, 44); addChildComponent (*k); }
             tabs.items = { "SOURCE", "LANE", "PITCH", "AMP", "FX" };
             tabs.onChange = [this] (int) { rebind(); };
             load.onClick = [this] { if (onLoad && view.selected >= 0) onLoad (view.selected); };
         }
         std::function<void (int)> onLoad;          // (the editor opens the file chooser)
+        // DRIVE mode: the dock edits the DRIVE ENGINE (opened from KICK PROCESSING); selecting a lane leaves it
+        bool driveMode = false;
+        void showDrive() { driveMode = true; rebind(); }
+        void leaveDrive() { driveMode = false; }
 
         // the values that change which controls are shown: the editor re-binds the dock when this changes
         juce::String layoutSig() const
         {
             using namespace lane;
             const int k = view.selected;
+            if (driveMode) return "DRIVE/" + juce::String (drives.stage);
             if (k < 0) return "-";
             const auto& f = view.frame;
             return juce::String (k) + "/" + juce::String (tabs.selected) + "/" + juce::String (f.idx (param (k, Source))) + juce::String (f.idx (src (k, HybA))) + juce::String (f.idx (src (k, HybB)))
@@ -293,7 +362,8 @@ namespace g4::ui
             for (auto* c : pills()) c->setVisible (false);
             load.setVisible (false);
             for (auto& kn : knobs) kn->setVisible (false);
-            dtype.setVisible (false);
+            dtype.setVisible (false); ctype.setVisible (false); dvOn.setVisible (false); drives.setVisible (false);
+            if (driveMode) { rebindDrive(); return; }
             const bool fx = has && tabs.selected == 4;
             tabs.setVisible (has); graph.setVisible (has && ! fx); chain.setVisible (fx);
             if (! has) { repaint(); return; }
@@ -350,16 +420,18 @@ namespace g4::ui
                     if (sm == Bpm) { div.set (param (k, SyncDiv), {}, "the grid value of a BPM lane"); show (div); }
                     if (sm == LaneSync) { syncLane.set (param (k, SyncLane), {}, "the lane whose time this lane follows"); show (syncLane); }
                     pol.set (param (k, Polarity), "INV", col, "flips the lane's waveform (phase 180)"); show (pol);
+                    bus.set (lx (k, Bus), "BUS", "DRIVE = the lane goes through the DRIVE ENGINE together with the other DRIVE lanes, DRY = it stays clean beside it"); show (bus);
                     break;
                 case 2:   // PITCH
                 {
                     d = { { param (k, PStart), "START", "the pitch at the beginning, semitones above the end", false }, { param (k, PEnd), "END", "where the pitch lands, semitones from the note", true } };
                     if (f.idx (src (k, PSync)) == 0) d.push_back ({ param (k, PTime), "TIME", "how long the pitch falls", false });
+                    d.push_back ({ lx (k, PHold), "HOLD", "the start pitch is held this long before the drop (the tok)", false });
                     d.push_back ({ param (k, PCurve), "CURVE", "the steepness of the SHAPE", false });
                     d.push_back ({ param (k, PRange), "RANGE", "scales the whole pitch fall (0 = none, 100 % = as set, 200 % = double)", false });
                     pmode.set (param (k, PMode), {}, "FOLLOW MIDI = the lane plays the MIDI note, CONSTANT KEY = always the same note"); show (pmode);
                     if (f.idx (param (k, PMode)) == 1) { key.set (param (k, Key), {}, "the note of a CONSTANT KEY lane"); show (key); }
-                    pshape.set (src (k, PShape), "SHAPE", "FALL / S-CURVE / SLOW START (holds, then drops) / TWO STAGE (a fast drop + a slow rest)"); show (pshape);
+                    pshape.set (src (k, PShape), "SHAPE", "FALL / S-CURVE / SLOW START (holds, then drops) / TWO STAGE (a fast drop + a slow rest) / LINEAR (straight in semitones)"); show (pshape);
                     psync.set (src (k, PSync), "TIME", "the pitch time: FREE (the TIME knob), the lane's length, or a BPM grid value"); show (psync);
                     break;
                 }
@@ -399,10 +471,38 @@ namespace g4::ui
             }
             resized(); repaint(); graph.repaint();
         }
+        void rebindDrive()
+        {
+            tabs.setVisible (false); graph.setVisible (false); chain.setVisible (false);
+            drives.setVisible (true);
+            dvOn.set (P::dvOn, "ON", C::red, "the DRIVE ENGINE on / off (off = the lanes sum clean, as before)"); dvOn.setVisible (true);
+            struct D { int id; const char* label; const char* tip; bool bip; };
+            std::vector<D> d;
+            switch (drives.stage)
+            {
+                case 0: d = { { P::dvIn, "IN", "the level into the engine (more = harder everywhere)", true }, { P::dvLo, "LOW", "low shelf 120 Hz before the drive", true },
+                              { P::dvB1Hz, "B1 FREQ", "bell 1 frequency (the punch / body area)", false }, { P::dvB1Db, "B1 GAIN", "bell 1 boost / cut", true }, { P::dvB1Q, "B1 Q", "bell 1 width", false },
+                              { P::dvB2Hz, "B2 FREQ", "bell 2 frequency (the scream / crunch area)", false }, { P::dvB2Db, "B2 GAIN", "bell 2 boost / cut", true }, { P::dvHi, "HIGH", "high shelf 4 kHz before the drive", true } }; break;
+                case 1: dtype.set (P::dvD1Type, {}, "TUBE (asymmetric, warm) / SOFT / HARD / FUZZ / FOLD"); dtype.setVisible (true);
+                        d = { { P::dvD1, "DRIVE 1", "how hard the summed kick hits the first shaper", false } }; break;
+                case 2: d = { { P::dvBtwHz, "FREQ", "the EQ bell between the drives", false }, { P::dvBtwDb, "GAIN", "its boost / cut", true }, { P::dvLp, "LOW-PASS", "darkens before drive 2 (gabber / millennium)", false } }; break;
+                case 3: d = { { P::dvComp, "AMOUNT", "evens the level before drive 2 (0 = off)", false }, { P::dvCompAtk, "ATTACK", "slow = the punch passes untouched", false }, { P::dvCompRel, "RELEASE", "how fast it lets go", false } }; break;
+                case 4: dtype.set (P::dvD2Type, {}, "TUBE / SOFT / HARD / FUZZ / FOLD"); dtype.setVisible (true);
+                        d = { { P::dvD2, "DRIVE 2", "the second shaper (turn it on in its row)", false } }; break;
+                case 5: ctype.set (P::dvClipType, {}, "HARD / SOFT / FOLD"); ctype.setVisible (true);
+                        d = { { P::dvAsym, "ASYM", "bias before the clip = even harmonics (fatter, pierdzący)", false }, { P::dvClip, "CLIP", "drive into the clipper", false } }; break;
+                case 6: d = { { P::dvCut, "LOW CUT", "removes the rumble / DC after the clip", false }, { P::dvBody, "BODY", "120 Hz after the clip", true },
+                              { P::dvCrHz, "CRUNCH F", "the crunch band", false }, { P::dvCrDb, "CRUNCH", "its boost / cut", true }, { P::dvPostHi, "HIGH", "high shelf 8 kHz after the clip", true } }; break;
+                default: d = { { P::dvOut, "OUT", "the engine's output level (turn OUT CLIP on in its row)", true } };
+            }
+            for (size_t i = 0; i < d.size() && i < knobs.size(); ++i) { knobs[i]->set (d[i].id, d[i].label, C::red, d[i].tip, d[i].bip); knobs[i]->setVisible (true); }
+            resized(); repaint();
+        }
         void resized() override
         {
             int x = 14 + 4 + 10 + nameW() + 12;
-            for (auto* c : { &source, &noiseType, &hybA, &hybB, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root, &dtype })
+            if (dvOn.isVisible()) { dvOn.setBounds (x, 15, 38, 20); x += 46; }
+            for (auto* c : { &source, &noiseType, &hybA, &hybB, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root, &dtype, &ctype, &bus })
                 if (c->isVisible()) { c->setBounds (x, 12, c->preferredWidth(), 26); x += c->getWidth() + 8; }
             if (load.isVisible())
             {
@@ -415,6 +515,13 @@ namespace g4::ui
             const int top = 50, bh = getHeight() - top - 12;
             const int gx = 14 + 4 * 78 + 3 * 4 + 16;
             graph.setBounds (gx, top, getWidth() - 14 - gx, bh);
+            if (drives.isVisible())
+            {
+                drives.setBounds (14, top, 400, bh);
+                const int ky = top + (bh - 74) / 2;
+                for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + 400 + 18 + (int) i * 80, ky, 78, 74);
+                return;
+            }
             if (chain.isVisible())
             {
                 chain.setBounds (14, top, 620, bh);
@@ -430,34 +537,37 @@ namespace g4::ui
             const auto n = view.selected >= 0 ? view.proc.samples.name (view.selected) : juce::String();
             return n.isNotEmpty() ? n : juce::String ("drop a WAV here");
         }
-        int nameW() const { return view.selected < 0 ? 0 : (int) juce::GlyphArrangement::getStringWidth (mi (11.f), view.name (view.selected).toUpperCase()) + 4; }
+        juce::String title() const { return driveMode ? juce::String ("DRIVE ENGINE") : view.selected >= 0 ? view.name (view.selected).toUpperCase() : juce::String(); }
+        int nameW() const { return title().isEmpty() ? 0 : (int) juce::GlyphArrangement::getStringWidth (mi (11.f), title()) + 4; }
         void paint (juce::Graphics& g) override
         {
             using namespace juce;
             panel (g, getLocalBounds().toFloat());
-            if (view.selected < 0)
+            if (view.selected < 0 && ! driveMode)
             {
                 g.setFont (mi (9.f)); g.setColour (C::faint);
                 g.drawText ("SELECT A LANE", getLocalBounds(), Justification::centred, false);
                 return;
             }
-            g.setColour (view.colour (view.selected)); g.fillRoundedRectangle (14.f, 14.f, 4.f, 22.f, 2.f);
+            g.setColour (driveMode ? C::red : view.colour (view.selected)); g.fillRoundedRectangle (14.f, 14.f, 4.f, 22.f, 2.f);
             g.setFont (mi (11.f)); g.setColour (C::text);
-            g.drawText (view.name (view.selected).toUpperCase(), 28, 12, nameW() + 10, 26, Justification::centredLeft, false);
+            g.drawText (title(), 28, 12, nameW() + 10, 26, Justification::centredLeft, false);
             if (load.isVisible())
             {
                 g.setFont (ba (12.f)); g.setColour (view.proc.samples.name (view.selected).isNotEmpty() ? C::text3 : C::faint);
                 g.drawText (sampleText(), smpNameX, 12, 180, 26, Justification::centredLeft, true);
             }
         }
-        void refreshGraph() { graph.repaint(); if (chain.isVisible()) chain.repaint(); }
+        void refreshGraph() { graph.repaint(); if (chain.isVisible()) chain.repaint(); if (drives.isVisible()) drives.repaint(); }
         void showTab (int t) { tabs.selected = t; rebind(); }
     private:
-        std::vector<juce::Component*> pills() { return { &source, &noiseType, &hybA, &hybB, &root, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &pol, &track, &rev }; }
+        std::vector<juce::Component*> pills() { return { &bus, &source, &noiseType, &hybA, &hybB, &root, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &pol, &track, &rev }; }
         View& view;
         EnvGraph graph;
         ChainList chain;
-        Choice dtype;
+        DriveList drives;
+        Choice dtype, ctype, bus;
+        Toggle dvOn;
         Choice source, noiseType, hybA, hybB, root, sync, div, syncLane, pmode, key, pshape, psync;
         Toggle pol, track, rev;
         PillButton load { "LOAD", "SAMPLE|load a WAV / AIFF / FLAC into this lane (or drop a file on the lane)" };

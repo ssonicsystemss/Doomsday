@@ -35,6 +35,9 @@ namespace g4
         const juce::StringArray& pitchShapes();   // FALL / S-CURVE / SLOW START / TWO STAGE (spec V2 6.2)
         const juce::StringArray& pitchSyncs();    // FREE / LANE LENGTH / 1/16 .. 1/2 (spec V2 6.2 "synchronizacja")
         const juce::StringArray& distTypes();     // SOFT / HARD / SATURATION / WAVESHAPE / DRIVE (spec V2 7.3)
+        const juce::StringArray& busModes();      // DRIVE / DRY
+        const juce::StringArray& driveTypes();    // TUBE / SOFT / HARD / FUZZ / FOLD
+        const juce::StringArray& clipTypes();     // HARD / SOFT / FOLD
         const juce::StringArray& none();
     }
     inline constexpr int noteBase = 12;           // notes() index 0 = MIDI 12 (C0)
@@ -57,7 +60,12 @@ namespace g4
     G4_PROC (F, B, C, 9) G4_PROC (F, B, C, 10) G4_PROC (F, B, C, 11) G4_PROC (F, B, C, 12) G4_PROC (F, B, C, 13) G4_PROC (F, B, C, 14) G4_PROC (F, B, C, 15) G4_PROC (F, B, C, 16) \
     G4_PROC (F, B, C, 17) G4_PROC (F, B, C, 18) G4_PROC (F, B, C, 19) G4_PROC (F, B, C, 20) G4_PROC (F, B, C, 21) G4_PROC (F, B, C, 22) G4_PROC (F, B, C, 23) G4_PROC (F, B, C, 24) \
     G4_PROC (F, B, C, 25) G4_PROC (F, B, C, 26) G4_PROC (F, B, C, 27) G4_PROC (F, B, C, 28) G4_PROC (F, B, C, 29) G4_PROC (F, B, C, 30) G4_PROC (F, B, C, 31) G4_PROC (F, B, C, 32) \
-    G4_KPROC (F, B, C)
+    G4_KPROC (F, B, C) \
+    G4_LX (F, B, C, 1) G4_LX (F, B, C, 2) G4_LX (F, B, C, 3) G4_LX (F, B, C, 4) G4_LX (F, B, C, 5) G4_LX (F, B, C, 6) G4_LX (F, B, C, 7) G4_LX (F, B, C, 8) \
+    G4_LX (F, B, C, 9) G4_LX (F, B, C, 10) G4_LX (F, B, C, 11) G4_LX (F, B, C, 12) G4_LX (F, B, C, 13) G4_LX (F, B, C, 14) G4_LX (F, B, C, 15) G4_LX (F, B, C, 16) \
+    G4_LX (F, B, C, 17) G4_LX (F, B, C, 18) G4_LX (F, B, C, 19) G4_LX (F, B, C, 20) G4_LX (F, B, C, 21) G4_LX (F, B, C, 22) G4_LX (F, B, C, 23) G4_LX (F, B, C, 24) \
+    G4_LX (F, B, C, 25) G4_LX (F, B, C, 26) G4_LX (F, B, C, 27) G4_LX (F, B, C, 28) G4_LX (F, B, C, 29) G4_LX (F, B, C, 30) G4_LX (F, B, C, 31) G4_LX (F, B, C, 32) \
+    G4_DRV (F, B, C)
     // ---- APPEND NEW PARAMETERS BELOW - never insert above
 
     // one LANE slot (spec V2 4): GENERAL (kind / enable / mute / solo / source / level / pan / start / length / phase / polarity),
@@ -159,6 +167,48 @@ namespace g4
     B (kpClOn,    "kp_cl_on",    "Kick Clipper On",        false, FNone) \
     F (kpClCeil,  "kp_cl_ceil",  "Kick Clipper Ceiling",   Unit::Db, -30.f, 0.f, -0.3f, 0.f, FMod)
 
+    // STAGE 4 part 3 (2026-12-20, owner: "zbuduj nowe silniki"): per lane BUS (DRIVE = the lane goes through the DRIVE ENGINE with the
+    // other DRIVE lanes - distorted TOGETHER, the hardstyle / hardcore way; DRY = kept clean, beside it) + PITCH HOLD (the start pitch held
+    // before the drop: the OPS-style tok)
+#define G4_LX(F, B, C, n) \
+    C (l##n##Bus,       "l" #n "_bus",        "Lane " #n " Bus",          busModes, 0, FNone) \
+    F (l##n##PHold,     "l" #n "_pitch_hold", "Lane " #n " Pitch Hold",   Unit::Ms, 0.f, 200.f, 0.f, 30.f, FMod)
+
+    // the DRIVE ENGINE (new, stage 4 part 3): the sum of the DRIVE lanes -> IN -> PRE EQ (low shelf 120 Hz / 2 bells / high shelf 4 kHz)
+    // -> DRIVE 1 -> BETWEEN EQ (bell + low-pass) -> COMPRESSOR (slow attack: the punch survives) -> DRIVE 2 -> ASYMMETRY -> CLIP ->
+    // POST EQ (low cut / body 120 Hz / crunch bell / high shelf 8 kHz) -> OUT -> OUT CLIP. Off by default (the lanes sum as before).
+#define G4_DRV(F, B, C) \
+    B (dvOn,       "dv_on",        "Drive Engine On",          false, FNone) \
+    F (dvIn,       "dv_in",        "Drive In",                 Unit::Db, -24.f, 24.f, 0.f, 0.f, FMod) \
+    F (dvLo,       "dv_lo",        "Drive Pre Low",            Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    F (dvB1Hz,     "dv_b1_hz",     "Drive Pre Bell 1 Freq",    Unit::Hz, 40.f, 8000.f, 200.f, 400.f, FMod) \
+    F (dvB1Db,     "dv_b1_db",     "Drive Pre Bell 1 Gain",    Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    F (dvB1Q,      "dv_b1_q",      "Drive Pre Bell 1 Q",       Unit::None, 0.3f, 8.f, 1.f, 1.5f, FMod) \
+    F (dvB2Hz,     "dv_b2_hz",     "Drive Pre Bell 2 Freq",    Unit::Hz, 200.f, 12000.f, 1500.f, 1500.f, FMod) \
+    F (dvB2Db,     "dv_b2_db",     "Drive Pre Bell 2 Gain",    Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    F (dvHi,       "dv_hi",        "Drive Pre High",           Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    C (dvD1Type,   "dv_d1_type",   "Drive 1 Type",             driveTypes, 0, FNone) \
+    F (dvD1,       "dv_d1",        "Drive 1",                  Unit::Db, 0.f, 48.f, 18.f, 0.f, FMod) \
+    F (dvBtwHz,    "dv_btw_hz",    "Drive Between Freq",       Unit::Hz, 100.f, 8000.f, 800.f, 800.f, FMod) \
+    F (dvBtwDb,    "dv_btw_db",    "Drive Between Gain",       Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    F (dvLp,       "dv_lp",        "Drive Between Low-pass",   Unit::Hz, 1000.f, 20000.f, 20000.f, 5000.f, FMod) \
+    F (dvComp,     "dv_comp",      "Drive Compressor",         Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    F (dvCompAtk,  "dv_comp_atk",  "Drive Compressor Attack",  Unit::Ms, 0.1f, 100.f, 30.f, 15.f, FMod) \
+    F (dvCompRel,  "dv_comp_rel",  "Drive Compressor Release", Unit::Ms, 5.f, 500.f, 80.f, 80.f, FMod) \
+    B (dvD2On,     "dv_d2_on",     "Drive 2 On",               false, FNone) \
+    C (dvD2Type,   "dv_d2_type",   "Drive 2 Type",             driveTypes, 2, FNone) \
+    F (dvD2,       "dv_d2",        "Drive 2",                  Unit::Db, 0.f, 48.f, 18.f, 0.f, FMod) \
+    F (dvAsym,     "dv_asym",      "Drive Asymmetry",          Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod) \
+    C (dvClipType, "dv_clip_type", "Drive Clip Type",          clipTypes, 0, FNone) \
+    F (dvClip,     "dv_clip",      "Drive Clip",               Unit::Db, 0.f, 24.f, 6.f, 0.f, FMod) \
+    F (dvCut,      "dv_cut",       "Drive Post Low Cut",       Unit::Hz, 10.f, 300.f, 20.f, 40.f, FMod) \
+    F (dvBody,     "dv_body",      "Drive Post Body",          Unit::Db, -12.f, 12.f, 0.f, 0.f, FMod) \
+    F (dvCrHz,     "dv_cr_hz",     "Drive Post Crunch Freq",   Unit::Hz, 1000.f, 8000.f, 4000.f, 3000.f, FMod) \
+    F (dvCrDb,     "dv_cr_db",     "Drive Post Crunch Gain",   Unit::Db, -12.f, 12.f, 0.f, 0.f, FMod) \
+    F (dvPostHi,   "dv_post_hi",   "Drive Post High",          Unit::Db, -18.f, 18.f, 0.f, 0.f, FMod) \
+    F (dvOut,      "dv_out",       "Drive Out",                Unit::Db, -24.f, 12.f, 0.f, 0.f, FMod) \
+    B (dvOutClip,  "dv_out_clip",  "Drive Out Clip",           false, FNone)
+
     namespace P
     {
 #define G4_ENUM(e, ...) e,
@@ -212,9 +262,21 @@ namespace g4
         inline constexpr int procStride = P::l2PeqOn - P::l1PeqOn;
         static_assert (procStride == NumProcFields, "the ProcField enum must match G4_PROC");
         inline int proc (int slot, int field) { return P::l1PeqOn + slot * procStride + field; }
+        // the per-lane BUS block (stage 4 part 3)
+        enum LxField : int { Bus = 0, PHold, NumLxFields };
+        inline constexpr int lxStride = P::l2Bus - P::l1Bus;
+        static_assert (lxStride == NumLxFields, "the LxField enum must match G4_LX");
+        inline int lx (int slot, int field) { return P::l1Bus + slot * lxStride + field; }
+        enum BusValue : int { BusDrive = 0, BusDry };
         // every parameter of a slot (all blocks): i = 0 .. numAll - 1
-        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields;
-        inline int paramAt (int slot, int i) { return i < NumFields ? param (slot, i) : i < NumFields + NumSrcFields ? src (slot, i - NumFields) : proc (slot, i - NumFields - NumSrcFields); }
+        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields + NumLxFields;
+        inline int paramAt (int slot, int i)
+        {
+            if (i < NumFields) return param (slot, i);
+            if (i < NumFields + NumSrcFields) return src (slot, i - NumFields);
+            if (i < NumFields + NumSrcFields + NumProcFields) return proc (slot, i - NumFields - NumSrcFields);
+            return lx (slot, i - NumFields - NumSrcFields - NumProcFields);
+        }
         enum DistValue : int { DSoft = 0, DHard, DSat, DShape, DDrive };
         enum KindValue : int { Empty = 0, Audio, Control };
         enum SourceValue : int { Sine = 0, Tr909, Bd, Hybrid, Noise, Sample };

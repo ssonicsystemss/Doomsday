@@ -41,6 +41,7 @@ namespace g4::dsp
         {
             case 1: { const float a = 1.f + 5.f * curve, p = std::pow (u, a), q = std::pow (1.f - u, a); return 1.f - p / std::max (1.0e-9f, p + q); }   // S-CURVE
             case 2: return 1.f - std::pow (u, 1.f + 6.f * curve);                                                                                  // SLOW START (holds, then drops)
+            case 4: return 1.f - u;                                                                                                                 // LINEAR (in semitones: the OPS drop)
             case 3: return 0.6f * pitchFall (std::min (1.f, u / 0.15f), curve) + 0.4f * (1.f - u);                                              // TWO STAGE (60 % drops in the first 15 %, the rest glides straight)
             default: return pitchFall (u, curve);
         }

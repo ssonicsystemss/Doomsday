@@ -48,7 +48,8 @@ namespace g4::ui
         float uiScale = 0.75f;
         void pump() { timerCallback(); }        // (tests: one refresh now)
         void selectLane (int slot) { view.select (slot); }
-        void dockTab (int t) { dock.showTab (t); }
+        void dockTab (int t) { dock.leaveDrive(); dock.showTab (t); }
+        void dockDrive() { dock.showDrive(); }
     private:
         void timerCallback() override;
         void structureChanged();

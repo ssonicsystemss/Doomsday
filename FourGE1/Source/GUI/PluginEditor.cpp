@@ -12,7 +12,8 @@ Canvas::Canvas (G4Processor& p)
     setSize (W, H);
     setWantsKeyboardFocus (true);
     for (auto* c : std::initializer_list<Component*> { &scope, &lanes, &dock, &macros, &procPanel, &master, &save, &newKick, &gear }) addAndMakeVisible (c);
-    view.selectionChanged = [this] { dock.rebind(); lanes.repaint(); scope.repaint(); if (view.selected >= 0) lanes.ensureVisible (view.selected); };
+    procPanel.onDrive = [this] { dock.showDrive(); };
+    view.selectionChanged = [this] { dock.leaveDrive(); dock.rebind(); lanes.repaint(); scope.repaint(); if (view.selected >= 0) lanes.ensureVisible (view.selected); };
     view.structureChanged = [this] { structureChanged(); };
     newKick.onClick = [this] { proc.newKick(); structureChanged(); auto r = patch::ordered (proc.apvts); view.select (r.empty() ? -1 : r.front()); };
     save.onClick = [this]

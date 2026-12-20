@@ -528,10 +528,75 @@ int main (int argc, char** argv)
                 q.setP (pid (k, lane::AsOn), 1.f); q.setP (pid (k, lane::ClOn), 1.f);
             }
             q.setP ("kp_eq_on", 1.f); q.setP ("kp_eq_low", 4.f); q.setP ("kp_d_on", 1.f); q.setP ("kp_sat_on", 1.f); q.setP ("kp_cl_on", 1.f);
+            q.setP ("dv_on", 1.f); q.setP ("dv_d2_on", 1.f); q.setP ("dv_comp", 0.5f); q.setP ("dv_lp", 6000.f); q.setP ("dv_asym", 0.4f);
+            q.setP (def (lane::lx (patch::ordered (q.apvts)[4], lane::Bus)).id, 1.f);
         };
         G4Processor a; make (a); const auto ra = render (a, hit, 0.6, 512);
         G4Processor b; make (b); const auto rb = render (b, hit, 0.6, 37);
         check (diffDb (ra, rb) < -100.0, "PROC: the full chain sounds the same with any block size", String (diffDb (ra, rb), 0) + " dB");
+    }
+    // ======== STAGE 4 part 3: DRIVE ENGINE ========
+    {
+        // every DRIVE ENGINE control changes the sound (engine ON; drive 2 / compressor on where their knobs need it)
+        StringArray dead;
+        for (int id = P::dvOn; id <= P::dvOutClip; ++id)
+        {
+            const auto& d = def (id);
+            float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
+            auto make = [&] (G4Processor& q, float v)
+            {
+                const int k = srcLane (q, lane::Tr909, 300.f); q.setP (lid (k, "pitch_start"), 36.f); q.setP (lid (k, "level"), -12.f);
+                const int k2 = srcLane (q, lane::Noise, 40.f); q.setP (lid (k2, "level"), -18.f);
+                q.setP ("dv_on", 1.f); q.setP ("master_clip", 0.f); q.setP ("dv_d1", 6.f); q.setP ("dv_clip", 0.f);
+                if (id == P::dvD2Type || id == P::dvD2) q.setP ("dv_d2_on", 1.f);
+                if (id == P::dvD2Type) q.setP ("dv_d2", 12.f);
+                if (id == P::dvCompAtk || id == P::dvCompRel) q.setP ("dv_comp", 1.f);
+                if (id == P::dvB1Hz || id == P::dvB1Q) q.setP ("dv_b1_db", 12.f);
+                if (id == P::dvB2Hz) q.setP ("dv_b2_db", 12.f);
+                if (id == P::dvBtwHz) q.setP ("dv_btw_db", 12.f);
+                if (id == P::dvCrHz) q.setP ("dv_cr_db", 9.f);
+                if (id == P::dvOutClip) q.setP ("dv_out", 12.f);
+                if (id == P::dvClipType) q.setP ("dv_clip", 12.f);
+                q.setP (d.id, v);
+            };
+            G4Processor a; make (a, lo); const auto ra = render (a, hit, 0.4);
+            G4Processor b; make (b, hi); const auto rb = render (b, hit, 0.4);
+            if (diffDb (ra, rb) < -30.0) dead.add (d.id);
+        }
+        check (dead.isEmpty(), "DRIVE: every DRIVE ENGINE control changes the sound", dead.joinIntoString (", "));
+    }
+    {
+        // a DRY lane skips the engine (= the same as engine off); a DRIVE lane does not; lanes are distorted TOGETHER
+        auto make = [&] (G4Processor& q, bool on, int bus)
+        {
+            const int k = srcLane (q, lane::Sine, 300.f); q.setP (lid (k, "bus"), (float) bus);
+            q.setP ("dv_on", on ? 1.f : 0.f); q.setP ("dv_d1", 30.f);
+        };
+        G4Processor a; make (a, false, 1); G4Processor b; make (b, true, 1); G4Processor c; make (c, true, 0);
+        const auto ra = render (a, hit, 0.4), rb = render (b, hit, 0.4), rc = render (c, hit, 0.4);
+        // together: two lanes through the engine != each lane through it alone, summed
+        auto one = [&] (int which)
+        {
+            G4Processor q; q.setP ("dv_on", 1.f); q.setP ("dv_d1", 24.f); q.setP ("master_clip", 0.f);
+            for (int w = 0; w < 2; ++w) { const int k = srcLane (q, w == 0 ? lane::Sine : lane::Tr909, 300.f); q.setP (lid (k, "pitch_start"), w == 0 ? 0.f : 31.f); if (which >= 0 && which != w) q.setP (lid (k, "mute"), 1.f); }
+            return render (q, hit, 0.4);
+        };
+        auto both = one (-1), x0 = one (0), x1 = one (1);
+        for (int ch = 0; ch < 2; ++ch) x0.addFrom (ch, 0, x1, ch, 0, x0.getNumSamples());
+        const double dDry = diffDb (ra, rb), dDrv = diffDb (ra, rc), dTog = diffDb (both, x0);
+        check (dDry < -100.0 && dDrv > -10.0 && dTog > -15.0, "DRIVE: DRY lanes skip the engine, DRIVE lanes are distorted TOGETHER",
+               "dry " + String (dDry, 0) + " dB, drive " + String (dDrv, 0) + " dB, together vs apart " + String (dTog, 0) + " dB");
+    }
+    {
+        // PITCH HOLD keeps the start pitch, then the drop; LINEAR drops straight
+        G4Processor q; const int k = srcLane (q, lane::Sine, 300.f);
+        q.setP (lid (k, "pitch_start"), 24.f); q.setP (lid (k, "pitch_hold"), 30.f); q.setP (lid (k, "pitch_time"), 40.f); q.setP (lid (k, "pitch_shape"), 4.f);
+        const auto o = render (q, hit, 0.3);
+        const double held = pitchAt (o, 5, 20), mid = pitchAt (o, 42, 14), end = pitchAt (o, 120, 100);
+        check (std::abs (held - 220.0) < 8.0 && mid > 70.0 && mid < 170.0 && std::abs (end - 55.0) < 1.5, "PITCH: HOLD keeps the start pitch, LINEAR drops straight",
+               String (held, 0) + " Hz held, " + String (mid, 0) + " Hz mid-drop, " + String (end, 1) + " Hz end");
+        G4Processor r; const int kr = srcLane (r, lane::Sine, 300.f); r.setP (lid (kr, "pitch_start"), 24.f); r.setP (lid (kr, "pitch_shape"), 4.f);
+        check (diffDb (render (r, hit, 0.3), o) > -10.0, "PITCH: the HOLD control changes the sound");
     }
     // ---- LANE PRESETS: save a lane (+ its chain) and insert it = the same sound; a file round trip too
     {
@@ -646,6 +711,10 @@ int main (int argc, char** argv)
                 for (int t = 0; t < 40; ++t) { ed->canvas.pump(); Thread::sleep (25); }
                 auto im2 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
                 FileOutputStream o2 (outDir.getChildFile ("gui_fx.png")); o2.setPosition (0); o2.truncate(); PNGImageFormat().writeImageToStream (im2, o2);
+                p.setP ("dv_on", 1.f); p.setP ("dv_d2_on", 1.f); ed->canvas.dockDrive();
+                for (int t = 0; t < 20; ++t) { ed->canvas.pump(); Thread::sleep (25); }
+                auto im3 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
+                FileOutputStream o3 (outDir.getChildFile ("gui_drive.png")); o3.setPosition (0); o3.truncate(); PNGImageFormat().writeImageToStream (im3, o3);
             }
         }
         check (true, "GUI: the editor opens and closes (snapshot gui_kick.png)");

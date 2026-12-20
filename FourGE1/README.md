@@ -56,6 +56,13 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   Każdy lane z tych kicków jest też osobnym fabrycznym presetem lane (np. sam TAIL z GABBER).
 - Dopasowane automatycznie do starego 4GE (narzędzie `Tools/lane_fit.py`) – to przybliżenie, nie kopia 1:1. Oceniasz uszami.
 
+## DRIVE ENGINE (ETAP 4, część 3 – nowy silnik)
+- Tak jak w prawdziwych kickach hardstyle / hardcore: **lane'y z BUS = DRIVE są najpierw sumowane, a potem przesterowane RAZEM**
+  (tok, zjazd, drugi ton i szum ścierają się w jednym przesterze). Lane z BUS = DRY (np. sub) omija silnik i zostaje czysty.
+- Otwierasz go kliknięciem w kafelek **DRIVE ENGINE** w KICK PROCESSING – etapy pokazują się w dolnym panelu:
+  IN / PRE EQ → DRIVE 1 (TUBE / SOFT / HARD / FUZZ / FOLD) → BETWEEN (EQ + low-pass) → COMPRESSOR → DRIVE 2 → ASYM / CLIP → POST EQ → OUT (+ OUT CLIP).
+- Lane: przełącznik **BUS** (zakładka LANE), w PITCH nowe **HOLD** (trzyma wysoki ton przed zjazdem) i kształt **LINEAR**.
+
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
 - Makra, wersje, eksport, presety lane ze starego 4GE.

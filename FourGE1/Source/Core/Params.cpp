@@ -19,9 +19,12 @@ namespace g4
         const juce::StringArray& laneRefs()   { static const juce::StringArray a = [] { juce::StringArray s; for (int i = 1; i <= 32; ++i) s.add ("LANE " + juce::String (i)); return s; }(); return a; }
         const juce::StringArray& hybridSrcs() { static const juce::StringArray a { "SINE", "909", "BD", "NOISE", "SAW", "SQUARE" }; return a; }
         const juce::StringArray& noiseTypes() { static const juce::StringArray a { "WHITE", "PINK", "SNARE", "TONAL" }; return a; }
-        const juce::StringArray& pitchShapes(){ static const juce::StringArray a { "FALL", "S-CURVE", "SLOW START", "TWO STAGE" }; return a; }
+        const juce::StringArray& pitchShapes(){ static const juce::StringArray a { "FALL", "S-CURVE", "SLOW START", "TWO STAGE", "LINEAR" }; return a; }
         const juce::StringArray& pitchSyncs() { static const juce::StringArray a { "FREE", "LANE LENGTH", "1/16", "1/8", "1/4", "1/2" }; return a; }
         const juce::StringArray& distTypes()  { static const juce::StringArray a { "SOFT CLIP", "HARD CLIP", "SATURATION", "WAVESHAPE", "DRIVE" }; return a; }
+        const juce::StringArray& busModes()   { static const juce::StringArray a { "DRIVE", "DRY" }; return a; }
+        const juce::StringArray& driveTypes() { static const juce::StringArray a { "TUBE", "SOFT", "HARD", "FUZZ", "FOLD" }; return a; }
+        const juce::StringArray& clipTypes()  { static const juce::StringArray a { "HARD", "SOFT", "FOLD" }; return a; }
         const juce::StringArray& none()       { static const juce::StringArray a; return a; }
     }
 

@@ -35,11 +35,15 @@ G4Processor::G4Processor()
 {
     for (int i = 0; i < P::count; ++i) ptr[(size_t) i] = apvts.getRawParameterValue (def (i).id);
     frame = Frame::defaults();
+    apvts.state.addListener (this);
+    rebuildMods();
 }
+G4Processor::~G4Processor() { apvts.state.removeListener (this); }
 
 void G4Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
+    runner = {};
     setLatencySamples (engine.latency());
 }
 
@@ -47,24 +51,37 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals nd;
     for (size_t i = 0; i < ptr.size(); ++i) frame.v[i] = ptr[i]->load (std::memory_order_relaxed);
-    double bpm = frame[P::tempoLocal];
-    if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) if (auto b = pos->getBpm()) bpm = *b;
+    double bpm = frame[P::tempoLocal], ppq = 0.0; bool playing = false;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm()) bpm = *b;
+            if (auto q = pos->getPpqPosition()) { ppq = *q; playing = pos->getIsPlaying(); }
+        }
     engine.setTempo (bpm);
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, buffer.getNumSamples());
     for (int k = 0; k < lane::numSlots; ++k) engine.samples[(size_t) k] = samples.audio (k);
     const int shift = keyShift.load (std::memory_order_relaxed);
+    // the LFOs (Runner) step the parameters every 32 samples around the engine calls
+    const auto* ms = mods.audio();
+    const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    auto render = [&] (int from, int n)
+    {
+        runner.run (frame, ms, fs, bpm, ppq + from / fs * bpm / 60.0, playing, from, n,
+                    [&] (const Frame& f, int s, int len) { engine.process (f, buffer, s, len); });
+    };
     int pos = 0;
     for (const auto meta : midi)                                       // split the block at every note (sample-accurate hits)
     {
         const int at = jlimit (0, buffer.getNumSamples(), meta.samplePosition);
-        if (at > pos) { engine.process (frame, buffer, pos, at - pos); pos = at; }
+        if (at > pos) { render (pos, at - pos); pos = at; }
         const auto m = meta.getMessage();
         const int note = jlimit (0, 127, m.getNoteNumber() - shift);
-        if (m.isNoteOn()) engine.noteOn (note, m.getFloatVelocity());
+        if (m.isNoteOn()) { engine.noteOn (note, m.getFloatVelocity()); runner.hit(); }
         else if (m.isNoteOff()) engine.noteOff (note);
         else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();
     }
-    if (pos < buffer.getNumSamples()) engine.process (frame, buffer, pos, buffer.getNumSamples() - pos);
+    if (pos < buffer.getNumSamples()) render (pos, buffer.getNumSamples() - pos);
     for (int c = 0; c < 2; ++c)
     {
         const float m = buffer.getMagnitude (c, 0, buffer.getNumSamples());
@@ -101,6 +118,7 @@ void G4Processor::restoreState (const ValueTree& in)
     samples.fromTree (t.getChildWithName ("SAMPLES"));
     t.removeChild (t.getChildWithName ("SAMPLES"), nullptr);
     apvts.replaceState (t);
+    rebuildMods();
     undo.clearUndoHistory();
 }
 

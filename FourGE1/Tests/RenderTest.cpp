@@ -98,6 +98,20 @@ int main (int argc, char** argv)
             q.setP ("kp_sat_on", 1.f); q.setP ("kp_sat", 0.3f); q.setP ("kp_cl_on", 1.f); q.setP ("kp_cl_ceil", -1.f);
             save ("00b_NEW_KICK_PROCESSED", q);
         }
+        {   // NEW KICK + LFOs: TAIL DISTORTION DRIVE (SAW DOWN, 1/16, BPM SYNC) + TAIL TUNE (SINE 1/8, a light wobble)
+            G4Processor q; q.newKick();
+            const int tail = patch::ordered (q.apvts)[2];
+            auto lf = [&] (const String& id, float amount, int shape, int div)
+            {
+                auto t = mods::makeDefault (mods::indexOf (id));
+                t.setProperty ("amount", amount, nullptr); t.setProperty ("sync", true, nullptr); t.setProperty ("div", div, nullptr);
+                t.setProperty ("points", mods::toText (g4::dsp::mod::preset (shape)), nullptr);
+                mods::add (q.apvts, t, nullptr);
+            };
+            lf (def (lane::proc (tail, lane::D1Drive)).id, 0.4f, g4::dsp::mod::ShSawDown, 6);
+            lf (lid (tail, "tune"), 0.03f, g4::dsp::mod::ShSine, 5);
+            save ("00c_NEW_KICK_LFO", q);
+        }
         const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };
         for (int i = 0; i < 5; ++i)
@@ -514,6 +528,97 @@ int main (int argc, char** argv)
         const double d = diffDb (render (a, hit, 0.6), render (b, hit, 0.6));
         check (kb >= 0 && d < -100.0 && patch::name (b.apvts, kb) == "TAIL", "LANE PRESET: save -> file -> insert = the same lane (sound, name)", String (d, 0) + " dB");
     }
+    // ======== LFO MODULATION (owner spec FourGE/LFO_MODULATION.md) ========
+    auto addLfo = [] (G4Processor& q, const String& id, float amount, float rate, int shape, bool retrig = true, float delayMs = 0.f, bool sync = false, int div = 5)
+    {
+        auto t = mods::makeDefault (mods::indexOf (id));
+        t.setProperty ("amount", amount, nullptr); t.setProperty ("rate", rate, nullptr); t.setProperty ("retrig", retrig, nullptr);
+        t.setProperty ("delay", delayMs, nullptr); t.setProperty ("sync", sync, nullptr); t.setProperty ("div", div, nullptr);
+        t.setProperty ("points", mods::toText (g4::dsp::mod::preset (shape)), nullptr);
+        q.step ("Assign LFO"); mods::add (q.apvts, t, &q.undo);
+        return t;
+    };
+    {
+        // a SQUARE LFO (10 Hz, -100 %) on the lane VOLUME: on / off every 50 ms; amount 0 = no change at all
+        auto make = [&] (G4Processor& q, float amount) { const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_start"), 0.f); addLfo (q, lid (k, "level"), amount, 10.f, g4::dsp::mod::ShSquare); };
+        G4Processor a; srcLane (a, lane::Sine, 400.f); a.setP (lid (0, "pitch_start"), 0.f);
+        G4Processor b; make (b, 0.f);
+        G4Processor c; make (c, -1.f);
+        const auto ra = render (a, hit, 0.4), rb = render (b, hit, 0.4), rc = render (c, hit, 0.4);
+        // (the square = +1 for 50 ms then -1; AMOUNT -100 % turns it upside down: first silent, then the knob at its top)
+        const double first = rms (rc, 10, 30), second = rms (rc, 60, 30), ref = rms (ra, 60, 30);
+        check (diffDb (ra, rb) < -100.0 && first < 0.05 * ref && second > 0.99 * ref && ref > 0.1,
+               "LFO: SQUARE on VOLUME switches the lane off / up every 50 ms; AMOUNT 0 = no change",
+               "first half " + String (first, 4) + ", second half " + String (second, 3) + " (no LFO " + String (ref, 3) + ")");
+    }
+    {
+        // RETRIG: every kick the same; FREE (no retrig): the LFO runs on, two kicks differ. DELAY: nothing for the first 100 ms
+        const Events two { { 0, MidiMessage::noteOn (1, 57, 1.f) }, { (int) (0.5 * SR), MidiMessage::noteOn (1, 57, 1.f) } };
+        auto make = [&] (G4Processor& q, bool retrig, float delayMs) { const int k = srcLane (q, lane::Saw, 300.f); addLfo (q, lid (k, "tune"), 0.3f, 7.3f, g4::dsp::mod::ShSine, retrig, delayMs); };
+        auto halves = [&] (const AudioBuffer<float>& r) { AudioBuffer<float> h1 (2, (int) (0.3 * SR)), h2 (2, (int) (0.3 * SR)); for (int c = 0; c < 2; ++c) { h1.copyFrom (c, 0, r, c, 0, h1.getNumSamples()); h2.copyFrom (c, 0, r, c, (int) (0.5 * SR), h2.getNumSamples()); } return diffDb (h1, h2); };
+        G4Processor a; make (a, true, 0.f); G4Processor b; make (b, false, 0.f);
+        const double dRe = halves (render (a, two, 0.9)), dFree = halves (render (b, two, 0.9));
+        G4Processor c; make (c, true, 100.f); G4Processor d; srcLane (d, lane::Saw, 300.f);
+        const auto rc = render (c, hit, 0.3), rd = render (d, hit, 0.3);
+        AudioBuffer<float> c1 (2, (int) (0.09 * SR)), d1 (2, (int) (0.09 * SR));
+        for (int ch = 0; ch < 2; ++ch) { c1.copyFrom (ch, 0, rc, ch, 0, c1.getNumSamples()); d1.copyFrom (ch, 0, rd, ch, 0, d1.getNumSamples()); }
+        check (dRe < -60.0 && dFree > -20.0 && diffDb (c1, d1) < -100.0 && diffDb (rc, rd) > -20.0, "LFO: RETRIG = every kick the same, FREE runs on, DELAY holds it off",
+               "retrig " + String (dRe, 0) + " dB, free " + String (dFree, 0) + " dB, delay first 90 ms " + String (diffDb (c1, d1), 0) + " dB");
+    }
+    {
+        // the pitch really moves: TUNE +/- (square, +100 %) -> high, then low
+        G4Processor q; const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_start"), 0.f); q.setP (lid (k, "tune"), 12.f);
+        addLfo (q, lid (k, "tune"), 0.125f, 5.f, g4::dsp::mod::ShSquare);      // (TUNE +12 st, 12.5 % of 96 st = 12 st up, then 12 st down)
+        const auto o = render (q, hit, 0.4);
+        const double hi = pitchAt (o, 20, 60), lo = pitchAt (o, 120, 60);
+        check (std::abs (hi - 220.0) < 6.0 && std::abs (lo - 55.0) < 2.0, "LFO: on TUNE the pitch jumps an octave up / down", String (hi, 1) + " / " + String (lo, 1) + " Hz");
+    }
+    {
+        // any knob: lane FX, KICK PROCESSING, MASTER; BPM SYNC; any block size; the KICK PREVIEW hears it too
+        auto base = [&] (G4Processor& q) { q.newKick(); q.setP ("kp_d_on", 1.f); q.setP ("kp_eq_on", 1.f); q.setP (pid (patch::ordered (q.apvts)[1], lane::D1On), 1.f); };
+        G4Processor a; base (a);
+        StringArray dead;
+        const String ids[] { pid (patch::ordered (a.apvts)[1], lane::D1Drive), "kp_d_drive", "kp_eq_low", "master_gain", lid (patch::ordered (a.apvts)[2], "decay") };
+        const auto ra = render (a, hit, 0.6);
+        for (auto& id : ids) { G4Processor q; base (q); addLfo (q, id, 0.6f, 9.f, g4::dsp::mod::ShTriangle); if (diffDb (render (q, hit, 0.6), ra) < -40.0) dead.add (id); }
+        G4Processor s1; base (s1); addLfo (s1, "kp_d_drive", 0.6f, 1.f, g4::dsp::mod::ShSawUp, true, 0.f, true, 6);
+        G4Processor s2; base (s2); addLfo (s2, "kp_d_drive", 0.6f, 1.f, g4::dsp::mod::ShSawUp, true, 0.f, true, 3);
+        const double dSync = diffDb (render (s1, hit, 0.6), render (s2, hit, 0.6));
+        G4Processor b1; base (b1); addLfo (b1, "kp_d_drive", 0.6f, 9.f, g4::dsp::mod::ShTriangle);
+        G4Processor b2; base (b2); addLfo (b2, "kp_d_drive", 0.6f, 9.f, g4::dsp::mod::ShTriangle);
+        const double dBlk = diffDb (render (b1, hit, 0.6, 512), render (b2, hit, 0.6, 61));
+        Frame f; for (int i = 0; i < P::count; ++i) f.v[(size_t) i] = patch::getParam (b1.apvts, i);
+        const auto pNo = preview::render (f, 26), pYes = preview::render (f, 26, {}, 48000.0, b1.mods.shared());
+        float dv = 0.f; for (size_t i = 0; i < pNo.hi.size(); ++i) dv = std::max (dv, std::abs (pNo.hi[i] - pYes.hi[i]));
+        check (dead.isEmpty() && dSync > -20.0 && dBlk < -100.0 && dv > 0.01f, "LFO: works on lane FX / KICK PROCESSING / MASTER / AMP knobs, BPM SYNC, any block size, in the PREVIEW",
+               (dead.isEmpty() ? String() : "dead: " + dead.joinIntoString (", ") + "  ") + "sync 1/16 vs 1/2 " + String (dSync, 0) + " dB, block " + String (dBlk, 0) + " dB, preview " + String (dv, 3));
+    }
+    {
+        // two LFOs on one knob (own AMOUNT each); undo removes an assignment; delete / duplicate a lane takes its LFOs along;
+        // saved in the project; a lane preset carries them
+        G4Processor q; q.newKick();
+        const auto o = patch::ordered (q.apvts);
+        addLfo (q, lid (o[2], "level"), 0.3f, 3.f, g4::dsp::mod::ShSine); addLfo (q, lid (o[2], "level"), -0.2f, 11.f, g4::dsp::mod::ShSawDown);
+        const bool two = mods::count (q.apvts, mods::indexOf (lid (o[2], "level"))) == 2 && q.mods.audio() != nullptr && q.mods.audio()->lfos.size() == 2;
+        q.undo.undo();
+        const bool undone = mods::count (q.apvts, mods::indexOf (lid (o[2], "level"))) == 1 && q.mods.audio()->lfos.size() == 1;
+        const int d = q.laneDuplicate (o[2]);
+        const bool dup = d >= 0 && mods::count (q.apvts, mods::indexOf (lid (d, "level"))) == 1;
+        MemoryBlock mb; q.getStateInformation (mb);
+        G4Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        const bool saved = mods::count (r.apvts, mods::indexOf (lid (o[2], "level"))) == 1 && r.mods.audio()->lfos.size() == 2
+                        && diffDb (render (q, hit, 0.6), render (r, hit, 0.6)) < -100.0;
+        const auto t = lanepresets::capture (q.apvts, o[2]);
+        G4Processor s; const int ks = s.laneInsertPreset (t);
+        const bool preset = ks >= 0 && mods::count (s.apvts, mods::indexOf (lid (ks, "level"))) == 1;
+        q.laneRemove (d);
+        const bool gone = mods::count (q.apvts, mods::indexOf (lid (d, "level"))) == 0 && q.mods.audio()->lfos.size() == 1;
+        q.newKick();
+        const bool fresh = q.mods.audio()->lfos.empty();
+        check (two && undone && dup && saved && preset && gone && fresh, "LFO: 2 on one knob, undo, duplicate / delete lane, saved in the project, in lane presets, NEW KICK starts clean",
+               String ((int) two) + String ((int) undone) + String ((int) dup) + String ((int) saved) + String ((int) preset) + String ((int) gone) + String ((int) fresh));
+    }
+
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
         G4Processor p; const int a = p.laneAdd (lane::Audio, lane::Sine, "SUB"); p.setP (lid (a, "level"), -6.f); p.laneAdd (lane::Audio, lane::Sine, "TAIL"); p.laneMove (1, 0);
@@ -564,6 +669,7 @@ int main (int argc, char** argv)
             if (i < 2) continue;
             auto* ed = dynamic_cast<G4Editor*> (e.get());
             ed->setSize (ui::Canvas::W, ui::Canvas::H);
+            addLfo (p, lid (patch::ordered (p.apvts)[2], "tune"), 0.1f, 6.f, g4::dsp::mod::ShSine);
             ed->canvas.selectLane (patch::ordered (p.apvts)[2]);
             for (int t = 0; t < 120; ++t) { ed->canvas.pump(); Thread::sleep (25); }
             ed->canvas.pump();
@@ -578,6 +684,11 @@ int main (int argc, char** argv)
                 auto im2 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
                 FileOutputStream o2 (outDir.getChildFile ("gui_fx.png")); o2.setPosition (0); o2.truncate(); PNGImageFormat().writeImageToStream (im2, o2);
             }
+        }
+        {   // the LFO EDITOR (snapshot gui_lfo.png)
+            ui::LfoEditor le (p, mods::indexOf (lid (patch::ordered (p.apvts)[2], "tune")));
+            auto im = le.createComponentSnapshot (le.getLocalBounds(), true, 2.f);
+            FileOutputStream o3 (outDir.getChildFile ("gui_lfo.png")); o3.setPosition (0); o3.truncate(); PNGImageFormat().writeImageToStream (im, o3);
         }
         check (true, "GUI: the editor opens and closes (snapshot gui_kick.png)");
     }

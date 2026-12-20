@@ -397,12 +397,12 @@ namespace g4::ui
             if (chain.isVisible())
             {
                 chain.setBounds (14, top, 620, bh);
-                const int ky = top + (bh - 74) / 2;
-                for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + 620 + 24 + (int) i * 82, ky, 78, 74);
+                const int ky = top + (bh - 86) / 2;
+                for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + 620 + 24 + (int) i * 82, ky, 78, 86);
                 return;
             }
-            const int gy = top + (bh - (2 * 74 + 10)) / 2;
-            for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + (int) (i % 4) * 82, gy + (int) (i / 4) * 84, 78, 74);
+            const int gy = top + (bh - (2 * 86 + 4)) / 2;
+            for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + (int) (i % 4) * 82, gy + (int) (i / 4) * 90, 78, 86);
         }
         juce::String sampleText() const
         {

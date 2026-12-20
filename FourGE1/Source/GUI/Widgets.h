@@ -6,6 +6,7 @@
 // =====================================================================
 #include "../PluginProcessor.h"
 #include "Look.h"
+#include "LfoEditor.h"
 
 namespace g4::ui
 {
@@ -38,7 +39,8 @@ namespace g4::ui
         std::unique_ptr<juce::ParameterAttachment> att;
     };
 
-    // KNOB: drag up / down (Shift = fine), double-click = default, wheel = small steps
+    // KNOB: drag up / down (Shift = fine), double-click = default, wheel = small steps; right-click = the LFO editor, the blue LFO
+    // tag under the name (= the knob has LFOs) opens it too (owner spec FourGE/LFO_MODULATION.md)
     class Knob : public juce::Component, public juce::SettableTooltipClient, public Bound
     {
     public:
@@ -46,7 +48,7 @@ namespace g4::ui
         void set (int index, const juce::String& lbl, juce::Colour c, const juce::String& tip, bool bip = false)
         {
             label = lbl; colour = c; bipolar = bip;
-            setTooltip (index >= 0 ? tipOf (index, tip) : juce::String());
+            setTooltip (index >= 0 ? tipOf (index, tip + (mods::modulatable (index) ? juce::String ("  (right-click = LFO)") : juce::String())) : juce::String());
             bind (index, [this] { repaint(); });
             repaint();
         }
@@ -60,16 +62,40 @@ namespace g4::ui
             g.drawText (formatValue (def (id), real()), Rectangle<float> (0.f, (float) knobSize + 1.f, b.getWidth(), 15.f), Justification::centred, false);
             g.setFont (ba (10.f)); g.setColour (C::dim);
             g.drawText (label, Rectangle<float> (0.f, (float) knobSize + 15.f, b.getWidth(), 13.f), Justification::centred, false);
+            if (const int n = mods::count (proc.apvts, id); n > 0)
+            {
+                const auto t = tagArea();
+                g.setColour (C::lfo.withAlpha (isMouseOver() ? 0.25f : 0.14f)); g.fillRoundedRectangle (t, 3.f);
+                g.setFont (mi (7.f)); g.setColour (C::lfo);
+                g.drawText (n > 1 ? "LFO " + juce::String (n) : juce::String ("LFO"), t, Justification::centred, false);
+            }
         }
-        void mouseDown (const juce::MouseEvent& e) override { if (id < 0) return; startN = norm(); fine = e.mods.isShiftDown(); dragY0 = 0; begin(); }
+        juce::Rectangle<float> tagArea() const { return juce::Rectangle<float> (34.f, 12.f).withCentre ({ getWidth() * 0.5f, (float) knobSize + 35.f }); }
+        void openLfo()
+        {
+            if (! mods::modulatable (id)) return;
+            auto ed = std::make_unique<LfoEditor> (proc, id);
+            juce::Component::SafePointer<Knob> safe (this);
+            ed->changed = [safe] { if (safe != nullptr) safe->repaint(); };
+            juce::CallOutBox::launchAsynchronously (std::move (ed), getScreenBounds(), nullptr);
+        }
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            dragging = false;
+            if (id < 0) return;
+            if (e.mods.isPopupMenu() || (mods::count (proc.apvts, id) > 0 && tagArea().expanded (2.f).contains (e.position))) { openLfo(); return; }
+            dragging = true; startN = norm(); fine = e.mods.isShiftDown(); dragY0 = 0; begin();
+        }
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
         void mouseDrag (const juce::MouseEvent& e) override
         {
-            if (id < 0) return;
+            if (id < 0 || ! dragging) return;
             const float sens = e.mods.isShiftDown() ? 1200.f : 220.f;
             if (e.mods.isShiftDown() != fine) { fine = e.mods.isShiftDown(); startN = norm(); dragY0 = e.getDistanceFromDragStartY(); }
             setNorm (startN - (float) (e.getDistanceFromDragStartY() - dragY0) / sens);
         }
-        void mouseUp (const juce::MouseEvent&) override { if (id >= 0) end(); }
+        void mouseUp (const juce::MouseEvent&) override { if (id >= 0 && dragging) end(); dragging = false; }
         void mouseDoubleClick (const juce::MouseEvent&) override { if (id >= 0) setOnce (def (id).def); }
         void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
         {
@@ -78,7 +104,7 @@ namespace g4::ui
         }
         int knobSize;
     private:
-        juce::String label; juce::Colour colour { C::red }; bool bipolar = false, fine = false; float startN = 0.f; int dragY0 = 0;
+        juce::String label; juce::Colour colour { C::red }; bool bipolar = false, fine = false, dragging = false; float startN = 0.f; int dragY0 = 0;
     };
 
     // CHOICE: a pill "<prefix> VALUE v" -> the list

@@ -72,7 +72,7 @@ namespace g4::ui
                    gear { "SET", false, "SETTINGS|the keyboard octave, undo / redo" };
         std::unique_ptr<juce::FileChooser> chooser;
         juce::String sig, info, shownPreset, dockSig;
-        int smpChanges = -1;
+        int smpChanges = -1, modVersion = -1;
         std::vector<float> lastFrame;
         float meter[2] {};
     };

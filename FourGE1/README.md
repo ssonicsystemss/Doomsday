@@ -53,9 +53,19 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   - Prawy klik na lane → **Save as lane preset...** (pliki `.4gl` w folderze `Lane Presets`).
   - **+ ADD LANE** otwiera menu: nowy lane z wybranym generatorem albo **My lane presets**.
 
+## LFO (modulacja)
+- **Prawy klik na dowolnej gałce** → edytor LFO. Rysujesz przebieg (przeciągasz punkty, dwuklik = dodaj / usuń punkt,
+  prawy klik na punkcie = usuń, małe kółka między punktami = krzywizna) albo bierzesz gotowy: SINE / TRI / SAW DOWN / SAW UP / SQUARE.
+- **RATE** (Hz albo podział taktu przy **BPM SYNC**), **AMOUNT** (−100 … +100 % zakresu gałki), **PHASE**, **DELAY**
+  (ile ms po uderzeniu LFO czeka), **RETRIG** (każdy kick zaczyna LFO od początku; wyłączone = LFO leci dalej).
+- **ASSIGN** zatwierdza – pod nazwą gałki pojawia się niebieski napis **LFO** (przy kilku: **LFO 2** …). Klik w napis otwiera edytor.
+  W edytorze zakładki LFO 1 / LFO 2 / **+** (kolejne LFO na tej samej gałce, każde z własnym AMOUNT), **REMOVE** usuwa.
+- Działa na każdej gałce: generator, PITCH, AMP, FX lane'a, KICK PROCESSING, MASTER. Podgląd fali pokazuje modulację.
+- LFO zapisuje się w projekcie i presecie, przechodzi z lane'em przy duplikowaniu / presetach lane, Ctrl+Z cofa.
+
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- **Modulacje** (obwiednie / LFO na dowolną gałkę) – następny krok. Makra, wersje, eksport.
+- ENV jako źródło modulacji (obok LFO), makra (gałki MACROS są jeszcze martwe), wersje, eksport.
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

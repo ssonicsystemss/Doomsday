@@ -14,7 +14,7 @@ namespace g4::ui
         inline const juce::Colour ground { 0xff0e0f11 }, header { 0xff131417 }, panel { 0xff16171a }, line { 0xff212328 }, rowLine { 0xff1c1e22 },
             control { 0xff1e2024 }, controlEdge { 0xff2a2d33 }, cap { 0xff202226 }, capEdge { 0xff2c2f35 }, track { 0xff26292e }, graph { 0xff0f1012 },
             meter { 0xff0b0c0e }, sel { 0xff1b1c20 }, text { 0xffe6e8eb }, text2 { 0xffc9cdd2 }, text3 { 0xffa9aeb5 }, dim { 0xff8b9098 },
-            mute { 0xff7e838b }, faint { 0xff5e636b }, ghost { 0xff4e535b }, red { 0xffe33135 }, amber { 0xffe6a23c };
+            mute { 0xff7e838b }, faint { 0xff5e636b }, ghost { 0xff4e535b }, red { 0xffe33135 }, amber { 0xffe6a23c }, lfo { 0xff3d9bff };   // (lfo = the blue LFO tag, owner spec)
     }
 
     // lane colours: the owner's part colours first, then more for lanes 6..32

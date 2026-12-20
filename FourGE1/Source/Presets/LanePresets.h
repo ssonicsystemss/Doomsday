@@ -6,7 +6,7 @@
 //  Files: ".4gl" (XML) in the user folder "Lane Presets".
 //  Message thread only (never the audio thread). No DSP, no GUI.
 // =====================================================================
-#include "Patch.h"
+#include "Mods.h"
 
 namespace g4::lanepresets
 {
@@ -39,6 +39,7 @@ namespace g4::lanepresets
             const float v = patch::getParam (s, id);
             if (v != def (id).def) t.setProperty (juce::Identifier (field (slot, i)), v, nullptr);   // (only what differs: old files survive new fields)
         }
+        for (auto& m : mods::ofSlot (s, slot)) t.appendChild (m, nullptr);                         // the lane's LFOs travel with it
         return t;
     }
     // INSERT: a new AUDIO lane in the first free slot with the preset's values (one undo step - the caller starts it). -1 = full.
@@ -54,6 +55,8 @@ namespace g4::lanepresets
             if (t.hasProperty (f)) patch::setParam (s, lane::paramAt (k, i), (float) t.getProperty (f), um);
         }
         if (t.hasProperty ("colour")) patch::setColour (s, k, (uint32_t) t.getProperty ("colour").toString().getHexValue64(), um);
+        mods::removeSlot (s, k, um);
+        for (auto c : t) if (c.hasType (mods::tLfo)) mods::addToSlot (s, k, c, um);
         return k;
     }
     inline bool save (const juce::ValueTree& t, const juce::File& f) { auto x = t.createXml(); return x != nullptr && x->writeTo (f.withFileExtension (ext())); }

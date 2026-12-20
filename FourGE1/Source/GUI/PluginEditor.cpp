@@ -77,12 +77,13 @@ void Canvas::timerCallback()
     String s2; for (int k : ordered) s2 << k << ':' << patch::name (proc.apvts, k) << ':' << (int64) patch::colour (proc.apvts, k) << ';';
     if (s2 != sig) structureChanged();
     if (lastFrame.size() != (size_t) P::count || std::memcmp (lastFrame.data(), f.v.data(), sizeof (float) * (size_t) P::count) != 0
-        || smpChanges != proc.samples.changes())
+        || smpChanges != proc.samples.changes() || modVersion != proc.mods.version.load())
     {
         lastFrame.assign (f.v.begin(), f.v.end());
         smpChanges = proc.samples.changes();
+        modVersion = proc.mods.version.load();
         view.frame = f;
-        proc.previewer.request (f, 26, proc.samples.all());                  // D1 - the owner's kick note (2026-12-04)
+        proc.previewer.request (f, 26, proc.samples.all(), proc.mods.shared());                  // D1 - the owner's kick note (2026-12-04)
         if (dock.layoutSig() != dockSig) { dockSig = dock.layoutSig(); dock.rebind(); }
         scope.repaint(); lanes.repaint(); dock.refreshGraph(); dock.repaint(); procPanel.repaint();
     }

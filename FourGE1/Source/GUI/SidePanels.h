@@ -48,13 +48,13 @@ namespace g4::ui
                 default: d = { { P::kpClCeil, "CEILING", "the highest peak of the whole kick", false } };
             }
             for (auto& x : d) { auto k = std::make_unique<Knob> (v.proc, 44); k->set (x.id, x.l, C::red, x.t, x.bip); addAndMakeVisible (*k); knobs.push_back (std::move (k)); }
-            setSize (juce::jmax (180, 16 + (int) knobs.size() * 82), type.isVisible() ? 128 : 96);
+            setSize (juce::jmax (180, 16 + (int) knobs.size() * 82), type.isVisible() ? 140 : 108);
         }
         void resized() override
         {
             int y = 10;
             if (type.isVisible()) { type.setBounds (12, 10, type.preferredWidth(), 26); y = 44; }
-            for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (8 + (int) i * 82, y, 78, 74);
+            for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (8 + (int) i * 82, y, 78, 86);
         }
     private:
         View& view;
@@ -138,12 +138,12 @@ namespace g4::ui
         }
         void resized() override
         {
-            out.setBounds (8, 34, 64, 76); vel.setBounds (72, 34, 64, 76); bpm.setBounds (136, 34, 64, 76);
+            out.setBounds (8, 34, 64, 88); vel.setBounds (72, 34, 64, 88); bpm.setBounds (136, 34, 64, 88);
             clip.setBounds (getWidth() - 14 - 52, 40, 52, 22);
         }
         void setMeters (float l, float r) { lvl[0] = l; lvl[1] = r; repaint (meterArea().toNearestInt().expanded (2)); }
-        juce::Rectangle<float> meterArea() const { return { 14.f, 118.f, (float) getWidth() - 28.f, 18.f }; }
-        juce::Rectangle<float> specArea() const { return { 14.f, 146.f, (float) getWidth() - 28.f, (float) getHeight() - 146.f - 64.f }; }
+        juce::Rectangle<float> meterArea() const { return { 14.f, 126.f, (float) getWidth() - 28.f, 18.f }; }
+        juce::Rectangle<float> specArea() const { return { 14.f, 152.f, (float) getWidth() - 28.f, (float) getHeight() - 152.f - 64.f }; }
         juce::String getTooltip() override
         {
             const auto p = getMouseXYRelative().toFloat();

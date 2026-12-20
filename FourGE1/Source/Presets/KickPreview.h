@@ -5,6 +5,7 @@
 //  lane blocks' mini waveforms, the spectrum and the numbers (LUFS of the hit, peak, length). No GUI, no files.
 // =====================================================================
 #include "../DSP/Engine.h"
+#include "../DSP/Mod/Lfo.h"
 #include <juce_dsp/juce_dsp.h>
 #include <vector>
 
@@ -26,8 +27,10 @@ namespace g4::preview
 
     // one hit (velocity 1, note-off after one beat of the local BPM) -> mono mix (out) + the peak of L / R
     using SampleSet = std::array<std::shared_ptr<const dsp::SampleData>, lane::numSlots>;
-    inline float renderHit (const Frame& f, int note, double fs, std::vector<float>& out, int maxN, const SampleSet& smp)
+    using ModPtr = std::shared_ptr<const dsp::mod::ModSet>;
+    inline float renderHit (const Frame& f, int note, double fs, std::vector<float>& out, int maxN, const SampleSet& smp, const ModPtr& mods = {})
     {
+        dsp::mod::Runner runner; runner.hit();
         dsp::Engine e; e.prepare (fs, 512); e.setTempo (f[P::tempoLocal]);
         for (size_t k = 0; k < smp.size(); ++k) e.samples[k] = smp[k].get();
         const int lat = e.latency(), total = maxN + lat;
@@ -41,7 +44,7 @@ namespace g4::preview
             int n = std::min (512, total - pos);
             if (pos < offAt && pos + n > offAt) n = offAt - pos;
             if (pos == offAt) e.noteOff (note);
-            e.process (f, buf, 0, n);
+            runner.run (f, mods.get(), fs, f[P::tempoLocal], 0.0, false, 0, n, [&] (const Frame& mf, int s, int len) { e.process (mf, buf, s, len); });
             for (int i = 0; i < n; ++i)
             {
                 const int j = pos + i - lat;
@@ -71,12 +74,12 @@ namespace g4::preview
         return ms > 1.0e-12 ? (float) (-0.691 + 10.0 * std::log10 (ms)) : -70.f;
     }
 
-    inline Result render (const Frame& base, int note, const SampleSet& smp = {}, double fs = 48000.0)
+    inline Result render (const Frame& base, int note, const SampleSet& smp = {}, double fs = 48000.0, const ModPtr& mods = {})
     {
         Result r;
         const int maxN = (int) (fs * 2.0);
         std::vector<float> mix;
-        const float pk = renderHit (base, note, fs, mix, maxN, smp);
+        const float pk = renderHit (base, note, fs, mix, maxN, smp, mods);
         r.peakDb = pk > 1.0e-6f ? juce::Decibels::gainToDecibels (pk) : -100.f;
         int last = -1;
         for (int i = maxN - 1; i >= 0; --i) if (std::abs (mix[(size_t) i]) > 0.001f) { last = i; break; }
@@ -105,7 +108,7 @@ namespace g4::preview
             Frame f = base;
             for (int j = 0; j < lane::numSlots; ++j) f[lane::param (j, lane::Solo)] = 0.f;
             f[lane::param (k, lane::Solo)] = 1.f; f[lane::param (k, lane::Mute)] = 0.f; f[lane::param (k, lane::Enable)] = 1.f;
-            renderHit (f, note, fs, one, viewN, smp);
+            renderHit (f, note, fs, one, viewN, smp, mods);
             auto& v = r.lanePk[(size_t) k];
             v.assign (cols, 0.f);
             const bool audible = base.on (lane::param (k, lane::Enable)) && ! base.on (lane::param (k, lane::Mute)) && (! anySolo || base.on (lane::param (k, lane::Solo)));
@@ -145,9 +148,9 @@ namespace g4::preview
     public:
         Worker() : juce::Thread ("4GE kick preview") {}
         ~Worker() override { stopThread (3000); }
-        void request (const Frame& f, int note, const SampleSet& smp = {})
+        void request (const Frame& f, int note, const SampleSet& smp = {}, const ModPtr& mods = {})
         {
-            { const juce::ScopedLock sl (lock); pending = f; pendingNote = note; pendingSmp = smp; hasPending = true; ++asked; }
+            { const juce::ScopedLock sl (lock); pending = f; pendingNote = note; pendingSmp = smp; pendingMods = mods; hasPending = true; ++asked; }
             if (! isThreadRunning()) startThread (juce::Thread::Priority::low);
             notify();
         }
@@ -163,16 +166,16 @@ namespace g4::preview
         {
             while (! threadShouldExit())
             {
-                Frame f; int note = 26, v = 0; bool have = false; SampleSet smp;
-                { const juce::ScopedLock sl (lock); have = hasPending; if (have) { f = pending; note = pendingNote; smp = pendingSmp; v = asked; hasPending = false; } }
+                Frame f; int note = 26, v = 0; bool have = false; SampleSet smp; ModPtr md;
+                { const juce::ScopedLock sl (lock); have = hasPending; if (have) { f = pending; note = pendingNote; smp = pendingSmp; md = pendingMods; v = asked; hasPending = false; } }
                 if (! have) { wait (200); continue; }
-                auto r = render (f, note, smp);
+                auto r = render (f, note, smp, 48000.0, md);
                 r.version = v;
                 const juce::ScopedLock sl (lock); result = std::move (r);
             }
         }
         juce::CriticalSection lock;
-        Frame pending; int pendingNote = 26; bool hasPending = false; int asked = 0; SampleSet pendingSmp;
+        Frame pending; int pendingNote = 26; bool hasPending = false; int asked = 0; SampleSet pendingSmp; ModPtr pendingMods;
         Result result;
     };
 }

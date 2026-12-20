@@ -3,66 +3,231 @@
 
 using namespace juce;
 using namespace g4;
+using namespace g4::ui;
 
-G4Editor::G4Editor (G4Processor& p) : AudioProcessorEditor (p), proc (p)
+Canvas::Canvas (G4Processor& p)
+    : proc (p), view (p), scope (view), lanes (view), dock (view), master (view)
 {
-    for (auto* b : { &addBtn, &dupBtn, &delBtn }) addAndMakeVisible (*b);
-    addBtn.onClick = [this] { selected = proc.laneAdd(); rebuild(); };
-    dupBtn.onClick = [this] { if (selected >= 0) selected = proc.laneDuplicate (selected); rebuild(); };
-    delBtn.onClick = [this] { if (selected >= 0) proc.laneRemove (selected); selected = -1; rebuild(); };
-    setSize (canvasW * 3 / 4, canvasH * 3 / 4);
-    rebuild();
-    startTimerHz (10);
+    setLookAndFeel (&look);
+    setSize (W, H);
+    setWantsKeyboardFocus (true);
+    for (auto* c : std::initializer_list<Component*> { &scope, &lanes, &dock, &macros, &procPanel, &master, &save, &newKick, &gear }) addAndMakeVisible (c);
+    view.selectionChanged = [this] { dock.rebind(); lanes.repaint(); scope.repaint(); if (view.selected >= 0) lanes.ensureVisible (view.selected); };
+    view.structureChanged = [this] { structureChanged(); };
+    newKick.onClick = [this] { proc.newKick(); structureChanged(); auto r = patch::ordered (proc.apvts); view.select (r.empty() ? -1 : r.front()); };
+    save.onClick = [this]
+    {
+        chooser = std::make_unique<FileChooser> ("Save preset", presets::folder().getChildFile (proc.presetName + presets::ext()), "*" + presets::ext());
+        chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const FileChooser& fc) { if (fc.getResult() != File()) { proc.savePreset (fc.getResult()); repaint(); } });
+    };
+    gear.onClick = [this] { settingsMenu(); };
+    structureChanged();
+    if (! view.rows.empty()) view.select (view.rows.front());
+    dock.rebind();
+    startTimerHz (30);
 }
-G4Editor::~G4Editor() { stopTimer(); }
+Canvas::~Canvas() { stopTimer(); setLookAndFeel (nullptr); }
 
-void G4Editor::rebuild()
+void Canvas::resized()
 {
-    rows = patch::ordered (proc.apvts);
-    if (selected >= 0 && ! patch::used (proc.apvts, selected)) selected = -1;
-    dupBtn.setEnabled (selected >= 0); delBtn.setEnabled (selected >= 0);
+    scope.setBounds (16, 68, 1096, 156);
+    lanes.setBounds (16, 236, 1096, 398);
+    dock.setBounds (16, 646, 1096, H - 26 - 12 - 646);
+    macros.setBounds (1124, 68, 316, 206);
+    procPanel.setBounds (1124, 286, 316, 136);
+    master.setBounds (1124, 434, 316, H - 26 - 12 - 434);
+    gear.setBounds (W - 16 - 42, 11, 42, 34);
+    newKick.setBounds (gear.getX() - 8 - 132, 11, 132, 34);
+    save.setBounds (newKick.getX() - 8 - 92, 11, 92, 34);
+}
+
+// ---- the lanes changed (added / removed / renamed / moved / recoloured)
+void Canvas::structureChanged()
+{
+    view.rows = patch::ordered (proc.apvts);
+    String s;
+    for (int k : view.rows) s << k << ':' << patch::name (proc.apvts, k) << ':' << (int64) patch::colour (proc.apvts, k) << ';';
+    sig = s;
+    if (view.selected >= 0 && ! patch::used (proc.apvts, view.selected)) view.select (view.rows.empty() ? -1 : view.rows.front());
+    lanes.clampScroll();
+    dock.rebind();
     repaint();
 }
-void G4Editor::timerCallback()
+
+void Canvas::timerCallback()
 {
-    String sig;
-    for (int k : patch::ordered (proc.apvts)) sig << k << patch::name (proc.apvts, k) << ";";
-    if (sig != lastSig) { lastSig = sig; rebuild(); }
+    // the parameters now -> repaint + a new preview when anything moved
+    Frame f;
+    for (int i = 0; i < P::count; ++i) f.v[(size_t) i] = proc.apvts.getRawParameterValue (def (i).id)->load();
+    const auto ordered = patch::ordered (proc.apvts);
+    String s2; for (int k : ordered) s2 << k << ':' << patch::name (proc.apvts, k) << ':' << (int64) patch::colour (proc.apvts, k) << ';';
+    if (s2 != sig) structureChanged();
+    if (lastFrame.size() != (size_t) P::count || std::memcmp (lastFrame.data(), f.v.data(), sizeof (float) * (size_t) P::count) != 0)
+    {
+        lastFrame.assign (f.v.begin(), f.v.end());
+        view.frame = f;
+        proc.previewer.request (f, 26);                                       // D1 - the owner's kick note (2026-12-04)
+        scope.repaint(); lanes.repaint(); dock.refreshGraph(); dock.repaint();
+    }
+    preview::Result r;
+    if (proc.previewer.fetch (r, view.pv.version))
+    {
+        view.pv = std::move (r);
+        if (view.dragging == 0) view.viewMs = view.pv.viewMs;
+        scope.repaint(); lanes.repaint(); master.repaint();
+    }
+    for (int c = 0; c < 2; ++c) meter[c] = jmax (proc.outPeak[c].exchange (0.f), meter[c] * 0.82f);
+    master.setMeters (meter[0], meter[1]);
+
+    // the INFO LINE = the tooltip of what is under the mouse
+    String t;
+    if (auto* under = Desktop::getInstance().getMainMouseSource().getComponentUnderMouse())
+        if (under == this || isParentOf (under))
+            if (auto* tc = dynamic_cast<TooltipClient*> (under)) t = tc->getTooltip();
+    if (t.isEmpty())
+    {
+        const auto m = getMouseXYRelative();
+        for (int i = 0; i < 5; ++i) if (tabArea (i).contains (m)) t = i == 0 ? "KICK|the whole kick: lanes, envelopes, master" : "PAGE|this page comes in a later build stage";
+        if (presetBox().contains (m)) t = "PRESET|click = the preset list, < > = previous / next preset";
+    }
+    if (t != info) { info = t; repaint (0, H - 26, W, 26); }
+    if (proc.presetName != shownPreset) { shownPreset = proc.presetName; repaint (presetBox()); }
 }
 
-void G4Editor::paint (Graphics& g)
+void Canvas::paint (Graphics& g)
 {
-    g.fillAll (Colour (0xff111214));
-    const float sc = scale();
-    doomsday::brand::drawHeaderBadge (g, sc, 0.55f);
-    g.addTransform (AffineTransform::scale (sc));
-    const float tx = doomsday::brand::headerTextX (sc);
-    g.setColour (Colour (0xffe33135)); g.setFont (FontOptions (34.f, Font::bold)); g.drawText ("4", (int) tx, 24, 24, 48, Justification::centredLeft);
-    g.setColour (Colour (0xffe6e8eb)); g.drawText ("GE", (int) tx + 21, 24, 80, 48, Justification::centredLeft);
-    g.setColour (Colour (0xff6e737b)); g.setFont (FontOptions (15.f)); g.drawText ("v1.0 test build", (int) tx + 96, 24, 200, 48, Justification::centredLeft);
-    g.setFont (FontOptions (14.f));
-    for (size_t r = 0; r < rows.size(); ++r)
+    g.fillAll (C::ground);
+    // header
+    g.setColour (C::header); g.fillRect (0, 0, W, 56);
+    g.setColour (Colour (0xff202227)); g.fillRect (0, 56, W, 1);
+    doomsday::brand::drawBadge (g, doomsday::brand::headerBadgeArea (uiScale, 28.f), 0.55f, RectanglePlacement::xLeft | RectanglePlacement::yMid);
+    const float tx = doomsday::brand::headerTextX (uiScale);
+    g.setFont (mi (22.f));
+    g.setColour (C::red); g.drawText ("4", Rectangle<float> (tx, 0.f, 30.f, 56.f), Justification::centredLeft, false);
+    const float w4 = GlyphArrangement::getStringWidth (mi (22.f), "4");
+    g.setColour (C::text); g.drawText ("GE", Rectangle<float> (tx + w4 + 1.f, 0.f, 80.f, 56.f), Justification::centredLeft, false);
+    g.setFont (ba (12.f, 0)); g.setColour (C::faint);
+    g.drawText ("v1.0", Rectangle<float> (tx + w4 + 1.f + GlyphArrangement::getStringWidth (mi (22.f), "GE") + 10.f, 0.f, 50.f, 56.f), Justification::centredLeft, false);
+    static const char* tabs[] { "KICK", "LANE", "MASTER", "VERSIONS", "LIBRARY" };
+    for (int i = 0; i < 5; ++i)
     {
-        const int k = rows[r];
-        auto b = rowBounds ((int) r);
-        g.setColour (k == selected ? Colour (0xff1d1f23) : Colour (0xff17181b)); g.fillRect (b);
-        g.setColour (Colour (0xffe6e8eb));
-        g.drawText (patch::name (proc.apvts, k), b.reduced (8, 0), Justification::centredLeft);
-        const auto& d = def (lane::param (k, lane::Source));
-        g.setColour (Colour (0xff8b9098));
-        g.drawText (d.choices()[(int) patch::getParam (proc.apvts, lane::param (k, lane::Source))] + "   " + formatValue (def (lane::param (k, lane::Level)), patch::getParam (proc.apvts, lane::param (k, lane::Level))),
-                    b.reduced (8, 0), Justification::centredRight);
+        const auto r = tabArea (i);
+        g.setFont (mi (10.f)); g.setColour (i == 0 ? C::text : C::ghost);
+        g.drawText (tabs[i], r, Justification::centred, false);
+        if (i == 0) { g.setColour (C::red); g.fillRoundedRectangle ((float) r.getX() + 16.f, 54.f, (float) r.getWidth() - 32.f, 2.f, 1.f); }
     }
+    // the preset box: name, < >
+    const auto pb = presetBox().toFloat();
+    g.setColour (C::ground); g.fillRoundedRectangle (pb, 6.f);
+    g.setColour (Colour (0xff26292e)); g.drawRoundedRectangle (pb.reduced (0.5f), 6.f, 1.f);
+    g.setFont (mi (10.5f)); g.setColour (C::text);
+    g.drawText (proc.presetName.toUpperCase(), pb.reduced (12.f, 0.f).withTrimmedRight (56.f), Justification::centredLeft, true);
+    g.setFont (ba (16.f)); g.setColour (C::mute);
+    g.drawText ("<", Rectangle<float> (pb.getRight() - 54.f, pb.getY(), 24.f, pb.getHeight()), Justification::centred, false);
+    g.drawText (">", Rectangle<float> (pb.getRight() - 28.f, pb.getY(), 24.f, pb.getHeight()), Justification::centred, false);
+    // INFO LINE
+    g.setColour (C::header); g.fillRect (0, H - 26, W, 26);
+    g.setColour (Colour (0xff202227)); g.fillRect (0, H - 26, W, 1);
+    const auto title = info.upToFirstOccurrenceOf ("|", false, false), text = info.fromFirstOccurrenceOf ("|", false, false);
+    g.setFont (ba (11.5f)); g.setColour (C::text2);
+    g.drawText (title, 16, H - 26, 400, 26, Justification::centredLeft, false);
+    const float tw = GlyphArrangement::getStringWidth (ba (11.5f), title);
+    g.setColour (C::mute);
+    g.drawText (text, 16 + (int) tw + 10, H - 26, W - 40 - (int) tw, 26, Justification::centredLeft, true);
+}
+
+void Canvas::mouseDown (const MouseEvent& e)
+{
+    const auto pb = presetBox();
+    if (pb.contains (e.getPosition()))
+    {
+        if (e.x > pb.getRight() - 54 && e.x < pb.getRight() - 30) stepPreset (-1);
+        else if (e.x >= pb.getRight() - 30) stepPreset (1);
+        else presetMenu();
+    }
+}
+
+void Canvas::stepPreset (int dir)
+{
+    const auto all = presets::list();
+    if (all.isEmpty()) return;
+    int cur = -1;
+    for (int i = 0; i < all.size(); ++i) if (all[i].getFileNameWithoutExtension() == proc.presetName) cur = i;
+    const int n = cur < 0 ? (dir > 0 ? 0 : all.size() - 1) : (cur + dir + all.size()) % all.size();
+    if (proc.loadPreset (all[n])) structureChanged();
+}
+
+void Canvas::presetMenu()
+{
+    PopupMenu m;
+    const auto all = presets::list();
+    for (int i = 0; i < all.size(); ++i) m.addItem (100 + i, all[i].getFileNameWithoutExtension(), true, all[i].getFileNameWithoutExtension() == proc.presetName);
+    if (all.isEmpty()) m.addItem (-1, "(no presets yet - SAVE one)", false);
+    m.addSeparator();
+    m.addItem (1, "Load from file...");
+    m.addItem (2, "Open the preset folder");
+    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (presetBox())), [this, all] (int r)
+    {
+        if (r >= 100 && r - 100 < all.size()) { if (proc.loadPreset (all[r - 100])) structureChanged(); }
+        else if (r == 2) presets::folder().startAsProcess();
+        else if (r == 1)
+        {
+            chooser = std::make_unique<FileChooser> ("Load preset", presets::folder(), "*" + presets::ext());
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                                  [this] (const FileChooser& fc) { if (fc.getResult().existsAsFile() && proc.loadPreset (fc.getResult())) structureChanged(); });
+        }
+    });
+}
+
+void Canvas::settingsMenu()
+{
+    PopupMenu m, kb;
+    const int ks = proc.keyShift.load();
+    kb.addItem (10, "C4 plays the old C2 (+24, default)", true, ks == 24);
+    kb.addItem (11, "C3 plays the old C2 (+12)", true, ks == 12);
+    kb.addItem (12, "Notes as they come (0)", true, ks == 0);
+    m.addSubMenu ("Keyboard", kb);
+    m.addSeparator();
+    m.addItem (1, "Undo  " + proc.undo.getUndoDescription(), proc.undo.canUndo());
+    m.addItem (2, "Redo  " + proc.undo.getRedoDescription(), proc.undo.canRedo());
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&gear), [this] (int r)
+    {
+        if (r == 10) proc.keyShift = 24; else if (r == 11) proc.keyShift = 12; else if (r == 12) proc.keyShift = 0;
+        else if (r == 1) { proc.undo.undo(); structureChanged(); }
+        else if (r == 2) { proc.undo.redo(); structureChanged(); }
+    });
+}
+
+bool Canvas::keyPressed (const KeyPress& k)
+{
+    const bool cmd = k.getModifiers().isCommandDown();
+    if (cmd && k.getKeyCode() == 'Z' && ! k.getModifiers().isShiftDown()) { proc.undo.undo(); structureChanged(); return true; }
+    if (cmd && (k.getKeyCode() == 'Y' || (k.getKeyCode() == 'Z' && k.getModifiers().isShiftDown()))) { proc.undo.redo(); structureChanged(); return true; }
+    if (k == KeyPress::deleteKey && view.selected >= 0) { proc.laneRemove (view.selected); structureChanged(); return true; }
+    if ((k == KeyPress::upKey || k == KeyPress::downKey) && ! view.rows.empty())
+    {
+        auto it = std::find (view.rows.begin(), view.rows.end(), view.selected);
+        int i = it == view.rows.end() ? 0 : (int) (it - view.rows.begin()) + (k == KeyPress::upKey ? -1 : 1);
+        view.select (view.rows[(size_t) jlimit (0, (int) view.rows.size() - 1, i)]);
+        return true;
+    }
+    return false;
+}
+
+// ---- the editor: the canvas scaled to the window (aspect kept)
+G4Editor::G4Editor (G4Processor& p) : AudioProcessorEditor (p), canvas (p)
+{
+    addAndMakeVisible (canvas);
+    setResizable (true, true);
+    setResizeLimits (Canvas::W / 2, Canvas::H / 2, Canvas::W * 3 / 2, Canvas::H * 3 / 2);
+    getConstrainer()->setFixedAspectRatio ((double) Canvas::W / (double) Canvas::H);
+    setSize (Canvas::W * 3 / 4, Canvas::H * 3 / 4);
 }
 void G4Editor::resized()
 {
-    const float sc = scale();
-    auto put = [sc] (Component& c, int x, int y, int w, int h) { c.setBounds (Rectangle<int> (x, y, w, h).toFloat().transformedBy (AffineTransform::scale (sc)).toNearestInt()); };
-    put (addBtn, 24, 160, 140, 32); put (dupBtn, 172, 160, 120, 32); put (delBtn, 300, 160, 110, 32);
-}
-void G4Editor::mouseDown (const MouseEvent& e)
-{
-    for (size_t r = 0; r < rows.size(); ++r) if (rowBounds ((int) r).contains ((e.position / scale()).toInt())) { selected = rows[r]; rebuild(); return; }
+    canvas.uiScale = (float) getWidth() / (float) g4::ui::Canvas::W;
+    canvas.setTransform (AffineTransform::scale (canvas.uiScale));
 }
 
 AudioProcessorEditor* G4Processor::createEditor() { return new G4Editor (*this); }

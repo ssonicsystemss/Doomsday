@@ -6,6 +6,8 @@
 #include "Core/Params.h"
 #include "DSP/Engine.h"
 #include "Presets/Patch.h"
+#include "Presets/KickPreview.h"
+#include "Presets/PresetFiles.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
@@ -40,6 +42,11 @@ public:
     void laneMove (int slot, int pos)                { step ("Move lane"); g4::patch::move (apvts, slot, pos, &undo); }
     void laneSetColour (int slot, uint32_t argb)     { step ("Lane colour"); g4::patch::setColour (apvts, slot, argb, &undo); }
     void lanesClear()                                { step ("Clear lanes"); g4::patch::clear (apvts, &undo); }
+    void newKick()                                   { step ("New kick"); g4::patch::newKick (apvts, &undo); presetName = "NEW KICK"; }
+    // ---- presets (message thread; the file work is in Presets/PresetFiles.h)
+    bool savePreset (const juce::File& f);
+    bool loadPreset (const juce::File& f);
+    juce::String presetName { "INIT" };
     void setP (const juce::String& id, float realValue)
     {
         if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (realValue));
@@ -50,6 +57,9 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     // KEYBOARD (owner 2026-12-04, kept from 4GE v0.6): the old C2 plays on C4 = incoming notes 24 lower. Saved with the project.
     std::atomic<int> keyShift { 24 };
+    // the output peaks since the GUI last looked (the meters), and the KICK PREVIEW renderer (a background thread)
+    std::atomic<float> outPeak[2] { { 0.f }, { 0.f } };
+    g4::preview::Worker previewer;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

@@ -198,11 +198,53 @@ int main (int argc, char** argv)
         check (o.size() == 2 && o[0] == 1 && patch::name (q.apvts, 0) == "SUB" && std::abs (patch::getParam (q.apvts, lane::param (0, lane::Level)) + 6.f) < 1e-4f && q.keyShift.load() == 24,
                "STATE: save / load keeps lanes, names, order, the keyboard shift");
     }
-    // ---- editor opens / closes 3x (the FL close crash lesson) + snapshot
+    // ---- NEW KICK (one undo step) + the KICK PREVIEW (background renderer of the KICK screen)
     {
-        G4Processor p; p.laneAdd (lane::Audio, lane::Sine, "PUNCH"); p.laneAdd (lane::Audio, lane::Sine, "TAIL");
-        for (int i = 0; i < 3; ++i) { std::unique_ptr<AudioProcessorEditor> e (p.createEditor()); if (i == 2) { auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f); FileOutputStream os (outDir.getChildFile ("gui_stage1.png")); os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os); } }
-        check (true, "GUI: the editor opens and closes (snapshot gui_stage1.png)");
+        G4Processor p;
+        p.newKick();
+        const auto rows = patch::ordered (p.apvts);
+        check (rows.size() == 5 && patch::name (p.apvts, rows[1]) == "PUNCH", "NEW KICK: TOK / PUNCH / BODY / TAIL / SUB lanes", String ((int) rows.size()) + " lanes");
+        p.undo.undo();
+        check (patch::ordered (p.apvts).empty(), "NEW KICK: one undo step");
+        p.undo.redo();
+        Frame f; for (int i = 0; i < P::count; ++i) f.v[(size_t) i] = p.apvts.getRawParameterValue (def (i).id)->load();
+        const auto r = preview::render (f, 26);
+        int lanesWithWave = 0; for (int k : rows) if (! r.lanePk[(size_t) k].empty()) ++lanesWithWave;
+        auto ownerAt = [&] (float ms) { const int c = (int) (ms / r.viewMs * preview::cols); return c >= 0 && c < preview::cols ? (int) r.owner[(size_t) c] : -1; };
+        const int early = ownerAt (3.f), late = ownerAt (300.f);
+        check (lanesWithWave == 5 && r.lengthMs > 300.f && r.lengthMs < 1500.f && r.viewMs >= r.lengthMs, "PREVIEW: every lane rendered alone, the length of the hit",
+               String (lanesWithWave) + " lanes, " + String (r.lengthMs, 0) + " ms (view " + String (r.viewMs, 0) + ")");
+        check (early >= 0 && late >= 0 && early != late && (late == rows[3] || late == rows[4]), "PREVIEW: the waveform colour = the loudest lane (front vs tail)",
+               (early >= 0 ? patch::name (p.apvts, early) : String ("-")) + " / " + (late >= 0 ? patch::name (p.apvts, late) : String ("-")));
+        check (r.lufs > -40.f && r.lufs < 6.f && r.peakDb > -30.f && r.peakDb < 1.f && r.spectrum.size() == (size_t) preview::specPoints, "PREVIEW: LUFS / peak / spectrum of the hit",
+               String (r.lufs, 1) + " LUFS, peak " + String (r.peakDb, 1) + " dB");
+        // the spectrum peak sits low (the kick's fundamental, below 200 Hz)
+        int top = 0; for (int i = 1; i < preview::specPoints; ++i) if (r.spectrum[(size_t) i] > r.spectrum[(size_t) top]) top = i;
+        const double topHz = 20.0 * std::pow (1000.0, (top + 0.5) / preview::specPoints);
+        check (topHz < 200.0, "PREVIEW: the spectrum's loudest band is the low end", String (topHz, 0) + " Hz");
+        // the worker thread delivers
+        p.previewer.request (f, 26);
+        preview::Result got; bool ok = false;
+        for (int i = 0; i < 200 && ! ok; ++i) { Thread::sleep (25); ok = p.previewer.fetch (got, -1); }
+        check (ok && std::abs (got.lengthMs - r.lengthMs) < 1.f, "PREVIEW: the background thread renders the same", ok ? String (got.lengthMs, 0) + " ms" : String ("no result"));
+    }
+
+    // ---- editor opens / closes 3x (the FL close crash lesson) + snapshot of the KICK screen
+    {
+        G4Processor p; p.newKick();
+        p.setP (def (lane::param (patch::ordered (p.apvts)[4], lane::Mute)).id, 1.f);
+        for (int i = 0; i < 3; ++i)
+        {
+            std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
+            if (i < 2) continue;
+            auto* ed = dynamic_cast<G4Editor*> (e.get());
+            ed->setSize (ui::Canvas::W, ui::Canvas::H);
+            for (int t = 0; t < 120; ++t) { ed->canvas.pump(); Thread::sleep (25); }
+            ed->canvas.pump();
+            auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
+            FileOutputStream os (outDir.getChildFile ("gui_kick.png")); os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os);
+        }
+        check (true, "GUI: the editor opens and closes (snapshot gui_kick.png)");
     }
     // ---- opening must stay light (owner 2026-12-03: "przy otwieraniu kolejnych 4ge mocno zacina calego fl")
     {

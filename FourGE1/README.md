@@ -14,8 +14,20 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
 - Dodaj / duplikuj / usuń / zmień nazwę / kolor / kolejność lane, wszystko z cofaniem (Ctrl+Z).
 - Silnik 4x oversampling, wynik nie zależy od rozmiaru bufora.
 
+## Ekran KICK (ETAP 2, makieta C2 zaakceptowana 2026-12-20)
+- Na górze **fala całego kicka** pokolorowana według najgłośniejszego lane + biała linia pitchu zaznaczonego lane.
+- **LANES**: klik = wybór, przeciągnij klocek = START, krawędzie = LENGTH (Alt = dokładnie), suwak głośności w wierszu,
+  M / S, podwójny klik na nazwie = zmiana nazwy, prawy klik = menu (duplikuj / usuń / w górę / w dół / kolor), **+ ADD LANE**.
+- **Panel lane** na dole: źródło, FOLLOW MIDI / CONSTANT KEY, SYNC, INV, zakładki LANE / PITCH / AMP z gałkami
+  oraz **wykres obwiedni** – przeciągasz punkty AMP (atak, hold, decay + sustain, release) i PITCH (start, czas + koniec).
+- **MASTER**: OUT, VEL, BPM, CLIP, mierniki, widmo uderzenia, LUFS / PEAK / długość.
+- MACROS i KICK PROCESSING są widoczne na szaro z etapem, w którym przyjdą (5 i 4).
+- **NEW KICK** = świeży kick z lane TOK / PUNCH / BODY / TAIL / SUB. **SAVE** / lista presetów (pliki `.4ge`).
+- **SET**: oktawa klawiatury, cofnij / ponów. Ctrl+Z / Ctrl+Y, strzałki = poprzedni / następny lane, Delete = usuń lane.
+- Dolny pasek podpowiada, co robi rzecz pod myszką.
+
 ## Czego jeszcze nie ma
-- Docelowe GUI (czeka na Twój wybór układu ekranu KICK: A / B / C).
+- Strony LANE / MASTER / VERSIONS / LIBRARY (później).
 - Łańcuch PRE EQ → DIST → POST EQ → DIST2 → ASYM → CLIPPER, makra, wersje, eksport.
 
 ## up4date

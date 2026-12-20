@@ -15,7 +15,7 @@ AudioProcessorValueTreeState::ParameterLayout G4Processor::createLayout()
             case Kind::Float:
             {
                 NormalisableRange<float> r (d.min, d.max);
-                if (d.centre > d.min && d.centre < d.max) r.setSkewForCentre (d.centre);
+                if (d.centre != 0.f && d.centre > d.min && d.centre < d.max) r.setSkewForCentre (d.centre);     // (centre 0 = linear, as the registry says)
                 auto attr = AudioParameterFloatAttributes().withAutomatable (! d.has (FNoAuto))
                                 .withStringFromValueFunction ([i] (float v, int) { return formatValue (def (i), v); })
                                 .withValueFromStringFunction ([i] (const String& t) { return parseValue (def (i), t); });
@@ -64,12 +64,38 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();
     }
     if (pos < buffer.getNumSamples()) engine.process (frame, buffer, pos, buffer.getNumSamples() - pos);
+    for (int c = 0; c < 2; ++c)
+    {
+        const float m = buffer.getMagnitude (c, 0, buffer.getNumSamples());
+        if (m > outPeak[c].load (std::memory_order_relaxed)) outPeak[c].store (m, std::memory_order_relaxed);
+    }
+}
+
+bool G4Processor::savePreset (const File& f)
+{
+    patch::syncTree (apvts);
+    auto st = apvts.copyState();
+    st.setProperty ("format", 1, nullptr);
+    if (! presets::save (st, f)) return false;
+    presetName = f.getFileNameWithoutExtension();
+    return true;
+}
+bool G4Processor::loadPreset (const File& f)
+{
+    auto t = presets::load (f);
+    if (! t.isValid() || ! t.hasType (apvts.state.getType())) return false;
+    t.removeProperty ("keyShift", nullptr);                               // the keyboard is a user setting, never part of a preset
+    apvts.replaceState (t);
+    undo.clearUndoHistory();
+    presetName = f.getFileNameWithoutExtension();
+    return true;
 }
 
 void G4Processor::getStateInformation (MemoryBlock& dest)
 {
     auto st = apvts.copyState();
     st.setProperty ("keyShift", keyShift.load(), nullptr);
+    st.setProperty ("presetName", presetName, nullptr);
     st.setProperty ("format", 1, nullptr);                                // the 4GE v1.0 state format (versioned separately from 4GE OLD)
     if (auto xml = st.createXml()) copyXmlToBinary (*xml, dest);
 }
@@ -80,6 +106,7 @@ void G4Processor::setStateInformation (const void* data, int size)
         {
             auto t = ValueTree::fromXml (*xml);
             keyShift.store (jlimit (-48, 48, (int) t.getProperty ("keyShift", 24)));
+            presetName = t.getProperty ("presetName", "INIT").toString();
             apvts.replaceState (t);
             undo.clearUndoHistory();
         }

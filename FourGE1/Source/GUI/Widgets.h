@@ -1,0 +1,178 @@
+#pragma once
+// =====================================================================
+//  4GE v1.0 - the controls bound to parameters: KNOB, CHOICE (a pill that opens a list), TOGGLE, TABS. Every gesture = one undo
+//  step (G4Processor::step) and a host automation gesture (ParameterAttachment). A control can be re-bound to another lane slot.
+//  The tooltip = "TITLE|text" -> the INFO LINE at the bottom shows it (no sentences on the screen). GUI only.
+// =====================================================================
+#include "../PluginProcessor.h"
+#include "Look.h"
+
+namespace g4::ui
+{
+    inline juce::String tipOf (int id, const juce::String& text) { return juce::String (def (id).name).toUpperCase() + "|" + text; }
+
+    class Bound
+    {
+    public:
+        explicit Bound (G4Processor& p) : proc (p) {}
+        virtual ~Bound() = default;
+        void bind (int index, std::function<void()> changed)
+        {
+            att.reset(); id = index;
+            if (index < 0) return;
+            param = proc.apvts.getParameter (def (index).id);
+            att = std::make_unique<juce::ParameterAttachment> (*param, [changed] (float) { if (changed) changed(); }, nullptr);
+            att->sendInitialUpdate();
+        }
+        float real() const { return id >= 0 ? patch::getParam (proc.apvts, id) : 0.f; }
+        float norm() const { return param != nullptr ? param->getValue() : 0.f; }
+        void begin() { if (att) { proc.step (juce::String ("Change ") + def (id).name); att->beginGesture(); } }
+        void setReal (float v) { if (att) att->setValueAsPartOfGesture (v); }
+        void setNorm (float n) { if (param) setReal (param->convertFrom0to1 (juce::jlimit (0.f, 1.f, n))); }
+        void end() { if (att) att->endGesture(); }
+        void setOnce (float v) { begin(); setReal (v); end(); }
+        int id = -1;
+    protected:
+        G4Processor& proc;
+        juce::RangedAudioParameter* param = nullptr;
+        std::unique_ptr<juce::ParameterAttachment> att;
+    };
+
+    // KNOB: drag up / down (Shift = fine), double-click = default, wheel = small steps
+    class Knob : public juce::Component, public juce::SettableTooltipClient, public Bound
+    {
+    public:
+        Knob (G4Processor& p, int size = 44) : Bound (p), knobSize (size) {}
+        void set (int index, const juce::String& lbl, juce::Colour c, const juce::String& tip, bool bip = false)
+        {
+            label = lbl; colour = c; bipolar = bip;
+            setTooltip (index >= 0 ? tipOf (index, tip) : juce::String());
+            bind (index, [this] { repaint(); });
+            repaint();
+        }
+        void paint (juce::Graphics& g) override
+        {
+            using namespace juce;
+            if (id < 0) return;
+            const auto b = getLocalBounds().toFloat();
+            drawKnob (g, Rectangle<float> ((float) knobSize, (float) knobSize).withCentre ({ b.getCentreX(), knobSize * 0.5f }), norm(), colour, isEnabled(), bipolar);
+            g.setFont (ba (12.f)); g.setColour (C::text);
+            g.drawText (formatValue (def (id), real()), Rectangle<float> (0.f, (float) knobSize + 1.f, b.getWidth(), 15.f), Justification::centred, false);
+            g.setFont (ba (10.f)); g.setColour (C::dim);
+            g.drawText (label, Rectangle<float> (0.f, (float) knobSize + 15.f, b.getWidth(), 13.f), Justification::centred, false);
+        }
+        void mouseDown (const juce::MouseEvent& e) override { if (id < 0) return; startN = norm(); fine = e.mods.isShiftDown(); dragY0 = 0; begin(); }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (id < 0) return;
+            const float sens = e.mods.isShiftDown() ? 1200.f : 220.f;
+            if (e.mods.isShiftDown() != fine) { fine = e.mods.isShiftDown(); startN = norm(); dragY0 = e.getDistanceFromDragStartY(); }
+            setNorm (startN - (float) (e.getDistanceFromDragStartY() - dragY0) / sens);
+        }
+        void mouseUp (const juce::MouseEvent&) override { if (id >= 0) end(); }
+        void mouseDoubleClick (const juce::MouseEvent&) override { if (id >= 0) setOnce (def (id).def); }
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+        {
+            if (id < 0) return;
+            begin(); setNorm (norm() + (w.deltaY > 0 ? 1.f : -1.f) * (e.mods.isShiftDown() ? 0.002f : 0.01f)); end();
+        }
+        int knobSize;
+    private:
+        juce::String label; juce::Colour colour { C::red }; bool bipolar = false, fine = false; float startN = 0.f; int dragY0 = 0;
+    };
+
+    // CHOICE: a pill "<prefix> VALUE v" -> the list
+    class Choice : public juce::Component, public juce::SettableTooltipClient, public Bound
+    {
+    public:
+        explicit Choice (G4Processor& p) : Bound (p) {}
+        void set (int index, const juce::String& pre, const juce::String& tip) { prefix = pre; setTooltip (tipOf (index, tip)); binding = true; bind (index, [this] { repaint(); if (onChange && ! binding) onChange(); }); binding = false; repaint(); }
+        juce::String text() const { return id < 0 ? juce::String() : (prefix.isNotEmpty() ? prefix + " " : juce::String()) + def (id).choices()[(int) std::lround (real())]; }
+        int preferredWidth() const { return (int) juce::GlyphArrangement::getStringWidth (ba (12.f), text() + " v") + 24; }
+        void paint (juce::Graphics& g) override
+        {
+            using namespace juce;
+            auto b = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (C::control); g.fillRoundedRectangle (b, 5.f);
+            g.setColour (isMouseOver() ? C::faint : C::controlEdge); g.drawRoundedRectangle (b, 5.f, 1.f);
+            g.setFont (ba (12.f)); g.setColour (C::text2);
+            g.drawText (text(), b.reduced (10.f, 0.f).withTrimmedRight (10.f), Justification::centredLeft, false);
+            Path tri; const float x = b.getRight() - 14.f, y = b.getCentreY();
+            tri.addTriangle (x, y - 2.f, x + 7.f, y - 2.f, x + 3.5f, y + 2.5f);
+            g.fillPath (tri);
+        }
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        void mouseDown (const juce::MouseEvent&) override
+        {
+            if (id < 0) return;
+            juce::PopupMenu m;
+            const auto& ch = def (id).choices();
+            const int cur = (int) std::lround (real());
+            for (int i = 0; i < ch.size(); ++i) m.addItem (i + 1, ch[i], true, i == cur);
+            juce::Component::SafePointer<Choice> safe (this);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (getWidth()),
+                             [safe] (int r) { if (safe != nullptr && r > 0) safe->setOnce ((float) (r - 1)); });
+        }
+        std::function<void()> onChange;     // (never re-bind inside it: the attachment is calling - post it)
+    private:
+        juce::String prefix; bool binding = false;
+    };
+
+    // TOGGLE: a small square with a letter (M / S) or a pill with a word
+    class Toggle : public juce::Component, public juce::SettableTooltipClient, public Bound
+    {
+    public:
+        explicit Toggle (G4Processor& p) : Bound (p) {}
+        void set (int index, const juce::String& t, juce::Colour onCol, const juce::String& tip) { txt = t; on = onCol; setTooltip (tipOf (index, tip)); bind (index, [this] { repaint(); }); repaint(); }
+        void paint (juce::Graphics& g) override
+        {
+            using namespace juce;
+            const bool v = real() > 0.5f;
+            auto b = getLocalBounds().toFloat();
+            g.setColour (v ? on : C::control); g.fillRoundedRectangle (b, 4.f);
+            if (! v) { g.setColour (C::controlEdge); g.drawRoundedRectangle (b.reduced (0.5f), 4.f, 1.f); }
+            g.setFont (txt.length() <= 2 ? mi (8.f) : ba (11.f));
+            g.setColour (v ? Colour (0xff111111) : C::mute);
+            g.drawText (txt, b, Justification::centred, false);
+        }
+        void mouseDown (const juce::MouseEvent&) override { if (id >= 0) setOnce (real() > 0.5f ? 0.f : 1.f); }
+    private:
+        juce::String txt; juce::Colour on { C::amber };
+    };
+
+    // TABS: a segmented row, the selected one filled
+    class Tabs : public juce::Component
+    {
+    public:
+        juce::StringArray items; int selected = 0; std::function<void (int)> onChange;
+        int preferredWidth() const { int w = 4; for (auto& s : items) w += (int) juce::GlyphArrangement::getStringWidth (mi (8.5f), s) + 22; return w; }
+        void paint (juce::Graphics& g) override
+        {
+            using namespace juce;
+            auto b = getLocalBounds().toFloat();
+            g.setColour (C::ground); g.fillRoundedRectangle (b, 6.f);
+            g.setColour (C::line); g.drawRoundedRectangle (b.reduced (0.5f), 6.f, 1.f);
+            float x = 2.f;
+            for (int i = 0; i < items.size(); ++i)
+            {
+                const float w = GlyphArrangement::getStringWidth (mi (8.5f), items[i]) + 22.f;
+                auto r = Rectangle<float> (x, 2.f, w, b.getHeight() - 4.f);
+                if (i == selected) { g.setColour (Colour (0xff24262b)); g.fillRoundedRectangle (r, 4.f); }
+                g.setFont (mi (8.5f)); g.setColour (i == selected ? C::text : C::mute);
+                g.drawText (items[i], r, Justification::centred, false);
+                x += w;
+            }
+        }
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            float x = 2.f;
+            for (int i = 0; i < items.size(); ++i)
+            {
+                const float w = juce::GlyphArrangement::getStringWidth (mi (8.5f), items[i]) + 22.f;
+                if (e.position.x >= x && e.position.x < x + w) { selected = i; repaint(); if (onChange) onChange (i); return; }
+                x += w;
+            }
+        }
+    };
+}

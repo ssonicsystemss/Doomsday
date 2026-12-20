@@ -1,31 +1,80 @@
 #pragma once
 // =====================================================================
-//  4GE v1.0 - the editor. STAGE 1 = a plain lane list (ADD / DUPLICATE / DELETE, the lane's source and volume) so the core can be
-//  played; the real screens (KICK / LANE / MASTER / VERSIONS / LIBRARY) follow the mockup the owner picks (FourGE/Design/v1).
-//  GUI only: every action goes through the processor (no DSP, no files here).
+//  4GE v1.0 - the editor. KICK screen after the owner's mockup C2 (FourGE/Design/v1/4GE_v1_C2_split.png, approved 2026-12-20):
+//  header (pages / preset / SAVE / NEW KICK / settings), WAVEFORM, LANE LIST, LANE DOCK, right column (MACROS / KICK PROCESSING /
+//  MASTER), INFO LINE. A fixed 1456 x 942 canvas scaled to the window. GUI only: every action goes through the processor.
 // =====================================================================
-#include "../PluginProcessor.h"
-#include <juce_gui_basics/juce_gui_basics.h>
+#include "LaneDock.h"
+#include "SidePanels.h"
 
-class G4Editor : public juce::AudioProcessorEditor, private juce::Timer
+namespace g4::ui
+{
+    // a header button: outline, or filled red (the one main action)
+    class HeadButton : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        HeadButton (const juce::String& t, bool isRed, const juce::String& tip) : text (t), red (isRed) { setTooltip (tip); }
+        std::function<void()> onClick;
+        void paint (juce::Graphics& g) override
+        {
+            using namespace juce;
+            auto b = getLocalBounds().toFloat().reduced (0.5f);
+            if (red) { g.setColour (isMouseOver() ? C::red.brighter (0.1f) : C::red); g.fillRoundedRectangle (b, 6.f); }
+            else { g.setColour (isMouseOver() ? C::faint : C::controlEdge); g.drawRoundedRectangle (b, 6.f, 1.f); }
+            g.setFont (mi (9.5f)); g.setColour (red ? Colours::white : C::text2);
+            g.drawText (text, b, Justification::centred, false);
+        }
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        void mouseUp (const juce::MouseEvent& e) override { if (onClick && getLocalBounds().contains (e.getPosition())) onClick(); }
+        juce::String text;
+    private:
+        bool red;
+    };
+
+    class Canvas : public juce::Component, private juce::Timer
+    {
+    public:
+        static constexpr int W = 1456, H = 942;
+        explicit Canvas (G4Processor&);
+        ~Canvas() override;
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void mouseDown (const juce::MouseEvent&) override;
+        bool keyPressed (const juce::KeyPress&) override;
+        float uiScale = 0.75f;
+        void pump() { timerCallback(); }        // (tests: one refresh now)
+    private:
+        void timerCallback() override;
+        void structureChanged();
+        void presetMenu();
+        void settingsMenu();
+        void stepPreset (int dir);
+        juce::Rectangle<int> presetBox() const { return { W - 16 - 42 - 8 - 132 - 8 - 92 - 12 - 372, 11, 372, 34 }; }
+        juce::Rectangle<int> tabArea (int i) const { return { 232 + i * 102, 0, 102, 56 }; }
+
+        G4Processor& proc;
+        Look look;
+        View view;
+        WaveScope scope;
+        LaneList lanes;
+        LaneDock dock;
+        MacroPanel macros;
+        ProcPanel procPanel;
+        MasterPanel master;
+        HeadButton save { "SAVE", false, "SAVE|save the kick as a preset (.4ge)" }, newKick { "NEW KICK", true, "NEW KICK|a fresh kick: TOK / PUNCH / BODY / TAIL / SUB lanes (one undo step)" },
+                   gear { "SET", false, "SETTINGS|the keyboard octave, undo / redo" };
+        std::unique_ptr<juce::FileChooser> chooser;
+        juce::String sig, info, shownPreset;
+        std::vector<float> lastFrame;
+        float meter[2] {};
+    };
+}
+
+class G4Editor : public juce::AudioProcessorEditor
 {
 public:
     explicit G4Editor (G4Processor&);
-    ~G4Editor() override;
-    void paint (juce::Graphics&) override;
     void resized() override;
-    void mouseDown (const juce::MouseEvent&) override;
-
-    static constexpr int canvasW = 1456, canvasH = 942;
-private:
-    float scale() const { return (float) getWidth() / (float) canvasW; }
-    void timerCallback() override;
-    void rebuild();
-    juce::Rectangle<int> rowBounds (int row) const { return { 24, 210 + row * 30, 900, 26 }; }
-
-    G4Processor& proc;
-    juce::TextButton addBtn { "+ Add lane" }, dupBtn { "Duplicate" }, delBtn { "Delete" };
-    std::vector<int> rows;
-    int selected = -1;
-    juce::String lastSig;
+    g4::ui::Canvas canvas;
 };

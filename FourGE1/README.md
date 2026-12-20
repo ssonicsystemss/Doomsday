@@ -21,7 +21,7 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   oraz **wykres obwiedni** – przeciągasz punkty AMP (atak, hold, decay + sustain, release) i PITCH (start, czas + koniec).
 - **MASTER**: OUT, VEL, BPM, CLIP, mierniki, widmo uderzenia, LUFS / PEAK / długość.
 - MACROS są widoczne na szaro (przyjdą w etapie 5).
-- **NEW KICK** = świeży kick z prostych generatorów: TOK (TRIANGLE) / PUNCH (SINE) / TAIL (TRIANGLE + SOFT CLIP) / SUB (SINE) / CRACK (NOISE). **SAVE** / lista presetów (pliki `.4ge`).
+- **NEW KICK** = świeży kick z prostych generatorów: TOK (TRIANGLE) / PUNCH (SINE) / TAIL (TRIANGLE + lekki SOFT CLIP) / SUB (SINE) / CRACK (NOISE + HARD CLIP, EQ tnie doły). Żaden lane nie jest obowiązkowy. **SAVE** / lista presetów (pliki `.4ge`).
 - **SET**: oktawa klawiatury, cofnij / ponów. Ctrl+Z / Ctrl+Y, strzałki = poprzedni / następny lane, Delete = usuń lane.
 - Dolny pasek podpowiada, co robi rzecz pod myszką.
 
@@ -35,16 +35,16 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   - **NOISE** – WHITE / PINK: FREQ, WIDTH (0 = low-pass, w górę = wąskie pasmo).
   - **SAMPLE** – przeciągnij WAV na lane albo LOAD: START, TRACK (podąża za nutą, ROOT = nuta sampla), REV (od tyłu).
     Sample jest zapisany w projekcie i presecie.
-- **PITCH**: kształt zjazdu FALL / S-CURVE / SLOW START / TWO STAGE / LINEAR, HOLD (trzyma wysoki ton przed zjazdem), czas FREE albo zsynchronizowany
+- **PITCH**: START, END, DROP (ile zjazdu, 0 – 200 %), TIME, wykres; kształt zjazdu FALL / S-CURVE / SLOW START / TWO STAGE / LINEAR, HOLD (trzyma wysoki ton przed zjazdem), czas FREE albo zsynchronizowany
   z długością lane albo z siatką 1/16 – 1/2.
 - WAV przeciągnięty na pusty obszar = nowy lane SAMPLE.
 
 ## Obróbka (ETAP 4, część 1)
-- Każdy lane ma **własny łańcuch** (panel lane → zakładka **FX**): PRE EQ → DISTORTION → POST EQ → DISTORTION 2 → ASYM DRIVE → CLIPPER.
-  Każdy etap ma swoje ON, klik w wiersz pokazuje jego gałki.
+- Każdy lane ma **własne FX** (panel lane → zakładka **FX**): 1 EQ → 2 DISTORTION → 3 CLIP.
+  Każdy ma swoje ON, klik w wiersz pokazuje jego gałki.
   - EQ: LOW (półka 100 Hz), środek FREQ / GAIN / Q, HIGH (półka 5 kHz).
   - DISTORTION: SOFT CLIP / HARD CLIP / SATURATION / WAVESHAPE / DRIVE + DRIVE / MIX / OUT.
-  - ASYM DRIVE: DRIVE, EVEN (parzyste harmoniczne), OUT. CLIPPER: CEILING, KNEE.
+  - CLIP: CEILING, KNEE.
 - **KICK PROCESSING** (prawa kolumna) = obróbka całego kicka po zsumowaniu: EQ → DISTORTION → SATURATION → CLIPPER.
   Klik w kafelek otwiera jego gałki.
 

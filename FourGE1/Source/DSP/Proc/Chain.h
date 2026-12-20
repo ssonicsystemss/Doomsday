@@ -114,9 +114,10 @@ namespace g4::dsp::proc
         LaneCook c;
         c.pre  = cookEq (fs, on (PeqOn), p (PeqLow), p (PeqFreq), p (PeqGain), p (PeqQ), p (PeqHigh));
         c.d1   = cookDist (on (D1On), f.idx (lane::proc (k, D1Type)), p (D1Drive), p (D1Mix), p (D1Out));
-        c.post = cookEq (fs, on (PoqOn), p (PoqLow), p (PoqFreq), p (PoqGain), p (PoqQ), p (PoqHigh));
-        c.d2   = cookDist (on (D2On), f.idx (lane::proc (k, D2Type)), p (D2Drive), p (D2Mix), p (D2Out));
-        c.as   = cookAsym (fs, on (AsOn), p (AsDrive), p (AsBias), p (AsOut));
+        // owner spec 2026-12-20: the lane FX = EQ -> DISTORTION -> CLIP. POST EQ / DISTORTION 2 / ASYM are retired (hidden, never run)
+        c.post = cookEq (fs, false, 0.f, 1000.f, 0.f, 0.7f, 0.f);
+        c.d2   = cookDist (false, 0, 0.f, 1.f, 0.f);
+        c.as   = cookAsym (fs, false, 0.f, 0.f, 0.f);
         c.cl   = cookClip (on (ClOn), p (ClCeil), p (ClSoft));
         c.any = c.pre.on || c.d1.on || c.post.on || c.d2.on || c.as.on || c.cl.on;
         return c;

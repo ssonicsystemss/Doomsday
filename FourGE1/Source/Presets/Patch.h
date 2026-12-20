@@ -132,18 +132,19 @@ namespace g4::patch
     }
 
     // NEW KICK (header button): a fresh starting kick from the BASIC GENERATORS only (owner 2026-12-20: basic generators + FX +
-    // modulation, simple and logical). TOK = TRIANGLE, PUNCH = SINE, TAIL = TRIANGLE + the lane's own SOFT CLIP, SUB = SINE,
-    // CRACK = a short band of WHITE noise. One undo step (the caller starts it).
-    struct LaneInit { const char* name; uint32_t colour; int source; float level, start, length, pStart, pEnd, pTime, decay, sustain, release, drive; };
+    // modulation, simple and logical; spec "4GE LANES SYSTEM" 4). TOK = TRIANGLE, PUNCH = SINE, TAIL = TRIANGLE + a light SOFT CLIP,
+    // SUB = SINE, CRACK = a short band of WHITE noise through its own HARD CLIP (the RAW crack / crunch), the lows cut by its EQ.
+    // None of them is mandatory. One undo step (the caller starts it).
+    struct LaneInit { const char* name; uint32_t colour; int source; float level, start, length, pStart, pEnd, pTime, decay, sustain, release, drive; int dtype; float eqLow; };
     inline void newKick (APVTS& s, juce::UndoManager* um)
     {
         clear (s, um);
         static const LaneInit init[] {
-            { "TOK",   0xffa0a5ad, lane::Triangle, -16.f, 0.f,  18.f, 84.f, 60.f,   4.f,   8.f, 0.0f,  6.f,  0.f },
-            { "PUNCH", 0xffe33135, lane::Sine,      -5.f, 0.f,  70.f, 60.f, 24.f,  22.f,  60.f, 0.0f, 20.f,  0.f },
-            { "TAIL",  0xff9b70d5, lane::Triangle, -13.f, 0.f, 420.f, 24.f,  0.f,  80.f, 360.f, 0.6f, 60.f, 14.f },
-            { "SUB",   0xff36a9d6, lane::Sine,     -14.f, 0.f, 460.f,  0.f,  0.f,  40.f, 500.f, 0.8f, 60.f,  0.f },
-            { "CRACK", 0xfff0605f, lane::Noise,    -20.f, 0.f,  25.f,  0.f,  0.f,  40.f,  12.f, 0.0f,  8.f,  0.f } };
+            { "TOK",   0xffa0a5ad, lane::Triangle, -16.f, 0.f,  18.f, 84.f, 60.f,   4.f,   8.f, 0.0f,  6.f,  0.f, lane::DSoft,   0.f },
+            { "PUNCH", 0xffe33135, lane::Sine,      -5.f, 0.f,  70.f, 60.f, 24.f,  22.f,  60.f, 0.0f, 20.f,  0.f, lane::DSoft,   0.f },
+            { "TAIL",  0xff9b70d5, lane::Triangle, -13.f, 0.f, 420.f, 24.f,  0.f,  80.f, 360.f, 0.6f, 60.f, 10.f, lane::DSoft,   0.f },
+            { "SUB",   0xff36a9d6, lane::Sine,     -14.f, 0.f, 460.f,  0.f,  0.f,  40.f, 500.f, 0.8f, 60.f,  0.f, lane::DSoft,   0.f },
+            { "CRACK", 0xfff0605f, lane::Noise,    -22.f, 0.f,  25.f,  0.f,  0.f,  40.f,  12.f, 0.0f,  8.f, 18.f, lane::DHard, -12.f } };
         int order = 0;
         for (auto& l : init)
         {
@@ -156,9 +157,10 @@ namespace g4::patch
             set (lane::Decay, l.decay); set (lane::Sustain, l.sustain); set (lane::Release, l.release);
             if (l.drive > 0.f)
             {
-                setParam (s, lane::proc (k, lane::D1On), 1.f, um); setParam (s, lane::proc (k, lane::D1Type), (float) lane::DSoft, um);
+                setParam (s, lane::proc (k, lane::D1On), 1.f, um); setParam (s, lane::proc (k, lane::D1Type), (float) l.dtype, um);
                 setParam (s, lane::proc (k, lane::D1Drive), l.drive, um);
             }
+            if (l.eqLow != 0.f) { setParam (s, lane::proc (k, lane::PeqOn), 1.f, um); setParam (s, lane::proc (k, lane::PeqLow), l.eqLow, um); }
             if (l.source == lane::Noise) { setS (lane::NoiseFreq, 6000.f); setS (lane::NoiseWidth, 0.3f); }
             setColour (s, k, l.colour, um);
             laneNode (s, k, true, um).setProperty ("order", order++, um);

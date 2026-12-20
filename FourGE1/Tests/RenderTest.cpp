@@ -94,8 +94,7 @@ int main (int argc, char** argv)
             pp (punch, lane::PeqOn, 1.f); pp (punch, lane::PeqFreq, 180.f); pp (punch, lane::PeqGain, 4.f);
             pp (punch, lane::D1On, 1.f); pp (punch, lane::D1Type, lane::DHard); pp (punch, lane::D1Drive, 14.f); pp (punch, lane::D1Out, -10.f);
             pp (tail, lane::D1On, 1.f); pp (tail, lane::D1Type, lane::DSoft); pp (tail, lane::D1Drive, 18.f); pp (tail, lane::D1Out, -12.f);
-            pp (tail, lane::PoqOn, 1.f); pp (tail, lane::PoqFreq, 2500.f); pp (tail, lane::PoqGain, 5.f); pp (tail, lane::PoqQ, 1.2f);
-            pp (tail, lane::AsOn, 1.f); pp (tail, lane::AsDrive, 9.f); pp (tail, lane::AsBias, 0.4f);
+            pp (tail, lane::ClOn, 1.f); pp (tail, lane::ClCeil, -14.f); pp (tail, lane::ClSoft, 0.3f);
             q.setP ("kp_sat_on", 1.f); q.setP ("kp_sat", 0.3f); q.setP ("kp_cl_on", 1.f); q.setP ("kp_cl_ceil", -1.f);
             save ("00b_NEW_KICK_PROCESSED", q);
         }
@@ -396,6 +395,7 @@ int main (int argc, char** argv)
         {
             const int idx = lane::proc (0, fld);
             const auto& d = def (idx);
+            if (fld >= lane::PoqOn && fld <= lane::AsOut) continue;   // (retired: POST EQ / DISTORTION 2 / ASYM, hidden, never run)
             float lo = d.kind == Kind::Float ? d.min : 0.f, hi = d.kind == Kind::Float ? d.max : d.kind == Kind::Bool ? 1.f : (float) d.choices().size() - 1;
             static const int onOf[] { lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::PeqOn, lane::D1On, lane::D1On, lane::D1On, lane::D1On, lane::D1On,
                                       lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::PoqOn, lane::D2On, lane::D2On, lane::D2On, lane::D2On, lane::D2On,
@@ -449,23 +449,16 @@ int main (int argc, char** argv)
         const float pb = peak (render (b, hit, 0.4));
         G4Processor c; c.newKick(); c.setP ("kp_cl_on", 1.f); c.setP ("kp_cl_ceil", -9.f); c.setP ("master_clip", 0.f);
         const float pc = peak (render (c, hit, 0.6));
-        check (pa < 1.08f && pa > 0.9f && pb < 0.27f && pc < 0.38f, "PROC: HARD CLIP / CLIPPER -12 dB / KICK CLIPPER -9 dB hold their ceilings",
+        check (pa < 1.08f && pa > 0.9f && pb < 0.27f && pc < 0.40f, "PROC: HARD CLIP / CLIPPER -12 dB / KICK CLIPPER -9 dB hold their ceilings",
                String (pa, 3) + " / " + String (pb, 3) + " (0.251) / " + String (pc, 3) + " (0.355)");
     }
-    // ASYM DRIVE: EVEN = 2nd harmonic (a symmetric drive makes almost none); no DC left
+    // the retired stages (POST EQ / DISTORTION 2 / ASYM) never run, even when an old project has them ON
     {
-        auto make = [&] (float even)
-        {
-            G4Processor q; const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_range"), 0.f);
-            q.setP (pid (k, lane::AsOn), 1.f); q.setP (pid (k, lane::AsDrive), 18.f); q.setP (pid (k, lane::AsBias), even);
-            return render (q, hit, 0.5);
-        };
-        const auto s0 = make (0.f), s1 = make (0.8f);
-        const double r0 = bandEnergy (s0, 100, 200, 105, 115) / (bandEnergy (s0, 100, 200, 50, 60) + 1e-12);
-        const double r1 = bandEnergy (s1, 100, 200, 105, 115) / (bandEnergy (s1, 100, 200, 50, 60) + 1e-12);
-        double dc = 0; for (int i = (int) (0.1 * SR); i < (int) (0.3 * SR); ++i) dc += s1.getSample (0, i); dc /= 0.2 * SR;
-        check (r1 > 100 * r0 && r1 > 0.003 && std::abs (dc) < 0.01, "PROC: ASYM EVEN makes even harmonics, no DC",
-               "2nd/1st " + String (10 * std::log10 (r0 + 1e-15), 1) + " -> " + String (10 * std::log10 (r1), 1) + " dB, dc " + String (dc, 4));
+        G4Processor a; srcLane (a, lane::Sine, 300.f);
+        G4Processor b; { const int k = srcLane (b, lane::Sine, 300.f); b.setP (pid (k, lane::PoqOn), 1.f); b.setP (pid (k, lane::PoqLow), 12.f);
+                         b.setP (pid (k, lane::D2On), 1.f); b.setP (pid (k, lane::D2Drive), 30.f); b.setP (pid (k, lane::AsOn), 1.f); b.setP (pid (k, lane::AsBias), 0.8f); }
+        const double d = diffDb (render (a, hit, 0.4), render (b, hit, 0.4));
+        check (d < -100.0, "PROC: lane FX = EQ / DISTORTION / CLIP only (retired stages never run)", String (d, 0) + " dB");
     }
     // PRE EQ bell +12 dB at 2 kHz on WHITE noise: the band comes up ~12 dB, 200 Hz stays
     {

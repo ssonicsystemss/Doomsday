@@ -186,7 +186,7 @@ namespace g4::ui
     class ChainList : public juce::Component, public juce::SettableTooltipClient
     {
     public:
-        static constexpr int numStages = 6;
+        static constexpr int numStages = 3;
         explicit ChainList (View& v) : view (v)
         {
             for (auto& t : ons) { t = std::make_unique<Toggle> (v.proc); addAndMakeVisible (*t); }
@@ -194,8 +194,8 @@ namespace g4::ui
         }
         std::function<void (int)> onSelect;
         int stage = 1;
-        static const char* stageName (int i) { static const char* n[] { "PRE EQ", "DISTORTION", "POST EQ", "DISTORTION 2", "ASYM DRIVE", "CLIPPER" }; return n[i]; }
-        static int onField (int i) { using namespace lane; static const int f[] { PeqOn, D1On, PoqOn, D2On, AsOn, ClOn }; return f[i]; }
+        static const char* stageName (int i) { static const char* n[] { "EQ", "DISTORTION", "CLIP" }; return n[i]; }
+        static int onField (int i) { using namespace lane; static const int f[] { PeqOn, D1On, ClOn }; return f[i]; }   // (owner spec 2026-12-20: lane FX = EQ / DISTORTION / CLIP)
         void rebind()
         {
             const int k = view.selected; if (k < 0) return;
@@ -220,9 +220,6 @@ namespace g4::ui
             {
                 case 0: return eq (PeqOn);
                 case 1: return dist (D1On);
-                case 2: return eq (PoqOn);
-                case 3: return dist (D2On);
-                case 4: return fmt (AsDrive) + "  EVEN " + fmt (AsBias);
                 default: return fmt (ClCeil) + (v (ClSoft) > 0.005f ? "  KNEE " + fmt (ClSoft) : juce::String ("  HARD"));
             }
         }
@@ -345,7 +342,7 @@ namespace g4::ui
                     if (f.idx (src (k, PSync)) == 0) d.push_back ({ param (k, PTime), "TIME", "how long the pitch falls", false });
                     d.push_back ({ lx (k, PHold), "HOLD", "the start pitch is held this long before the drop (the tok)", false });
                     d.push_back ({ param (k, PCurve), "CURVE", "the steepness of the SHAPE", false });
-                    d.push_back ({ param (k, PRange), "RANGE", "scales the whole pitch fall (0 = none, 100 % = as set, 200 % = double)", false });
+                    d.push_back ({ param (k, PRange), "DROP", "PITCH DROP: how much of the fall START -> END is used (0 = no drop, 100 % = as set, 200 % = double)", false });
                     pmode.set (param (k, PMode), {}, "FOLLOW MIDI = the lane plays the MIDI note, CONSTANT KEY = always the same note"); show (pmode);
                     if (f.idx (param (k, PMode)) == 1) { key.set (param (k, Key), {}, "the note of a CONSTANT KEY lane"); show (key); }
                     pshape.set (src (k, PShape), "SHAPE", "FALL / S-CURVE / SLOW START (holds, then drops) / TWO STAGE (a fast drop + a slow rest) / LINEAR (straight in semitones)"); show (pshape);
@@ -356,23 +353,16 @@ namespace g4::ui
                 {
                     chain.rebind();
                     const int st = chain.stage;
-                    if (st == 0 || st == 2)
+                    if (st == 0)
+                        d = { { proc (k, PeqLow), "LOW", "low shelf at 100 Hz", true }, { proc (k, PeqFreq), "FREQ", "the mid band's frequency", false },
+                              { proc (k, PeqGain), "GAIN", "the mid band's boost / cut", true }, { proc (k, PeqQ), "Q", "the mid band's width (up = narrower)", false },
+                              { proc (k, PeqHigh), "HIGH", "high shelf at 5 kHz", true } };
+                    else if (st == 1)
                     {
-                        const int b = st == 0 ? PeqOn : PoqOn;
-                        d = { { proc (k, b + 1), "LOW", "low shelf at 100 Hz", true }, { proc (k, b + 2), "FREQ", "the mid band's frequency", false },
-                              { proc (k, b + 3), "GAIN", "the mid band's boost / cut", true }, { proc (k, b + 4), "Q", "the mid band's width (up = narrower)", false },
-                              { proc (k, b + 5), "HIGH", "high shelf at 5 kHz", true } };
+                        dtype.set (proc (k, D1Type), {}, "SOFT CLIP (tanh) / HARD CLIP / SATURATION (cubic, warm) / WAVESHAPE (sine fold) / DRIVE (fuzz)"); show (dtype);
+                        d = { { proc (k, D1Drive), "DRIVE", "how hard the signal hits the shaper", false }, { proc (k, D1Mix), "MIX", "dry / wet", false },
+                              { proc (k, D1Out), "OUT", "the level after the stage", true } };
                     }
-                    else if (st == 1 || st == 3)
-                    {
-                        const int b = st == 1 ? D1On : D2On;
-                        dtype.set (proc (k, b + 1), {}, "SOFT CLIP (tanh) / HARD CLIP / SATURATION (cubic, warm) / WAVESHAPE (sine fold) / DRIVE (fuzz)"); show (dtype);
-                        d = { { proc (k, b + 2), "DRIVE", "how hard the signal hits the shaper", false }, { proc (k, b + 3), "MIX", "dry / wet", false },
-                              { proc (k, b + 4), "OUT", "the level after the stage", true } };
-                    }
-                    else if (st == 4)
-                        d = { { proc (k, AsDrive), "DRIVE", "how hard the asymmetric shaper is hit", false }, { proc (k, AsBias), "EVEN", "the asymmetry = even harmonics (0 = symmetric)", false },
-                              { proc (k, AsOut), "OUT", "the level after the stage", true } };
                     else
                         d = { { proc (k, ClCeil), "CEILING", "the highest peak the lane lets through", false }, { proc (k, ClSoft), "KNEE", "0 = hard clip, up = rounder", false } };
                     break;

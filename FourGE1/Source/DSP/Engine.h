@@ -88,6 +88,8 @@ namespace g4::dsp
             if (f.on (P::masterClip))
                 for (int i = 0; i < N; ++i) { L[i] = safety (L[i]); R[i] = safety (R[i]); }
             os->processSamplesDown (hostBlock);
+            if (f.on (P::masterClip))                                      // (again after the down-sampling: a hard-driven kick overshoots there, +4 dB seen)
+                for (int c = 0; c < 2; ++c) { float* x = out.getWritePointer (c, start); for (int i = 0; i < n; ++i) x[i] = safety (x[i]); }
         }
 
     private:

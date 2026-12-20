@@ -9,6 +9,7 @@
 #include "Presets/KickPreview.h"
 #include "Presets/PresetFiles.h"
 #include "Presets/SampleBank.h"
+#include "Presets/FactoryKicks.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
@@ -56,6 +57,15 @@ public:
     void laneSetColour (int slot, uint32_t argb)     { step ("Lane colour"); g4::patch::setColour (apvts, slot, argb, &undo); }
     void lanesClear()                                { step ("Clear lanes"); g4::patch::clear (apvts, &undo); samples.clearAll(); }
     void newKick()                                   { step ("New kick"); g4::patch::newKick (apvts, &undo); samples.clearAll(); presetName = "NEW KICK"; }
+    // LANE PRESETS (stage 4 part 2): insert one lane / load a factory kick - one undo step each
+    int laneInsertPreset (const juce::ValueTree& t)
+    {
+        step ("Add lane preset");
+        const int k = g4::lanepresets::insert (apvts, t, &undo);
+        if (k >= 0) samples.clear (k);
+        return k;
+    }
+    void loadKick (const g4::lanepresets::Kick& k)    { step ("Load " + k.name); g4::lanepresets::applyKick (apvts, k, &undo); samples.clearAll(); presetName = k.name; }
     // a sample file -> the lane (decoded in the background; the lane's SOURCE becomes SAMPLE when it is in)
     void laneLoadSample (int slot, const juce::File& f, std::function<void (bool, juce::String)> done = {});
     juce::ValueTree fullState();                                         // parameters + lanes + samples (project / preset)

@@ -46,7 +46,15 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   - ASYM DRIVE: DRIVE, EVEN (parzyste harmoniczne), OUT. CLIPPER: CEILING, KNEE.
 - **KICK PROCESSING** (prawa kolumna) = obróbka całego kicka po zsumowaniu: EQ → DISTORTION → SATURATION → CLIPPER.
   Klik w kafelek otwiera jego gałki.
-- Część 2: gotowe presety lane odtwarzające zaakceptowane brzmienia (HARDCORE OPS 31, GABBER, EUPHORIC trzask, MILLENNIUM, RAW CRACK).
+
+## Presety lane i kicki fabryczne (ETAP 4, część 2)
+- **Preset lane** = jeden lane razem ze źródłem, pitchem, obwiednią, czasem i swoim łańcuchem FX.
+  - Prawy klik na lane → **Save as lane preset...** (pliki `.4gl` w folderze `Lane Presets`).
+  - **+ ADD LANE** otwiera menu: pusty lane (wybierasz źródło), **Factory lane presets** albo **My lane presets**.
+- **Kicki fabryczne** (klik w nazwę presetu → **FACTORY**): zaakceptowane brzmienia starego 4GE odtworzone na lane'ach:
+  HARDCORE – OPS 31, GABBER – Kick 8, EUPHORIC – Main, MILLENNIUM – Lanes T, RAW – 2016 Standard.
+  Każdy lane z tych kicków jest też osobnym fabrycznym presetem lane (np. sam TAIL z GABBER).
+- Dopasowane automatycznie do starego 4GE (narzędzie `Tools/lane_fit.py`) – to przybliżenie, nie kopia 1:1. Oceniasz uszami.
 
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).

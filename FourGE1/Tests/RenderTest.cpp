@@ -68,6 +68,43 @@ int main (int argc, char** argv)
     const File outDir (argc > 1 ? argv[1] : "/tmp/g4test");
     outDir.createDirectory();
     const Events hit { { 0, MidiMessage::noteOn (1, 57, 1.f) } };
+    // fit mode: RenderTest <outdir> --render <settings.txt> -> out_000.wav ... one D1 hit (note 50, held 0.38 s), 1.0 s, 44.1 kHz.
+    // settings: patches separated by "===", "lane <SOURCE> [name]" adds a lane, then "field=value" = that lane's l<n>_field, else a global id
+    if (argc > 3 && String (argv[2]) == "--render")
+    {
+        StringArray lines; File (argv[3]).readLines (lines);
+        std::vector<StringArray> patches (1);
+        for (auto& l : lines) { const auto t = l.trim(); if (t == "===") patches.emplace_back(); else if (t.isNotEmpty() && ! t.startsWith ("#")) patches.back().add (t); }
+        const Events ev { { 0, MidiMessage::noteOn (1, 50, 1.f) }, { (int) (0.38 * SR), MidiMessage::noteOff (1, 50) } };
+        int n = 0;
+        for (auto& pt : patches)
+        {
+            if (pt.isEmpty()) continue;
+            G4Processor q; int k = -1;
+            for (auto& l : pt)
+            {
+                if (l.startsWith ("lane "))
+                {
+                    const auto parts = StringArray::fromTokens (l.substring (5), " ", "");
+                    k = q.laneAdd (lane::Audio, Choices::sources().indexOf (parts[0]), parts.size() > 1 ? parts[1] : String());
+                    continue;
+                }
+                const String id = l.upToFirstOccurrenceOf ("=", false, false).trim();
+                const float v = l.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+                const String lidStr = k >= 0 ? "l" + String (k + 1) + "_" + id : String();
+                if (k >= 0 && q.apvts.getParameter (lidStr) != nullptr) q.setP (lidStr, v);
+                else if (q.apvts.getParameter (id) != nullptr) q.setP (id, v);
+                else { std::printf ("!! unknown %s\n", id.toRawUTF8()); return 1; }
+            }
+            q.setP ("tempo_local", 150.f);
+            const auto o = render (q, ev, 1.0);
+            const File f = outDir.getChildFile ("out_" + String (n++).paddedLeft ('0', 3) + ".wav"); f.deleteFile();
+            WavAudioFormat wav;
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), SR, 2, 32, {}, 0));
+            w->writeFromAudioSampleBuffer (o, 0, o.getNumSamples());
+        }
+        return 0;
+    }
     // demo mode: RenderTest <outdir> --demo -> 4 bars of quarter kicks on D1 at 150 BPM per source + the NEW KICK (A/B for the owner)
     if (argc > 2 && String (argv[2]) == "--demo")
     {
@@ -495,6 +532,55 @@ int main (int argc, char** argv)
         G4Processor a; make (a); const auto ra = render (a, hit, 0.6, 512);
         G4Processor b; make (b); const auto rb = render (b, hit, 0.6, 37);
         check (diffDb (ra, rb) < -100.0, "PROC: the full chain sounds the same with any block size", String (diffDb (ra, rb), 0) + " dB");
+    }
+    // ---- LANE PRESETS: save a lane (+ its chain) and insert it = the same sound; a file round trip too
+    {
+        G4Processor a; a.newKick();
+        const int k = patch::ordered (a.apvts)[3];
+        a.setP (def (lane::proc (k, lane::D1On)).id, 1.f); a.setP (def (lane::proc (k, lane::D1Drive)).id, 20.f); a.setP (def (lane::src (k, lane::Tone)).id, 0.9f);
+        const auto t = lanepresets::capture (a.apvts, k);
+        const File f = outDir.getChildFile ("lane_test.4gl");
+        lanepresets::save (t, f);
+        G4Processor b; const int kb = b.laneInsertPreset (lanepresets::load (f));
+        a.setP (def (lane::param (k, lane::Solo)).id, 1.f);
+        const double d = diffDb (render (a, hit, 0.6), render (b, hit, 0.6));
+        check (kb >= 0 && d < -100.0 && patch::name (b.apvts, kb) == "TAIL", "LANE PRESET: save -> file -> insert = the same lane (sound, name)", String (d, 0) + " dB");
+    }
+    // ---- FACTORY KICKS: each loads in one undo step, sounds like its fit (= RenderTest --render of the same text), safe level
+    {
+        StringArray info; bool ok = ! factory::kicks().empty();
+        const Events ev { { 0, MidiMessage::noteOn (1, 50, 1.f) }, { (int) (0.38 * SR), MidiMessage::noteOff (1, 50) } };
+        for (size_t i = 0; i < factory::entries().size(); ++i)
+        {
+            const auto& e = factory::entries()[i];
+            G4Processor q; q.newKick();
+            q.loadKick (factory::kicks()[i]);
+            q.setP ("tempo_local", 150.f);
+            const auto o = render (q, ev, 1.0);
+            // the same text through the --render path (a fresh laneAdd per lane)
+            G4Processor r; int k = -1;
+            StringArray lines; lines.addLines (e.text);
+            for (auto l : lines)
+            {
+                l = l.trim(); if (l.isEmpty() || l.startsWith ("#")) continue;
+                if (l.startsWith ("lane ")) { const auto parts = StringArray::fromTokens (l.substring (5), " ", ""); k = r.laneAdd (lane::Audio, Choices::sources().indexOf (parts[0]), parts[1]); continue; }
+                const String id = l.upToFirstOccurrenceOf ("=", false, false).trim(); const float v = l.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+                const String li = "l" + String (k + 1) + "_" + id;
+                if (k >= 0 && r.apvts.getParameter (li) != nullptr) r.setP (li, v); else r.setP (id, v);
+            }
+            r.setP ("tempo_local", 150.f);
+            const auto ro = render (r, ev, 1.0);
+            const double d = diffDb (o, ro);
+            const float pk = peak (o);
+            const int lanes = (int) patch::ordered (q.apvts).size();
+            q.undo.undo();
+            const bool back = patch::ordered (q.apvts).size() == 6 && patch::name (q.apvts, patch::ordered (q.apvts)[0]) == "TOK";
+            if (d > -100.0 || pk < 0.3f || pk > 1.0f || lanes < 2 || ! back) ok = false;
+            info.add (String (e.name) + " " + String (lanes) + " lanes pk " + String (pk, 2) + " " + String (d, 0) + " dB" + (back ? "" : " UNDO!"));
+            WavAudioFormat wav; const File wf = outDir.getChildFile (String (e.name).replaceCharacters (" ", "_").removeCharacters ("-") + ".wav"); wf.deleteFile();
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (wf), SR, 2, 24, {}, 0)); w->writeFromAudioSampleBuffer (o, 0, o.getNumSamples());
+        }
+        check (ok, "FACTORY: every factory kick loads (1 undo step), plays its fitted sound, peak in range", info.joinIntoString (" | "));
     }
 
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)

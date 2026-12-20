@@ -28,6 +28,13 @@ Canvas::Canvas (G4Processor& p)
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
                               [this, slot] (const FileChooser& fc) { if (fc.getResult().existsAsFile()) loadSampleInto (slot, fc.getResult()); });
     };
+    view.addLaneMenu = [this] { addLaneMenu(); };
+    view.saveLanePreset = [this] (int slot)
+    {
+        chooser = std::make_unique<FileChooser> ("Save lane preset", lanepresets::folder().getChildFile (view.name (slot) + lanepresets::ext()), "*" + lanepresets::ext());
+        chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
+                              [this, slot] (const FileChooser& fc) { if (fc.getResult() != File()) lanepresets::save (lanepresets::capture (proc.apvts, slot), fc.getResult()); });
+    };
     structureChanged();
     if (! view.rows.empty()) view.select (view.rows.front());
     dock.rebind();
@@ -167,9 +174,53 @@ void Canvas::stepPreset (int dir)
     if (proc.loadPreset (all[n])) structureChanged();
 }
 
+// + ADD LANE: an empty lane by source, a FACTORY lane (every lane of every factory kick), one of the user's lane presets
+void Canvas::addLaneMenu()
+{
+    PopupMenu m, empty, fac, mine;
+    for (int i = 0; i < Choices::sources().size(); ++i) empty.addItem (10 + i, Choices::sources()[i]);
+    const auto& kicks = factory::kicks();
+    for (int i = 0; i < (int) kicks.size(); ++i)
+    {
+        PopupMenu sub;
+        for (int j = 0; j < (int) kicks[(size_t) i].lanes.size(); ++j)
+            sub.addItem (1000 + i * 40 + j, kicks[(size_t) i].lanes[(size_t) j].getProperty ("name").toString() + "  (" + Choices::sources()[(int) kicks[(size_t) i].lanes[(size_t) j].getProperty ("source", 0)] + ")");
+        fac.addSubMenu (kicks[(size_t) i].name, sub);
+    }
+    const auto files = lanepresets::list();
+    for (int i = 0; i < files.size(); ++i) mine.addItem (5000 + i, files[i].getFileNameWithoutExtension());
+    if (files.isEmpty()) mine.addItem (-1, "(none yet - right-click a lane > Save as lane preset)", false);
+    const bool full = view.rows.size() >= (size_t) lane::numSlots;
+    m.addItem (1, "Empty lane (SINE)", ! full);
+    m.addSubMenu ("Empty lane by source", empty, ! full);
+    m.addSeparator();
+    m.addSubMenu ("Factory lane presets", fac, ! full);
+    m.addSubMenu ("My lane presets", mine, ! full);
+    m.addItem (2, "Open the lane preset folder");
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&lanes).withMousePosition(), [this, files] (int r)
+    {
+        int k = -1;
+        if (r == 1) k = proc.laneAdd();
+        else if (r == 2) lanepresets::folder().startAsProcess();
+        else if (r >= 10 && r < 10 + Choices::sources().size()) k = proc.laneAdd (lane::Audio, r - 10);
+        else if (r >= 1000 && r < 5000)
+        {
+            const auto& kicks = factory::kicks();
+            const size_t i = (size_t) ((r - 1000) / 40), j = (size_t) ((r - 1000) % 40);
+            if (i < kicks.size() && j < kicks[i].lanes.size()) k = proc.laneInsertPreset (kicks[i].lanes[j]);
+        }
+        else if (r >= 5000 && r - 5000 < files.size()) k = proc.laneInsertPreset (lanepresets::load (files[r - 5000]));
+        if (k >= 0) { structureChanged(); view.select (k); }
+    });
+}
+
 void Canvas::presetMenu()
 {
-    PopupMenu m;
+    PopupMenu m, fac;
+    const auto& kicks = factory::kicks();
+    for (int i = 0; i < (int) kicks.size(); ++i) fac.addItem (3000 + i, kicks[(size_t) i].name, true, kicks[(size_t) i].name == proc.presetName);
+    m.addSubMenu ("FACTORY", fac);
+    m.addSeparator();
     const auto all = presets::list();
     for (int i = 0; i < all.size(); ++i) m.addItem (100 + i, all[i].getFileNameWithoutExtension(), true, all[i].getFileNameWithoutExtension() == proc.presetName);
     if (all.isEmpty()) m.addItem (-1, "(no presets yet - SAVE one)", false);
@@ -178,7 +229,12 @@ void Canvas::presetMenu()
     m.addItem (2, "Open the preset folder");
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (presetBox())), [this, all] (int r)
     {
-        if (r >= 100 && r - 100 < all.size()) { if (proc.loadPreset (all[r - 100])) structureChanged(); }
+        if (r >= 3000 && r - 3000 < (int) factory::kicks().size())
+        {
+            proc.loadKick (factory::kicks()[(size_t) (r - 3000)]); structureChanged();
+            auto o = patch::ordered (proc.apvts); view.select (o.empty() ? -1 : o.front());
+        }
+        else if (r >= 100 && r - 100 < all.size()) { if (proc.loadPreset (all[r - 100])) structureChanged(); }
         else if (r == 2) presets::folder().startAsProcess();
         else if (r == 1)
         {

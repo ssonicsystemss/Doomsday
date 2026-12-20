@@ -53,6 +53,7 @@ namespace g4::ui
         void timerCallback() override;
         void structureChanged();
         void presetMenu();
+        void addLaneMenu();
         void settingsMenu();
         void stepPreset (int dir);
         juce::Rectangle<int> presetBox() const { return { W - 16 - 42 - 8 - 132 - 8 - 92 - 12 - 372, 11, 372, 34 }; }

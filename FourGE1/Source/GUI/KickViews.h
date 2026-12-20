@@ -18,7 +18,8 @@ namespace g4::ui
         float viewMs = 600.f;                    // the time span of the waveform + lanes (held still while dragging)
         std::vector<int> rows;                   // the lanes in display order
         int selected = -1, dragging = 0;
-        std::function<void()> selectionChanged, structureChanged;
+        std::function<void()> selectionChanged, structureChanged, addLaneMenu;
+        std::function<void (int)> saveLanePreset;
 
         // round time marks: 25 / 50 / 100 / 200 / 250 / 500 ms - at most 7 over the view
         float tickStep() const { for (float st : { 25.f, 50.f, 100.f, 200.f, 250.f, 500.f }) if (viewMs / st <= 7.f) return st; return 1000.f; }
@@ -280,7 +281,7 @@ namespace g4::ui
                 case Body:      return "LANE BLOCK|drag = START (when the lane plays); Alt = 0.1 ms steps";
                 case LeftEdge:  return "START EDGE|drag = START, the end stays";
                 case RightEdge: return "END EDGE|drag = LENGTH";
-                case Add:       return "ADD LANE|a new AUDIO lane (32 max)";
+                case Add:       return "ADD LANE|a new lane: empty (by source), a FACTORY lane preset or one of yours (32 max)";
                 case Head:      return "LANE|click = select, right-click = lane menu";
                 default:        return "LANES|the layers of the kick on its time";
             }
@@ -298,7 +299,7 @@ namespace g4::ui
         {
             lastMouse = e.position;
             int k; hit = hitTest (e.position, k); dragSlot = k;
-            if (hit == Add) { const int s = view.proc.laneAdd(); if (s >= 0) { view.select (s); if (view.structureChanged) view.structureChanged(); } return; }
+            if (hit == Add) { if (view.addLaneMenu) { view.addLaneMenu(); return; } const int s = view.proc.laneAdd(); if (s >= 0) { view.select (s); if (view.structureChanged) view.structureChanged(); } return; }
             if (k < 0) return;
             view.select (k);
             if (e.mods.isPopupMenu()) { laneMenu (k); hit = None; return; }
@@ -379,6 +380,8 @@ namespace g4::ui
             for (int i = 0; i < 12; ++i) cols.addColouredItem (100 + i, "Colour " + juce::String (i + 1), palette (i));
             cols.addItem (99, "Default colour");
             m.addSubMenu ("Colour", cols);
+            m.addSeparator();
+            m.addItem (6, "Save as lane preset...");
             juce::Component::SafePointer<LaneList> safe (this);
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe, k, pos] (int r)
             {
@@ -389,6 +392,7 @@ namespace g4::ui
                 if (r == 3) { v.proc.laneRemove (k); v.select (-1); }
                 if (r == 4) v.proc.laneMove (k, pos - 1);
                 if (r == 5) v.proc.laneMove (k, pos + 1);
+                if (r == 6) { if (v.saveLanePreset) v.saveLanePreset (k); return; }
                 if (r == 99) v.proc.laneSetColour (k, 0);
                 if (r >= 100) v.proc.laneSetColour (k, palette (r - 100).getARGB());
                 if (v.structureChanged) v.structureChanged();

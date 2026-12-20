@@ -586,3 +586,9 @@ bitcrush na ogonie, punch strojony do ogona, ogon ściszany od punchu.** **Pełn
   pushed the sum through `tanh` -> the whole demo distorted. The kicks themselves were identical (null -240 dB).
 - Rule: a demo / A/B mix is a CLEAN sum scaled by peak (no saturation, no limiter): the owner must hear the plugin, not my mixbus.
   When something "sounds broken" after a change, null-test the plugin render first, then check the mix tool.
+
+## 2026-12-20 – 4GE v1: a safety clip BEFORE the down-sampler does not hold the output (found by a test, not by the owner)
+- The master safety clip ran at 4x, then the IIR half-band down-sampler: a hard-driven kick (sine fold / hard clip, lots of energy
+  near the top) came out at +4 dB peak (1.64). Also a 32-bit int WAV writer hid it (samples clipped at 1.0 in the file).
+- Rule: the last safety stage of an oversampled engine runs again AFTER the down-sampling (host rate); tests check the real
+  float peak, never a clipped WAV.

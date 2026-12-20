@@ -592,3 +592,11 @@ bitcrush na ogonie, punch strojony do ogona, ogon ściszany od punchu.** **Pełn
   near the top) came out at +4 dB peak (1.64). Also a 32-bit int WAV writer hid it (samples clipped at 1.0 in the file).
 - Rule: the last safety stage of an oversampled engine runs again AFTER the down-sampling (host rate); tests check the real
   float peak, never a clipped WAV.
+
+## 2026-12-20 – 4GE v1 factory kicks: "stary brzmi o wiele lepiej w kazdym przypadku"
+- I rebuilt the 5 accepted old 4GE sounds (HARDCORE OPS 31, GABBER Kick 8, EUPHORIC, MILLENNIUM, RAW 2016) with GENERIC lanes
+  (SINE / BD / 909 / NOISE + EQ / clip / asym) fitted by CMA-ES to a spectrogram of one hit. Numbers looked close (3-7 dB per band),
+  but every one sounded clearly worse: the old sounds live in their dedicated engines (HardcoreKick, RawPunch, Crack, CZ ROOM ...),
+  months of the owner's tuning that a generic chain + a spectral distance does not reproduce.
+- Rule: an ACCEPTED sound is moved 1:1 (its DSP code ported, null test vs the old render), never re-approximated by fitting.
+  Spectral fitting is only for NEW targets (a reference WAV with no engine behind it), and a fit is never presented as "the same sound".

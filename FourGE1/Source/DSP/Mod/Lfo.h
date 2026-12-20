@@ -1,7 +1,7 @@
 #pragma once
 // =====================================================================
 //  4GE v1.0 - LFO MODULATION (owner spec "4GE - LFO MODULATION SYSTEM", 2026-12-20, FourGE/LFO_MODULATION.md).
-//  Every knob can carry LFOs (right-click -> the LFO editor). One LFO = a drawn shape (points + curves) + RATE (Hz, or a BPM
+//  Every knob can carry LFOs and ENVs (right-click -> the LFO editor; an ENV = one drawn pass over TIME after each kick, unipolar). One LFO = a drawn shape (points + curves) + RATE (Hz, or a BPM
 //  division in SYNC), AMOUNT (bipolar, of the knob's whole range), PHASE, DELAY, RETRIG (restart at every kick).
 //  Pure DSP: no GUI, no files. A ModSet is built on the message thread (Presets/Mods.h) and only read here; the Runner applies it
 //  to a copy of the parameter frame every 32 host samples (the engine re-reads its settings per call).
@@ -56,9 +56,25 @@ namespace g4::dsp::mod
         return b[std::clamp (i, 0, 12)];
     }
 
+    // the ready shapes of an ENV (drawn over its TIME, 0 = start of the hit)
+    enum EnvShapeId : int { EnvDecay = 0, EnvAttackDecay, EnvRise, EnvPluck, EnvHoldDrop };
+    inline std::vector<Point> envPreset (int id)
+    {
+        switch (id)
+        {
+            case EnvAttackDecay: return { { 0.f, 0.f, 0.f }, { 0.12f, 1.f, -0.5f }, { 1.f, 0.f, 0.f } };
+            case EnvRise:        return { { 0.f, 0.f, 0.3f }, { 1.f, 1.f, 0.f } };
+            case EnvPluck:       return { { 0.f, 1.f, -0.85f }, { 0.35f, 0.f, 0.f }, { 1.f, 0.f, 0.f } };
+            case EnvHoldDrop:    return { { 0.f, 1.f, 0.f }, { 0.4f, 1.f, -0.5f }, { 0.7f, 0.f, 0.f }, { 1.f, 0.f, 0.f } };
+            default:             return { { 0.f, 1.f, -0.6f }, { 1.f, 0.f, 0.f } };
+        }
+    }
+
     struct Lfo
     {
         int target = -1;                         // the parameter index (P::)
+        bool env = false;                        // ENV: one pass of the drawn shape over TIME after each kick (unipolar 0..1), then it holds the end
+        float timeMs = 300.f;                    // ENV: its length (FREE); in SYNC = div beats
         float amount = 0.5f;                     // -1..1 of the knob's whole range (normalised)
         bool sync = false; float rateHz = 2.f; int div = 4;
         float phase = 0.f;                       // 0..1 (the editor shows degrees)
@@ -77,6 +93,13 @@ namespace g4::dsp::mod
         float value (double tHit, double tFree, double bpm, double beats, bool haveBeats) const
         {
             const double d = delayMs * 0.001;
+            if (env)
+            {
+                const double len = std::max (0.001, sync ? divBeats (div) * 60.0 / std::max (20.0, bpm) : timeMs * 0.001);
+                const double u = std::clamp ((tHit - d) / len, 0.0, 1.0) * 256.0;
+                const int i = std::min (255, (int) u); const float t = (float) (u - i);
+                return table[(size_t) i] + (table[(size_t) i + 1] - table[(size_t) i]) * t;
+            }
             if (tHit < d) return 0.f;
             double cycles;
             const double hz = sync ? bpm / 60.0 / divBeats (div) : (double) rateHz;

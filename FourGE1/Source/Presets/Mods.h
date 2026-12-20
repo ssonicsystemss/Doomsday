@@ -53,14 +53,20 @@ namespace g4::mods
         if (! t.isValid() && create) { t = juce::ValueTree (tMods); s.state.appendChild (t, um); }
         return t;
     }
-    // a new LFO for a knob (not in the state yet: the editor's draft until ASSIGN)
-    inline juce::ValueTree makeDefault (int index)
+    inline bool isEnv (const juce::ValueTree& t) { return t.getProperty ("kind").toString() == "env"; }
+    // a new LFO (or ENV) for a knob (not in the state yet: the editor's draft until ASSIGN)
+    inline juce::ValueTree makeDefault (int index, bool env = false)
     {
         juce::ValueTree t (tLfo);
         t.setProperty ("target", juce::String (def (index).id), nullptr);
         t.setProperty ("amount", 0.25f, nullptr); t.setProperty ("sync", false, nullptr); t.setProperty ("rate", 4.f, nullptr); t.setProperty ("div", 5, nullptr);
         t.setProperty ("phase", 0.f, nullptr); t.setProperty ("delay", 0.f, nullptr); t.setProperty ("retrig", true, nullptr);
         t.setProperty ("points", toText (dsp::mod::preset (dsp::mod::ShSine)), nullptr);
+        if (env)
+        {
+            t.setProperty ("kind", "env", nullptr); t.setProperty ("amount", 0.5f, nullptr); t.setProperty ("time", 300.f, nullptr); t.setProperty ("div", 4, nullptr);
+            t.setProperty ("points", toText (dsp::mod::envPreset (dsp::mod::EnvDecay)), nullptr);
+        }
         return t;
     }
     inline std::vector<juce::ValueTree> forTarget (APVTS& s, int index)
@@ -117,6 +123,7 @@ namespace g4::mods
             l.div = juce::jlimit (0, dsp::mod::divNames().size() - 1, (int) c.getProperty ("div", 5));
             l.phase = juce::jlimit (0.f, 1.f, (float) c.getProperty ("phase", 0.f)); l.delayMs = juce::jlimit (0.f, 2000.f, (float) c.getProperty ("delay", 0.f));
             l.retrig = (bool) c.getProperty ("retrig", true);
+            l.env = isEnv (c); l.timeMs = juce::jlimit (1.f, 8000.f, (float) c.getProperty ("time", 300.f));
             l.bake (fromText (c["points"].toString()));
             set->lfos.push_back (l);
         }

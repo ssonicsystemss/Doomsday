@@ -14,7 +14,10 @@ Streszczenie specyfikacji właściciela (obowiązuje dla `FourGE1/`) + stan wyko
 7. **Zasada:** szybko i czytelnie, bez osobnej matrycy; spójnie we wszystkich sekcjach.
 
 ## Stan (2026-12-20)
-- Zrobione 1–5 oraz 6 dla LFO (kilka LFO na gałce = zakładki LFO 1 / LFO 2 / +). **ENV jako źródło – jeszcze nie.**
+- Zrobione 1–6: kilka źródeł na gałce = zakładki LFO 1 / ENV 1 / **+** (menu New LFO / New ENV), każde z własnym AMOUNT.
+- **ENV (2026-12-20):** jedno przejście narysowanego kształtu przez TIME (5 ms – 4 s albo podział taktu w BPM SYNC) od każdego
+  uderzenia, wartości 0..1 (AMOUNT ± mówi, w którą stronę), potem trzyma koniec. Gotowe kształty DECAY / ATT-DEC / RISE / PLUCK /
+  HOLD-DROP, DELAY przesuwa start. W stanie to ten sam węzeł LFO z `kind="env"` + `time` (`Lfo::env`, `envPreset`).
 - Kod: DSP `FourGE1/Source/DSP/Mod/Lfo.h` (kształt, Runner co 32 próbki na siatce od uderzenia), stan
   `Source/Presets/Mods.h` (dziecko stanu MODS, undo, Publisher dla wątku audio), GUI `Source/GUI/LfoEditor.h` + `Knob` w `Widgets.h`.
 - LFO lane'a idą razem z nim: usuwanie / duplikowanie / presety lane. NEW KICK zaczyna bez LFO.

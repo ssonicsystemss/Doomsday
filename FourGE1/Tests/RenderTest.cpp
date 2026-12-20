@@ -126,6 +126,20 @@ int main (int argc, char** argv)
             ds (dist::kickModule, 0, dist::SMix, 0.6f); ds (dist::kickModule, 0, dist::SOut, -3.f);
             save ("00d_NEW_KICK_DISTORTION", q);
         }
+        {   // NEW KICK + ENVs: TAIL DRIVE pushed hard at the hit and calmer after 250 ms (DECAY), the TAIL's TUNE a short drop (PLUCK)
+            G4Processor q; q.newKick();
+            const int tail = patch::ordered (q.apvts)[2];
+            auto env = [&] (const String& id, float amount, float timeMs, int shape)
+            {
+                auto t = mods::makeDefault (mods::indexOf (id), true);
+                t.setProperty ("amount", amount, nullptr); t.setProperty ("time", timeMs, nullptr);
+                t.setProperty ("points", mods::toText (g4::dsp::mod::envPreset (shape)), nullptr);
+                mods::add (q.apvts, t, nullptr);
+            };
+            env (def (dist::stage (tail, 0, dist::SDrive)).id, 0.35f, 250.f, g4::dsp::mod::EnvDecay);
+            env (lid (tail, "tune"), 0.06f, 90.f, g4::dsp::mod::EnvPluck);
+            save ("00e_NEW_KICK_ENV", q);
+        }
         const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };
         for (int i = 0; i < 5; ++i)
@@ -868,6 +882,66 @@ int main (int argc, char** argv)
         check (two && undone && dup && saved && preset && gone && fresh, "LFO: 2 on one knob, undo, duplicate / delete lane, saved in the project, in lane presets, NEW KICK starts clean",
                String ((int) two) + String ((int) undone) + String ((int) dup) + String ((int) saved) + String ((int) preset) + String ((int) gone) + String ((int) fresh));
     }
+    // ENV = a modulation source beside the LFOs (one drawn pass over TIME after each kick, unipolar 0..1, then it holds the end)
+    auto addEnv = [] (G4Processor& q, const String& id, float amount, float timeMs, int shape, bool sync = false, int div = 4)
+    {
+        auto t = mods::makeDefault (mods::indexOf (id), true);
+        t.setProperty ("amount", amount, nullptr); t.setProperty ("time", timeMs, nullptr); t.setProperty ("sync", sync, nullptr); t.setProperty ("div", div, nullptr);
+        t.setProperty ("points", mods::toText (g4::dsp::mod::envPreset (shape)), nullptr);
+        q.step ("Assign ENV"); mods::add (q.apvts, t, &q.undo);
+        return t;
+    };
+    {
+        // DECAY, AMOUNT -100 % on VOLUME: the lane starts silent and comes up to the knob after TIME (100 ms); AMOUNT 0 = no change
+        auto make = [&] (G4Processor& q, float amount) { const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_start"), 0.f); addEnv (q, lid (k, "level"), amount, 100.f, g4::dsp::mod::EnvDecay); };
+        G4Processor a; srcLane (a, lane::Sine, 400.f); a.setP (lid (0, "pitch_start"), 0.f);
+        G4Processor b; make (b, 0.f);
+        G4Processor c; make (c, -1.f);
+        const auto ra = render (a, hit, 0.4), rb = render (b, hit, 0.4), rc = render (c, hit, 0.4);
+        const double first = rms (rc, 0, 6), late = rms (rc, 150, 60), ref = rms (ra, 150, 60), refFirst = rms (ra, 0, 6);
+        check (diffDb (ra, rb) < -100.0 && first < 0.25 * refFirst && std::abs (late / ref - 1.0) < 0.01 && ref > 0.1,
+               "ENV: DECAY on VOLUME (-100 %) = silent start, the knob's level after TIME; AMOUNT 0 = no change",
+               "first 6 ms " + String (first, 4) + " (no ENV " + String (refFirst, 3) + "), after TIME " + String (late, 3) + " / " + String (ref, 3));
+    }
+    {
+        // HOLD-DROP on TUNE (+12 st over 200 ms): an octave up at the start, the knob's pitch after TIME
+        G4Processor q; const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_start"), 0.f); q.setP (lid (k, "tune"), 12.f);
+        addEnv (q, lid (k, "tune"), 0.125f, 200.f, g4::dsp::mod::EnvHoldDrop);
+        const auto o = render (q, hit, 0.5);
+        const double hi = pitchAt (o, 10, 60), lo = pitchAt (o, 250, 80);
+        check (std::abs (hi - 220.0) < 6.0 && std::abs (lo - 110.0) < 3.0, "ENV: HOLD-DROP on TUNE = an octave up at the start, then the knob's pitch", String (hi, 1) + " / " + String (lo, 1) + " Hz");
+    }
+    {
+        // every kick the same (it always restarts), any block size, SYNC length (1/4 vs 1/2) differs, TIME changes it,
+        // saved in the project + undo, the knob tag says ENV
+        const Events two { { 0, MidiMessage::noteOn (1, 57, 1.f) }, { (int) (0.5 * SR), MidiMessage::noteOn (1, 57, 1.f) } };
+        auto make = [&] (G4Processor& q, float timeMs, bool sync = false, int div = 4) { q.newKick(); addEnv (q, "kd_s1_drive", 0.7f, timeMs, g4::dsp::mod::EnvPluck, sync, div); q.setP ("kp_d_on", 1.f); };
+        G4Processor a; make (a, 150.f);
+        G4Processor h; { const int k = srcLane (h, lane::Saw, 300.f); addEnv (h, lid (k, "tune"), 0.2f, 150.f, g4::dsp::mod::EnvPluck); }   // (NEW KICK has noise: two hits differ anyway)
+        const auto r2 = render (h, two, 0.95);
+        AudioBuffer<float> h1 (2, (int) (0.4 * SR)), h2 (2, (int) (0.4 * SR));
+        for (int c = 0; c < 2; ++c) { h1.copyFrom (c, 0, r2, c, 0, h1.getNumSamples()); h2.copyFrom (c, 0, r2, c, (int) (0.5 * SR), h2.getNumSamples()); }
+        const double dHits = diffDb (h1, h2);
+        G4Processor b; make (b, 150.f);
+        const double dBlk = diffDb (render (a, hit, 0.6, 512), render (b, hit, 0.6, 61));
+        G4Processor s1; make (s1, 150.f, true, 4); G4Processor s2; make (s2, 150.f, true, 3);
+        const double dSync = diffDb (render (s1, hit, 0.6), render (s2, hit, 0.6));
+        G4Processor t2; make (t2, 600.f);
+        G4Processor none; none.newKick(); none.setP ("kp_d_on", 1.f);
+        const auto rNone = render (none, hit, 0.6), rA = render (a, hit, 0.6);
+        const double dTime = diffDb (rA, render (t2, hit, 0.6)), dOn = diffDb (rA, rNone);
+        MemoryBlock mb; a.getStateInformation (mb);
+        G4Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        const auto all = mods::forTarget (r.apvts, mods::indexOf ("kd_s1_drive"));
+        const bool saved = all.size() == 1 && mods::isEnv (all[0]) && r.mods.audio()->lfos.size() == 1 && r.mods.audio()->lfos[0].env
+                        && diffDb (rA, render (r, hit, 0.6)) < -100.0;
+        a.undo.undo(); a.undo.undo();
+        const bool undone = mods::count (a.apvts, mods::indexOf ("kd_s1_drive")) == 0;
+        check (dHits < -100.0 && dBlk < -100.0 && dSync > -40.0 && dTime > -40.0 && dOn > -40.0 && saved && undone,
+               "ENV: every kick the same, any block size, SYNC length, TIME, saved in the project, undo",
+               "hits " + String (dHits, 0) + " dB, block " + String (dBlk, 0) + " dB, sync " + String (dSync, 0) + " dB, time " + String (dTime, 0)
+                 + " dB, vs none " + String (dOn, 0) + " dB, saved " + String ((int) saved) + ", undo " + String ((int) undone));
+    }
 
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
@@ -939,6 +1013,16 @@ int main (int argc, char** argv)
             ui::LfoEditor le (p, mods::indexOf (lid (patch::ordered (p.apvts)[2], "tune")));
             auto im = le.createComponentSnapshot (le.getLocalBounds(), true, 2.f);
             FileOutputStream o3 (outDir.getChildFile ("gui_lfo.png")); o3.setPosition (0); o3.truncate(); PNGImageFormat().writeImageToStream (im, o3);
+        }
+        {   // the same editor with an ENV on a knob (gui_env.png)
+            const String id = lid (patch::ordered (p.apvts)[1], "decay");
+            auto t = mods::makeDefault (mods::indexOf (id), true); t.setProperty ("amount", 0.6f, nullptr); t.setProperty ("time", 180.f, nullptr);
+            t.setProperty ("points", mods::toText (g4::dsp::mod::envPreset (g4::dsp::mod::EnvAttackDecay)), nullptr);
+            p.step ("Assign ENV"); mods::add (p.apvts, t, &p.undo);
+            ui::LfoEditor le (p, mods::indexOf (id));
+            auto im = le.createComponentSnapshot (le.getLocalBounds(), true, 2.f);
+            FileOutputStream o4 (outDir.getChildFile ("gui_env.png")); o4.setPosition (0); o4.truncate(); PNGImageFormat().writeImageToStream (im, o4);
+            p.undo.undo();
         }
         {   // the DISTORTION EDITOR: a lane's module with 2 stages + a drawn CUSTOM stage 3 (gui_dist.png, gui_dist_custom.png), the KICK one
             const int k = patch::ordered (p.apvts)[2];

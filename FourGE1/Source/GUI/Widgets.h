@@ -48,7 +48,7 @@ namespace g4::ui
         void set (int index, const juce::String& lbl, juce::Colour c, const juce::String& tip, bool bip = false)
         {
             label = lbl; colour = c; bipolar = bip;
-            setTooltip (index >= 0 ? tipOf (index, tip + (mods::modulatable (index) ? juce::String ("  (right-click = LFO)") : juce::String())) : juce::String());
+            setTooltip (index >= 0 ? tipOf (index, tip + (mods::modulatable (index) ? juce::String ("  (right-click = LFO / ENV)") : juce::String())) : juce::String());
             bind (index, [this] { repaint(); });
             repaint();
         }
@@ -67,7 +67,9 @@ namespace g4::ui
                 const auto t = tagArea();
                 g.setColour (C::lfo.withAlpha (isMouseOver() ? 0.25f : 0.14f)); g.fillRoundedRectangle (t, 3.f);
                 g.setFont (mi (7.f)); g.setColour (C::lfo);
-                g.drawText (n > 1 ? "LFO " + juce::String (n) : juce::String ("LFO"), t, Justification::centred, false);
+                int ne = 0; for (auto& m : mods::forTarget (proc.apvts, id)) if (mods::isEnv (m)) ++ne;
+                const juce::String kind = ne == 0 ? "LFO" : ne == n ? "ENV" : "MOD";
+                g.drawText (n > 1 ? kind + " " + juce::String (n) : kind, t, Justification::centred, false);
             }
         }
         juce::Rectangle<float> tagArea() const { return juce::Rectangle<float> (34.f, 12.f).withCentre ({ getWidth() * 0.5f, (float) knobSize + 35.f }); }

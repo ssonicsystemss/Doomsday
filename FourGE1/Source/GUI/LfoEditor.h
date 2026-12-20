@@ -69,24 +69,35 @@ namespace g4::ui
             const auto list = mods::forTarget (proc.apvts, target);
             if (list.empty() || which >= (int) list.size()) cur = mods::makeDefault (target);
             else cur = list[(size_t) juce::jmax (0, which)];
-            for (auto* c : std::initializer_list<juce::Component*> { &rate, &amount, &phase, &delay, &sync, &retrig, &assign, &remove }) addAndMakeVisible (c);
-            static const char* sh[] { "SINE", "TRI", "SAW DOWN", "SAW UP", "SQUARE" };
+            for (auto* c : std::initializer_list<juce::Component*> { &rate, &amount, &phase, &delay, &sync, &retrig, &assign, &remove, &kindLfo, &kindEnv }) addAndMakeVisible (c);
             for (int i = 0; i < 5; ++i)
             {
-                auto b = std::make_unique<Pill> (sh[i], C::lfo);
-                b->onClick = [this, i] { begin ("LFO shape"); setPoints (dsp::mod::preset (i)); };
+                auto b = std::make_unique<Pill> ("", C::lfo);
+                b->onClick = [this, i] { begin (isEnv() ? "ENV shape" : "LFO shape"); setPoints (isEnv() ? dsp::mod::envPreset (i) : dsp::mod::preset (i)); };
                 addAndMakeVisible (*b); shapes.push_back (std::move (b));
             }
+            // a draft can still be an LFO or an ENV
+            kindLfo.isOn = [this] { return ! isEnv(); }; kindEnv.isOn = [this] { return isEnv(); };
+            kindLfo.onClick = [this] { if (! attached() && isEnv()) show (mods::makeDefault (target, false)); };
+            kindEnv.onClick = [this] { if (! attached() && ! isEnv()) show (mods::makeDefault (target, true)); };
             // RATE: FREE = 0.05 .. 40 Hz (log), SYNC = a BPM division
             rate.label = "RATE";
+            // ENV: TIME = 5 ms .. 4 s (log), or a BPM division in SYNC
             rate.getNorm = [this] { return isSync() ? (float) (int) cur.getProperty ("div", 5) / (float) (dsp::mod::divNames().size() - 1)
-                                                    : (float) (std::log ((float) cur.getProperty ("rate", 4.f) / 0.05f) / std::log (800.f)); };
+                                         : isEnv() ? (float) (std::log ((float) cur.getProperty ("time", 300.f) / 5.f) / std::log (800.f))
+                                                   : (float) (std::log ((float) cur.getProperty ("rate", 4.f) / 0.05f) / std::log (800.f)); };
             rate.setNorm = [this] (float n)
             {
                 if (isSync()) set ("div", juce::roundToInt (n * (float) (dsp::mod::divNames().size() - 1)));
+                else if (isEnv()) set ("time", 5.f * std::pow (800.f, n));
                 else set ("rate", 0.05f * std::pow (800.f, n));
             };
-            rate.text = [this] { return isSync() ? dsp::mod::divNames()[(int) cur.getProperty ("div", 5)] : juce::String ((float) cur.getProperty ("rate", 4.f), 2) + " Hz"; };
+            rate.text = [this]
+            {
+                if (isSync()) return dsp::mod::divNames()[(int) cur.getProperty ("div", 5)];
+                if (isEnv()) { const float t = (float) cur.getProperty ("time", 300.f); return t >= 1000.f ? juce::String (t / 1000.f, 2) + " s" : juce::String (juce::roundToInt (t)) + " ms"; }
+                return juce::String ((float) cur.getProperty ("rate", 4.f), 2) + " Hz";
+            };
             rate.defNorm = std::log (4.f / 0.05f) / std::log (800.f);
             amount.label = "AMOUNT"; amount.bipolar = true; amount.defNorm = 0.625f;
             amount.getNorm = [this] { return 0.5f + 0.5f * (float) cur.getProperty ("amount", 0.25f); };
@@ -120,7 +131,8 @@ namespace g4::ui
             int x = 14;
             for (auto& b : shapes) { b->setBounds (x, 202, 74, 22); x += 80; }
             int kx = 10;
-            for (auto* k : { &rate, &amount, &phase, &delay }) { k->setBounds (kx, 236, 78, 70); kx += 82; }
+            for (auto* k : { &rate, &amount, &phase, &delay }) { k->setBounds (kx, 236, 78, 70); if (k->isVisible()) kx += 82; }
+            kindLfo.setBounds (W - 14 - 110, 244 - 30, 52, 22); kindEnv.setBounds (W - 14 - 54, 244 - 30, 54, 22);
             sync.setBounds (346, 244, 92, 24); retrig.setBounds (346, 274, 92, 24);
             assign.setBounds (W - 14 - 110, 244, 110, 24); remove.setBounds (W - 14 - 110, 274, 110, 24);
         }
@@ -129,7 +141,7 @@ namespace g4::ui
             using namespace juce;
             g.fillAll (C::panel);
             g.setFont (mi (9.f)); g.setColour (C::lfo);
-            g.drawText ("LFO", 14, 10, 40, 22, Justification::centredLeft, false);
+            g.drawText (isEnv() ? "ENV" : "LFO", 14, 10, 40, 22, Justification::centredLeft, false);
             g.setColour (C::text);
             g.drawText (String (def (target).name).toUpperCase(), 52, 10, 260, 22, Justification::centredLeft, true);
             // tabs: every LFO of this knob + "+" (a new one)
@@ -137,7 +149,8 @@ namespace g4::ui
             const auto list = mods::forTarget (proc.apvts, target);
             int x = W - 14;
             std::vector<std::pair<String, int>> tabs;
-            for (int i = 0; i < (int) list.size(); ++i) tabs.push_back ({ "LFO " + String (i + 1), i });
+            int nl = 0, ne = 0;
+            for (int i = 0; i < (int) list.size(); ++i) tabs.push_back ({ mods::isEnv (list[(size_t) i]) ? "ENV " + String (++ne) : "LFO " + String (++nl), i });
             if (attached()) tabs.push_back ({ "+", -2 });
             for (int i = (int) tabs.size(); --i >= 0;)
             {
@@ -161,7 +174,12 @@ namespace g4::ui
             for (auto& [r, i] : tabRects)
                 if (r.contains (e.getPosition()))
                 {
-                    if (i == -2) show (mods::makeDefault (target));
+                    if (i == -2)
+                    {
+                        juce::PopupMenu m; m.addItem (1, "New LFO"); m.addItem (2, "New ENV (envelope)");
+                        juce::Component::SafePointer<LfoEditor> safe (this);
+                        m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r) { if (safe != nullptr && r > 0) safe->show (mods::makeDefault (safe->target, r == 2)); });
+                    }
                     else { const auto l = mods::forTarget (proc.apvts, target); if (i < (int) l.size()) show (l[(size_t) i]); }
                     return;
                 }
@@ -217,7 +235,7 @@ namespace g4::ui
         int target;
         juce::ValueTree cur;
         ValueKnob rate, amount, phase, delay;
-        Pill sync { "BPM SYNC", C::lfo }, retrig { "RETRIG", C::lfo }, assign { "ASSIGN", C::lfo }, remove { "REMOVE", C::red };
+        Pill sync { "BPM SYNC", C::lfo }, retrig { "RETRIG", C::lfo }, assign { "ASSIGN", C::lfo }, remove { "REMOVE", C::red }, kindLfo { "LFO", C::lfo }, kindEnv { "ENV", C::lfo };
         std::vector<std::unique_ptr<Pill>> shapes;
         juce::Rectangle<int> graphArea;
         std::vector<std::pair<juce::Rectangle<int>, int>> tabRects;
@@ -226,6 +244,7 @@ namespace g4::ui
 
         bool attached() const { return cur.getParent().isValid(); }
         bool isSync() const { return (bool) cur.getProperty ("sync", false); }
+        bool isEnv() const { return mods::isEnv (cur); }
         juce::UndoManager* um() { return attached() ? &proc.undo : nullptr; }
         void begin (const juce::String& what) { if (attached()) proc.step (what); }
         void set (const juce::Identifier& prop, const juce::var& v) { cur.setProperty (prop, v, um()); refresh(); }
@@ -233,6 +252,14 @@ namespace g4::ui
         void setPoints (const std::vector<dsp::mod::Point>& p) { set ("points", mods::toText (p)); }
         void refresh()
         {
+            // LFO: RATE / PHASE / RETRIG; ENV: TIME, it always starts at the kick (no phase, no retrig)
+            static const char* lfoSh[] { "SINE", "TRI", "SAW DOWN", "SAW UP", "SQUARE" };
+            static const char* envSh[] { "DECAY", "ATT-DEC", "RISE", "PLUCK", "HOLD-DROP" };
+            for (int i = 0; i < (int) shapes.size(); ++i) shapes[(size_t) i]->txt = isEnv() ? envSh[i] : lfoSh[i];
+            rate.label = isEnv() ? "TIME" : "RATE";
+            phase.setVisible (! isEnv()); retrig.setVisible (! isEnv());
+            kindLfo.setVisible (! attached()); kindEnv.setVisible (! attached());
+            resized();
             assign.setVisible (! attached());
             remove.txt = attached() ? "REMOVE" : "CANCEL";
             repaint(); if (changed) changed();
@@ -240,7 +267,7 @@ namespace g4::ui
         void doAssign()
         {
             if (attached()) return;
-            proc.step ("Assign LFO");
+            proc.step (isEnv() ? "Assign ENV" : "Assign LFO");
             mods::add (proc.apvts, cur, &proc.undo);
             wasAttached = true; refresh();
         }
@@ -258,6 +285,7 @@ namespace g4::ui
             if (! attached() && wasAttached) { const auto l = mods::forTarget (proc.apvts, target); show (l.empty() ? mods::makeDefault (target) : l.front()); }
             wasAttached = attached();
             assign.setVisible (! attached()); remove.txt = attached() ? "REMOVE" : "CANCEL";
+            kindLfo.setVisible (! attached()); kindEnv.setVisible (! attached());
             repaint();
         }
 
@@ -285,18 +313,20 @@ namespace g4::ui
             const auto a = r.reduced (8.f);
             g.setColour (C::rowLine);
             for (int i = 1; i < 4; ++i) g.drawVerticalLine ((int) (a.getX() + a.getWidth() * i / 4.f), a.getY(), a.getBottom());
-            g.setColour (C::track); g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
+            const float base = isEnv() ? a.getBottom() : a.getCentreY();
+            g.setColour (C::track); g.drawHorizontalLine ((int) base, a.getX(), a.getRight());
+            if (isEnv()) { g.setFont (ba (10.f)); g.setColour (C::ghost); g.drawText ("0 ms  -  TIME  -  then it holds the end", a.reduced (8.f, 4.f), Justification::topRight, false); }
             const auto pts = points();
             Path line, fill;
             for (int i = 0; i <= 240; ++i)
             {
                 const float x = (float) i / 240.f;
                 const auto s = toScreen ({ x, dsp::mod::shapeAt (pts, x), 0.f });
-                if (i == 0) { line.startNewSubPath (s); fill.startNewSubPath (s.x, a.getCentreY()); }
+                if (i == 0) { line.startNewSubPath (s); fill.startNewSubPath (s.x, base); }
                 else line.lineTo (s);
                 fill.lineTo (s);
             }
-            fill.lineTo (a.getRight(), a.getCentreY()); fill.closeSubPath();
+            fill.lineTo (a.getRight(), base); fill.closeSubPath();
             g.setColour (C::lfo.withAlpha (attached() ? 0.18f : 0.08f)); g.fillPath (fill);
             g.setColour (attached() ? C::lfo : C::lfo.withAlpha (0.6f)); g.strokePath (line, PathStrokeType (2.f));
             for (int i = 0; i + 1 < (int) pts.size(); ++i) { const auto h = handle (pts, i); g.setColour (C::lfo.withAlpha (0.7f)); g.drawEllipse (h.x - 3.5f, h.y - 3.5f, 7.f, 7.f, 1.2f); }

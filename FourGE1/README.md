@@ -80,10 +80,13 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   W edytorze zakładki LFO 1 / LFO 2 / **+** (kolejne LFO na tej samej gałce, każde z własnym AMOUNT), **REMOVE** usuwa.
 - Działa na każdej gałce: generator, PITCH, AMP, FX lane'a, KICK PROCESSING, MASTER. Podgląd fali pokazuje modulację.
 - LFO zapisuje się w projekcie i presecie, przechodzi z lane'em przy duplikowaniu / presetach lane, Ctrl+Z cofa.
+- **ENV (obwiednia jako modulacja):** w edytorze **+** → **New ENV**. ENV to jedno przejście narysowanego kształtu od uderzenia
+  przez **TIME** (albo podział taktu przy BPM SYNC), potem trzyma koniec – np. przester mocny na ataku i spokojniejszy w ogonie.
+  Gotowe kształty: DECAY / ATT-DEC / RISE / PLUCK / HOLD-DROP. Pod gałką napis **ENV**. Można mieszać LFO i ENV na jednej gałce.
 
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- ENV jako źródło modulacji (obok LFO), makra (gałki MACROS są jeszcze martwe), wersje, eksport.
+- Makra (gałki MACROS są jeszcze martwe), wersje, eksport.
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

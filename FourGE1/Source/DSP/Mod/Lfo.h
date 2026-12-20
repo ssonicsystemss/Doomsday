@@ -109,7 +109,65 @@ namespace g4::dsp::mod
             return 2.f * shape (cycles + phase) - 1.f;
         }
     };
-    struct ModSet { std::vector<Lfo> lfos; };
+    // MACRO SYSTEM (owner spec FourGE/MACRO_SYSTEM.md): one macro -> many knobs. An assignment moves its knob from the knob's own
+    // setting (the macro at its neutral point) towards MAX (or MIN when INVERT) as the macro goes up; BIPOLAR macros: 50 % = neutral,
+    // down = towards MIN, up = towards MAX. All in the knob's normalised range; several macros on one knob add up, then clamp. The
+    // knob's stored value is never touched (a copy of the frame is modulated).
+    enum MacroCurve : int { McLinear = 0, McExp, McLog, McS };
+    inline float macroCurve (int c, float x)
+    {
+        x = std::clamp (x, 0.f, 1.f);
+        switch (c)
+        {
+            case McExp: return x * x * std::sqrt (x);                         // slow start, fast top (x^2.5)
+            case McLog: { const float y = 1.f - x; return 1.f - y * y * std::sqrt (y); }
+            case McS:   return x * x * (3.f - 2.f * x);
+            default:    return x;
+        }
+    }
+    struct MacroAssign
+    {
+        int macro = 0, target = -1;
+        juce::NormalisableRange<float> range;
+        float nMin = 0.f, nMax = 1.f, amount = 1.f;   // MIN / MAX normalised, AMOUNT 0..1
+        bool invert = false; int curve = McLinear;
+        // the normalised offset for macro value m (0..1) with the knob's own setting at nBase
+        float offset (float m, bool bipolar, float nBase) const
+        {
+            float u; bool up;
+            if (bipolar) { const float d = 2.f * m - 1.f; u = std::abs (d); up = d >= 0.f; }
+            else         { u = m; up = true; }
+            if (u <= 0.f) return 0.f;
+            const float to = (up != invert) ? nMax : nMin;
+            return amount * macroCurve (curve, u) * (to - nBase);
+        }
+    };
+    inline constexpr int numMacros = 8;
+    struct ModSet
+    {
+        std::vector<Lfo> lfos;
+        std::vector<MacroAssign> macros;          // sorted by target (several on one knob = one sum)
+        std::array<bool, numMacros> bipolar {};
+        int macroParam0 = -1;                     // P::macro1 (the 8 macro knobs follow it)
+        bool empty() const { return lfos.empty() && macros.empty(); }
+        // the macro offsets of every knob for the given macro values, added to 'out' (normalised; the base = 'base')
+        void applyMacros (const Frame& base, const std::array<float, numMacros>& m, Frame& out, int = 0) const
+        {
+            for (size_t i = 0; i < macros.size();)
+            {
+                const auto& a0 = macros[i];
+                const float nb = a0.range.convertTo0to1 (std::clamp (base[a0.target], a0.range.start, a0.range.end));
+                float sum = 0.f; size_t j = i;
+                for (; j < macros.size() && macros[j].target == a0.target; ++j) sum += macros[j].offset (m[(size_t) macros[j].macro], bipolar[(size_t) macros[j].macro], nb);
+                if (sum != 0.f)
+                {
+                    const float cur = a0.range.convertTo0to1 (std::clamp (out[a0.target], a0.range.start, a0.range.end));
+                    out[a0.target] = a0.range.convertFrom0to1 (std::clamp (cur + sum, 0.f, 1.f));
+                }
+                i = j;
+            }
+        }
+    };
 
     // applies a ModSet to the parameter frame in 32-sample steps around the engine's process() calls. The steps sit on a fixed
     // 32-sample grid that restarts at every kick, and a step's values are kept until the next grid point (also across host
@@ -121,13 +179,15 @@ namespace g4::dsp::mod
         double sinceHit = 1.0e9, freeT = 0.0;    // (seconds; no kick yet = far away)
         int64_t count = 0;                       // samples since the last kick / the start (the step grid)
         bool valid = false;
+        std::array<float, numMacros> msm {};     // the smoothed macro values (one-pole per 32-sample grid point, ~15 ms: no zipper)
+        bool msmInit = false;
         void hit() { sinceHit = 0.0; count = 0; valid = false; }
         // process (const Frame&, int start, int n) - the engine call; beats0 = the host beat at sample 'start' (haveBeats false = none)
         template <typename Fn>
         void run (const Frame& base, const ModSet* ms, double fs, double bpm, double beats0, bool haveBeats, int start, int n, Fn&& process)
         {
             const double dt = 1.0 / fs;
-            if (ms == nullptr || ms->lfos.empty())
+            if (ms == nullptr || ms->empty())
             {
                 process (base, start, n);
                 sinceHit += n * dt; freeT += n * dt; count += n; valid = false;
@@ -145,6 +205,20 @@ namespace g4::dsp::mod
                         const float v = l.value (sinceHit, freeT, bpm, beats, haveBeats);
                         const float nrm = std::clamp (l.range.convertTo0to1 (std::clamp (mf[l.target], l.range.start, l.range.end)) + l.amount * v, 0.f, 1.f);
                         mf[l.target] = l.range.convertFrom0to1 (nrm);
+                    }
+                    if (! ms->macros.empty() && ms->macroParam0 >= 0)
+                    {
+                        // the macro values (after their own LFOs), smoothed on the grid; the offsets start from the knobs' own settings
+                        const float a = 1.f - (float) std::exp (-(double) stepN / (fs * 0.015));
+                        for (int i = 0; i < numMacros; ++i)
+                        {
+                            const float tgt = std::clamp (mf[ms->macroParam0 + i], 0.f, 1.f);
+                            float& v = msm[(size_t) i];
+                            if (! msmInit) v = tgt;
+                            else if (count % stepN == 0) { v += a * (tgt - v); if (std::abs (tgt - v) < 1.0e-5f) v = tgt; }
+                        }
+                        msmInit = true;
+                        ms->applyMacros (base, msm, mf, 0);
                     }
                     valid = true;
                 }

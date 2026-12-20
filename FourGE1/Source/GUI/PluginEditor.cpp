@@ -6,7 +6,7 @@ using namespace g4;
 using namespace g4::ui;
 
 Canvas::Canvas (G4Processor& p)
-    : proc (p), view (p), scope (view), lanes (view), dock (view), procPanel (view), master (view)
+    : proc (p), view (p), scope (view), lanes (view), dock (view), macros (p), procPanel (view), master (view)
 {
     setLookAndFeel (&look);
     setSize (W, H);

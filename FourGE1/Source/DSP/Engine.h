@@ -96,7 +96,7 @@ namespace g4::dsp
         }
 
     private:
-        struct LaneState { bool restart = true; SourceState src; proc::LaneChainState ch; float envLast = 0.f, relFrom = -1.f; };
+        struct LaneState { bool restart = true; SourceState src; proc::LaneChainState ch; float envLast = 0.f, relFrom = -1.f; float glLast = 0.f, grLast = 0.f; bool gainSet = false; };
         struct Voice
         {
             bool active = false, fading = false; int note = 33; float vel = 1.f; int64_t n = 0; float noteOffMs = -1.f; int fadeLeft = 0;
@@ -152,6 +152,11 @@ namespace g4::dsp
                 const auto sp = SrcParams::from (f, k);
                 const auto* smp = samples[(size_t) k];
                 const auto& ck = cooks[(size_t) k];
+                // VOLUME / PAN glide over this call (a macro / LFO moves them every 32 samples: no steps = no zipper); a new hit starts at its value
+                const bool freshGain = s.restart || ! s.gainSet;
+                const float gl0 = freshGain ? gl : s.glLast, gr0 = freshGain ? gr : s.grLast;
+                const float dgl = (gl - gl0) / (float) N, dgr = (gr - gr0) / (float) N;
+                s.glLast = gl; s.grLast = gr; s.gainSet = true;
                 for (int i = 0; i < N; ++i)
                 {
                     const float ms = (float) ((double) (v.n + i) * msPerSample) - w.startMs;
@@ -166,7 +171,7 @@ namespace g4::dsp
                     if (ck.any) x = proc::runLane (ck, s.ch, x);
                     float fade = 1.f;
                     if (v.fading) fade = std::max (0, v.fadeLeft - i) / (float) fadeLen();
-                    L[i] += x * gl * fade; R[i] += x * gr * fade;
+                    L[i] += x * (gl0 + dgl * (float) (i + 1)) * fade; R[i] += x * (gr0 + dgr * (float) (i + 1)) * fade;
                 }
             }
             v.n += N;

@@ -18,12 +18,12 @@ namespace g4::ui
         std::function<void (float)> setNorm;
         std::function<juce::String()> text;
         std::function<void()> onBegin;
-        float defNorm = 0.5f; bool bipolar = false; juce::String label;
+        float defNorm = 0.5f; bool bipolar = false; juce::String label; juce::Colour col { C::lfo };
         void paint (juce::Graphics& g) override
         {
             using namespace juce;
             const auto b = getLocalBounds().toFloat();
-            drawKnob (g, Rectangle<float> (40.f, 40.f).withCentre ({ b.getCentreX(), 20.f }), getNorm ? getNorm() : 0.f, C::lfo, isEnabled(), bipolar);
+            drawKnob (g, Rectangle<float> (40.f, 40.f).withCentre ({ b.getCentreX(), 20.f }), getNorm ? getNorm() : 0.f, col, isEnabled(), bipolar);
             g.setFont (ba (12.f)); g.setColour (C::text); g.drawText (text ? text() : String(), Rectangle<float> (0.f, 41.f, b.getWidth(), 15.f), Justification::centred, false);
             g.setFont (ba (10.f)); g.setColour (C::dim); g.drawText (label, Rectangle<float> (0.f, 55.f, b.getWidth(), 13.f), Justification::centred, false);
         }

@@ -20,7 +20,7 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
 - **Panel lane** na dole: źródło, FOLLOW MIDI / CONSTANT KEY, SYNC, INV, zakładki LANE / PITCH / AMP z gałkami
   oraz **wykres obwiedni** – przeciągasz punkty AMP (atak, hold, decay + sustain, release) i PITCH (start, czas + koniec).
 - **MASTER**: OUT, VEL, BPM, CLIP, mierniki, widmo uderzenia, LUFS / PEAK / długość.
-- MACROS są widoczne na szaro (przyjdą w etapie 5).
+- MACROS: 8 gałek makr (opis niżej, rozdział **Makra**).
 - **NEW KICK** = świeży kick z prostych generatorów: TOK (TRIANGLE) / PUNCH (SINE) / TAIL (TRIANGLE + lekki SOFT CLIP) / SUB (SINE) / CRACK (NOISE + HARD CLIP, EQ tnie doły). Żaden lane nie jest obowiązkowy. **SAVE** / lista presetów (pliki `.4ge`).
 - **SET**: oktawa klawiatury, cofnij / ponów. Ctrl+Z / Ctrl+Y, strzałki = poprzedni / następny lane, Delete = usuń lane.
 - Dolny pasek podpowiada, co robi rzecz pod myszką.
@@ -84,9 +84,20 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   przez **TIME** (albo podział taktu przy BPM SYNC), potem trzyma koniec – np. przester mocny na ataku i spokojniejszy w ogonie.
   Gotowe kształty: DECAY / ATT-DEC / RISE / PLUCK / HOLD-DROP. Pod gałką napis **ENV**. Można mieszać LFO i ENV na jednej gałce.
 
+## Makra
+- 8 gałek **MACROS** po prawej: PUNCH / BODY / TAIL / GRIT / SCREAM / MOVEMENT / DENSITY / SPACE. Jedno makro kręci wieloma gałkami naraz.
+- **Przypisanie:** prawy klik na dowolnej gałce → **Assign to macro** → wybierasz makro (ponowny wybór = usuń).
+  Pod gałką pojawia się bursztynowy napis z nazwą makra, a bursztynowa kropka na pierścieniu pokazuje, gdzie makro ją teraz ustawia.
+- **EDIT** (albo klik w bursztynowy napis) otwiera edytor makr: zmiana nazwy, **ON**, **BIPOLAR** (środek = neutralnie, w lewo → MIN,
+  w prawo → MAX), lista gałek z **MIN / MAX / AMOUNT / CURVE / INV / ON / RESET / X**, **+ ADD PARAMETER**, szukajka.
+- Zasada: ustawienie gałki to punkt startu. Makro na 0 % nic nie zmienia, na 100 % gałka dochodzi do MAX (z INV – do MIN).
+  Twoje ustawienie gałki się nie zmienia, więc po zjechaniu makrem na 0 wraca dokładnie to samo.
+- NEW KICK ma gotową mapę (np. GRIT = drive TAIL i CRACK, TAIL = decay + sustain TAILa). SPACE jest pusty, bo 4GE nie ma jeszcze pogłosu.
+- Makra mają automatyzację w FL (Macro 1–8) i można je podpiąć pod kontroler (Link to controller). Zmiana nazwy nie psuje automatyzacji.
+
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- Makra (gałki MACROS są jeszcze martwe), wersje, eksport.
+- Wersje, eksport, pogłos / szerokość (wtedy makro SPACE dostanie coś do roboty).
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

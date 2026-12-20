@@ -140,6 +140,11 @@ int main (int argc, char** argv)
             env (lid (tail, "tune"), 0.06f, 90.f, g4::dsp::mod::EnvPluck);
             save ("00e_NEW_KICK_ENV", q);
         }
+        for (const auto& [name, m] : std::initializer_list<std::pair<const char*, int>> { { "00f_MACRO_GRIT_100", 3 }, { "00g_MACRO_PUNCH_100", 0 }, { "00h_MACRO_TAIL_100", 2 }, { "00i_MACRO_SCREAM_100", 4 } })
+        {   // NEW KICK with one of its macros at 100 % (the MACRO SYSTEM)
+            G4Processor q; q.newKick(); q.setP (def (macro::param (m)).id, 1.f);
+            save (name, q);
+        }
         const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };
         for (int i = 0; i < 5; ++i)
@@ -942,6 +947,111 @@ int main (int argc, char** argv)
                "hits " + String (dHits, 0) + " dB, block " + String (dBlk, 0) + " dB, sync " + String (dSync, 0) + " dB, time " + String (dTime, 0)
                  + " dB, vs none " + String (dOn, 0) + " dB, saved " + String ((int) saved) + ", undo " + String ((int) undone));
     }
+    // ---- MACRO SYSTEM (owner spec FourGE/MACRO_SYSTEM.md)
+    auto addMacro = [] (G4Processor& q, int m, const String& id, float mn, float mx, float amount = 1.f, int curve = 0, bool invert = false)
+    {
+        auto a = q.macroAssign (m, mods::indexOf (id));
+        a.setProperty ("min", mn, nullptr); a.setProperty ("max", mx, nullptr); a.setProperty ("amount", amount, nullptr);
+        a.setProperty ("curve", curve, nullptr); a.setProperty ("invert", invert, nullptr);
+        return a;
+    };
+    auto tuneLane = [&] (G4Processor& q) { const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_start"), 0.f); q.setP (lid (k, "tune"), 12.f); return k; };
+    auto hzWith = [&] (G4Processor& q) { return pitchAt (render (q, hit, 0.3), 30, 150); };
+    {
+        // TUNE (own setting +12 st = 110 Hz), MAX +24 st: the macro at 0 = the knob's own setting, 100 % = MAX; the 4 CURVES at 50 % / 25 %
+        G4Processor none; tuneLane (none);
+        G4Processor z; { const int k = tuneLane (z); addMacro (z, 0, lid (k, "tune"), 0.f, 24.f); }
+        const double d0 = diffDb (render (none, hit, 0.3), render (z, hit, 0.3));
+        auto at = [&] (float v, int curve, bool inv = false) { G4Processor q; const int k = tuneLane (q); addMacro (q, 0, lid (k, "tune"), 0.f, 24.f, 1.f, curve, inv); q.setP ("macro_1", v); return hzWith (q); };
+        const double full = at (1.f, 0), lin = at (0.5f, 0), ex = at (0.5f, 1), lg = at (0.5f, 2), sc = at (0.25f, 3), l25 = at (0.25f, 0), inv = at (1.f, 0, true);
+        const float baseAfter = patch::getParam (z.apvts, mods::indexOf (lid (patch::ordered (z.apvts)[0], "tune")));
+        auto near = [] (double a, double b) { return std::abs (a / b - 1.0) < 0.015; };
+        check (d0 < -100.0 && near (full, 220.0) && near (lin, 155.56) && near (ex, 123.5) && near (lg, 194.5) && near (sc, 122.6) && near (l25, 130.8) && near (inv, 55.0) && baseAfter == 12.f,
+               "MACRO: 0 = the knob's own value, 100 % = MAX, LINEAR / EXP / LOG / S-CURVE, INVERT = towards MIN, the knob itself never changes",
+               "neutral " + String (d0, 0) + " dB, " + String (full, 1) + " / lin " + String (lin, 1) + " exp " + String (ex, 1) + " log " + String (lg, 1) + " s(25%) " + String (sc, 1)
+                 + " lin(25%) " + String (l25, 1) + " inv " + String (inv, 1) + " Hz, knob " + String (baseAfter, 1));
+    }
+    {
+        // BIPOLAR: 50 % = neutral, 0 = MIN, 100 % = MAX; two macros on one knob add up (in any order); AMOUNT; OFF assignment / OFF macro = nothing
+        auto bip = [&] (float v) { G4Processor q; const int k = tuneLane (q); addMacro (q, 2, lid (k, "tune"), 0.f, 24.f); q.step ("b"); macros::setBipolar (q.apvts, 2, true, &q.undo); if (v >= 0.f) q.setP ("macro_3", v); return hzWith (q); };
+        const double bMid = bip (-1.f), bLo = bip (0.f), bHi = bip (1.f);
+        G4Processor a; { const int k = tuneLane (a); addMacro (a, 0, lid (k, "tune"), 0.f, 24.f); addMacro (a, 1, lid (k, "tune"), 0.f, 24.f, 0.5f); a.setP ("macro_1", 0.5f); a.setP ("macro_2", 1.f); }
+        G4Processor b; { const int k = tuneLane (b); addMacro (b, 1, lid (k, "tune"), 0.f, 24.f, 0.5f); addMacro (b, 0, lid (k, "tune"), 0.f, 24.f); b.setP ("macro_1", 0.5f); b.setP ("macro_2", 1.f); }
+        const auto ra = render (a, hit, 0.3);
+        const double sum = pitchAt (ra, 30, 150), order = diffDb (ra, render (b, hit, 0.3));
+        G4Processor none; tuneLane (none); const auto rn = render (none, hit, 0.3);
+        G4Processor c; { const int k = tuneLane (c); auto x = addMacro (c, 0, lid (k, "tune"), 0.f, 24.f); x.setProperty ("on", false, nullptr); c.setP ("macro_1", 1.f); }
+        G4Processor d; { const int k = tuneLane (d); addMacro (d, 0, lid (k, "tune"), 0.f, 24.f); macros::setEnabled (d.apvts, 0, false, nullptr); d.setP ("macro_1", 1.f); }
+        const double offA = diffDb (rn, render (c, hit, 0.3)), offM = diffDb (rn, render (d, hit, 0.3));
+        auto near = [] (double x, double y) { return std::abs (x / y - 1.0) < 0.015; };
+        check (near (bMid, 110.0) && near (bLo, 55.0) && near (bHi, 220.0) && near (sum, 220.0) && order < -100.0 && offA < -100.0 && offM < -100.0,
+               "MACRO: BIPOLAR (50 % = neutral), 2 macros on one knob add up in any order, AMOUNT, assignment / macro OFF = nothing",
+               "bip " + String (bLo, 1) + " / " + String (bMid, 1) + " / " + String (bHi, 1) + " Hz, sum " + String (sum, 1) + " Hz, order " + String (order, 0) + " dB, off " + String (offA, 0) + " / " + String (offM, 0) + " dB");
+    }
+    {
+        // no zipper / click: the macro jumps 0 -> 100 % (VOLUME towards -60 dB) between two host blocks = a smooth ~15 ms fade
+        G4Processor q; const int k = srcLane (q, lane::Sine, 400.f); q.setP (lid (k, "pitch_start"), 0.f);
+        addMacro (q, 0, lid (k, "level"), -60.f, -60.f);
+        const int block = 441; q.prepareToPlay (SR, block);
+        AudioBuffer<float> out (2, (int) (0.3 * SR)), buf (2, block);
+        for (int pos = 0; pos < out.getNumSamples(); pos += block)
+        {
+            if (pos == (int) (0.1 * SR)) q.setP ("macro_1", 1.f);
+            buf.clear(); MidiBuffer mb; if (pos == 0) mb.addEvent (MidiMessage::noteOn (1, 57, 1.f), 0);
+            q.processBlock (buf, mb);
+            for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, buf, c, 0, std::min (block, out.getNumSamples() - pos));
+        }
+        const double before = rms (out, 90, 10), r1 = rms (out, 100, 1), r10 = rms (out, 110, 5), late = rms (out, 200, 20);
+        double maxStep = 0.0; for (int i = (int) (0.1 * SR) - 64; i < (int) (0.1 * SR) + 64; ++i) maxStep = std::max (maxStep, (double) std::abs (out.getSample (0, i + 1) - out.getSample (0, i)));
+        double maxStepBefore = 0.0; for (int i = (int) (0.08 * SR); i < (int) (0.09 * SR); ++i) maxStepBefore = std::max (maxStepBefore, (double) std::abs (out.getSample (0, i + 1) - out.getSample (0, i)));
+        check (r1 > 0.1 * before && r1 < 0.97 * before && r10 < r1 && late < 0.01 * before && maxStep <= maxStepBefore * 1.5,
+               "MACRO: a jump of the macro = a smooth fade (no click / zipper)",
+               "before " + String (before, 3) + ", +1 ms " + String (r1, 3) + ", +10 ms " + String (r10, 3) + ", +100 ms " + String (late, 4) + ", max step " + String (maxStep, 4) + " / " + String (maxStepBefore, 4));
+    }
+    {
+        // saved (names, BIPOLAR, assignments, values), undo, lanes take their assignments along, a missing target is ignored,
+        // switches / lists cannot be assigned, renaming keeps the automation ID, NEW KICK: macros 1-7 move the sound, at 0 = the plain kick
+        G4Processor q; q.newKick();
+        const auto o = patch::ordered (q.apvts);
+        const int nNew = (int) macros::assigns (q.apvts).size();
+        G4Processor plain; plain.newKick(); macros::clearAssigns (plain.apvts, nullptr);
+        const double neutral = diffDb (render (plain, hit, 0.6), render (q, hit, 0.6));
+        StringArray dead;
+        for (int m = 0; m < 7; ++m) { G4Processor r; r.newKick(); r.setP (def (macro::param (m)).id, 1.f); if (diffDb (render (r, hit, 0.6), render (plain, hit, 0.6)) > -30.0) {} else dead.add (macros::name (r.apvts, m)); }
+        q.step ("n"); macros::setName (q.apvts, 3, "dirt", &q.undo); macros::setBipolar (q.apvts, 5, true, &q.undo); q.setP ("macro_4", 0.7f);
+        MemoryBlock mb; q.getStateInformation (mb);
+        G4Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        const bool saved = macros::name (r.apvts, 3) == "DIRT" && macros::bipolar (r.apvts, 5) && (int) macros::assigns (r.apvts).size() == nNew
+                        && diffDb (render (q, hit, 0.6), render (r, hit, 0.6)) < -100.0 && String (def (P::macro4).id) == "macro_4";
+        const int before = (int) macros::assigns (q.apvts).size();
+        addMacro (q, 7, lid (o[1], "pan"), -1.f, 1.f);
+        q.undo.undo();
+        const bool undone = (int) macros::assigns (q.apvts).size() == before;
+        const int nTail = (int) macros::forTarget (q.apvts, mods::indexOf (lid (o[2], "decay"))).size();
+        const int d = q.laneDuplicate (o[2]);
+        const bool dup = d >= 0 && (int) macros::forTarget (q.apvts, mods::indexOf (lid (d, "decay"))).size() == nTail && nTail > 0;
+        q.laneRemove (d);
+        const bool gone = macros::forTarget (q.apvts, mods::indexOf (lid (d, "decay"))).empty();
+        auto bad = macros::makeAssign (q.apvts, 0, P::masterGain); bad.setProperty ("target", "no_such_knob", nullptr); macros::tree (q.apvts, nullptr, true).appendChild (bad, nullptr);
+        const bool missing = q.mods.audio() != nullptr && (int) q.mods.audio()->macros.size() == (int) macros::assigns (q.apvts).size() - 1;
+        const bool noSwitch = ! q.macroAssign (0, mods::indexOf (lid (o[1], "mute"))).isValid() && ! q.macroAssign (0, mods::indexOf (lid (o[1], "source"))).isValid();
+        check (nNew > 10 && neutral < -100.0 && dead.isEmpty() && saved && undone && dup && gone && missing && noSwitch,
+               "MACRO: NEW KICK map (macros 1-7 move it, 0 = plain), saved, undo, duplicate / delete lane, missing target ignored, switches not assignable",
+               String (nNew) + " assignments, neutral " + String (neutral, 0) + " dB" + (dead.isEmpty() ? String() : ", dead: " + dead.joinIntoString (", "))
+                 + "  " + String ((int) saved) + String ((int) undone) + String ((int) dup) + String ((int) gone) + String ((int) missing) + String ((int) noSwitch));
+    }
+    {
+        // CPU: 200 assignments over 32 lanes' knobs move with 8 macros - still far below real time
+        G4Processor q; q.newKick();
+        const auto o = patch::ordered (q.apvts);
+        int n = 0;
+        for (int m = 0; m < 8; ++m) for (int k : o) for (const char* f : { "level", "decay", "tune", "pitch_time", "attack" }) { if (q.macroAssign (m, mods::indexOf (lid (k, f))).isValid()) ++n; }
+        for (int m = 0; m < 8; ++m) q.setP (def (macro::param (m)).id, 0.3f);
+        G4Processor plain; plain.newKick();
+        const auto t0 = Time::getMillisecondCounterHiRes(); render (plain, hit, 2.0); const auto t1 = Time::getMillisecondCounterHiRes(); render (q, hit, 2.0); const auto t2 = Time::getMillisecondCounterHiRes();
+        const double extra = ((t2 - t1) - (t1 - t0)) / 2000.0;
+        check (n >= 150 && extra < 0.05, "MACRO: 8 macros x many knobs cost almost nothing", String (n) + " assignments, extra " + String (extra * 100.0, 1) + " % of real time");
+    }
 
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
@@ -999,6 +1109,14 @@ int main (int argc, char** argv)
             ed->canvas.pump();
             auto img = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
             FileOutputStream os (outDir.getChildFile ("gui_kick.png")); os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (img, os);
+            {   // the AMP tab of TAIL with the TAIL macro at 50 %: the amber MACRO tags + the dots = the value the macro makes (gui_amp_macro.png)
+                p.setP ("macro_3", 0.5f);
+                ed->canvas.selectLane (patch::ordered (p.apvts)[2]); ed->canvas.dockTab (3);
+                for (int t = 0; t < 40; ++t) { ed->canvas.pump(); Thread::sleep (25); }
+                auto im3 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
+                FileOutputStream o3 (outDir.getChildFile ("gui_amp_macro.png")); o3.setPosition (0); o3.truncate(); PNGImageFormat().writeImageToStream (im3, o3);
+                p.setP ("macro_3", 0.f);
+            }
             {   // the FX tab with a few stages on
                 const int k = patch::ordered (p.apvts)[1];
                 p.setP (def (lane::proc (k, lane::D1On)).id, 1.f); p.setP (def (lane::proc (k, lane::PeqOn)).id, 1.f); p.setP (def (lane::proc (k, lane::PeqLow)).id, 3.f);
@@ -1023,6 +1141,12 @@ int main (int argc, char** argv)
             auto im = le.createComponentSnapshot (le.getLocalBounds(), true, 2.f);
             FileOutputStream o4 (outDir.getChildFile ("gui_env.png")); o4.setPosition (0); o4.truncate(); PNGImageFormat().writeImageToStream (im, o4);
             p.undo.undo();
+        }
+        {   // the MACRO EDITOR on NEW KICK's GRIT (gui_macro.png)
+            G4Processor pm; pm.newKick(); pm.setP ("macro_4", 0.6f); pm.setP ("macro_1", 0.3f);
+            ui::MacroEditor me (pm, 3);
+            auto im = me.createComponentSnapshot (me.getLocalBounds(), true, 2.f);
+            FileOutputStream o5 (outDir.getChildFile ("gui_macro.png")); o5.setPosition (0); o5.truncate(); PNGImageFormat().writeImageToStream (im, o5);
         }
         {   // the DISTORTION EDITOR: a lane's module with 2 stages + a drawn CUSTOM stage 3 (gui_dist.png, gui_dist_custom.png), the KICK one
             const int k = patch::ordered (p.apvts)[2];

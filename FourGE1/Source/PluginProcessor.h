@@ -45,23 +45,32 @@ public:
         if (k >= 0) samples.clear (k);                                      // (a fresh lane never inherits an old sample of its slot)
         return k;
     }
-    void laneRemove (int slot)                       { step ("Delete lane"); g4::mods::removeSlot (apvts, slot, &undo); g4::curves::removeSlot (apvts, slot, &undo); g4::patch::remove (apvts, slot, &undo); }   // (the sample stays: undo brings it back)
+    void laneRemove (int slot)                       { step ("Delete lane"); g4::mods::removeSlot (apvts, slot, &undo); g4::macros::removeSlot (apvts, slot, &undo); g4::curves::removeSlot (apvts, slot, &undo); g4::patch::remove (apvts, slot, &undo); }   // (the sample stays: undo brings it back)
     int laneDuplicate (int slot)
     {
         step ("Duplicate lane");
         const int k = g4::patch::duplicate (apvts, slot, &undo);
-        if (k >= 0) { g4::mods::removeSlot (apvts, k, &undo); g4::mods::copySlot (apvts, slot, k, &undo); g4::curves::removeSlot (apvts, k, &undo); g4::curves::copySlot (apvts, slot, k, &undo); }
+        if (k >= 0) { g4::mods::removeSlot (apvts, k, &undo); g4::mods::copySlot (apvts, slot, k, &undo); g4::macros::removeSlot (apvts, k, &undo); g4::macros::copySlot (apvts, slot, k, &undo); g4::curves::removeSlot (apvts, k, &undo); g4::curves::copySlot (apvts, slot, k, &undo); }
         if (k >= 0) samples.set (k, std::const_pointer_cast<g4::samples::Data> (samples.get (slot)));
         return k;
     }
     void laneRename (int slot, const juce::String& n){ step ("Rename lane"); g4::patch::rename (apvts, slot, n, &undo); }
     void laneMove (int slot, int pos)                { step ("Move lane"); g4::patch::move (apvts, slot, pos, &undo); }
     void laneSetColour (int slot, uint32_t argb)     { step ("Lane colour"); g4::patch::setColour (apvts, slot, argb, &undo); }
-    void lanesClear()                                { step ("Clear lanes"); g4::mods::clearAll (apvts, &undo); g4::curves::clearAll (apvts, &undo); g4::patch::clear (apvts, &undo); samples.clearAll(); }
-    void newKick()                                   { step ("New kick"); g4::mods::clearAll (apvts, &undo); g4::curves::clearAll (apvts, &undo); g4::patch::newKick (apvts, &undo); samples.clearAll(); presetName = "NEW KICK"; }
+    void lanesClear()                                { step ("Clear lanes"); g4::mods::clearAll (apvts, &undo); for (int k = 0; k < g4::lane::numSlots; ++k) g4::macros::removeSlot (apvts, k, &undo); g4::curves::clearAll (apvts, &undo); g4::patch::clear (apvts, &undo); samples.clearAll(); }
+    void newKick()
+    {
+        step ("New kick"); g4::mods::clearAll (apvts, &undo); g4::macros::clearAll (apvts, &undo); g4::curves::clearAll (apvts, &undo);
+        g4::patch::newKick (apvts, &undo); g4::macros::newKickDefaults (apvts, g4::patch::ordered (apvts), &undo);
+        samples.clearAll(); presetName = "NEW KICK";
+    }
     // LFO MODULATION (owner spec FourGE/LFO_MODULATION.md): the assignments live in the state child MODS (Presets/Mods.h), every
     // change is an undo step; the audio thread reads the published set
     g4::mods::Publisher mods;
+    // MACRO SYSTEM (owner spec FourGE/MACRO_SYSTEM.md): values = params macro_1..8, names / assignments = state child MACROS
+    // (Presets/Macros.h), built into the same published set; one gesture = one undo step
+    juce::ValueTree macroAssign (int m, int index) { step ("Assign to macro"); return g4::macros::add (apvts, m, index, &undo); }
+    void macroUnassign (const juce::ValueTree& a) { step ("Remove macro assignment"); g4::macros::remove (apvts, a, &undo); }
     void rebuildMods() { mods.publish (g4::mods::build (apvts)); }
     // DISTORTION MODULE: the drawn CUSTOM curves (state child CURVES, Presets/DistState.h) -> the audio thread
     g4::mods::PublisherOf<g4::dsp::dist::CurveSet> curves;
@@ -110,17 +119,17 @@ private:
     g4::dsp::mod::Runner runner;
     void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override
     {
-        if (t.hasType (g4::mods::tLfo) || t.hasType (g4::mods::tMods)) rebuildMods();
+        if (t.hasType (g4::mods::tLfo) || t.hasType (g4::mods::tMods) || t.hasType (g4::macros::tMacros) || t.hasType (g4::macros::tMacro) || t.hasType (g4::macros::tAssign)) rebuildMods();
         if (t.hasType (g4::curves::tCurve) || t.hasType (g4::curves::tCurves)) rebuildCurves();
     }
     void valueTreeChildAdded (juce::ValueTree& p, juce::ValueTree& c) override
     {
-        if (p.hasType (g4::mods::tMods) || c.hasType (g4::mods::tMods)) rebuildMods();
+        if (p.hasType (g4::mods::tMods) || c.hasType (g4::mods::tMods) || p.hasType (g4::macros::tMacros) || c.hasType (g4::macros::tMacros)) rebuildMods();
         if (p.hasType (g4::curves::tCurves) || c.hasType (g4::curves::tCurves)) rebuildCurves();
     }
     void valueTreeChildRemoved (juce::ValueTree& p, juce::ValueTree& c, int) override
     {
-        if (p.hasType (g4::mods::tMods) || c.hasType (g4::mods::tMods)) rebuildMods();
+        if (p.hasType (g4::mods::tMods) || c.hasType (g4::mods::tMods) || p.hasType (g4::macros::tMacros) || c.hasType (g4::macros::tMacros)) rebuildMods();
         if (p.hasType (g4::curves::tCurves) || c.hasType (g4::curves::tCurves)) rebuildCurves();
     }
     void valueTreeRedirected (juce::ValueTree&) override { rebuildMods(); rebuildCurves(); }

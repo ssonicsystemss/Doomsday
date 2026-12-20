@@ -1,7 +1,6 @@
 #pragma once
 // =====================================================================
-//  4GE v1.0 - KICK screen, part 3 (mockup C2): the right column. MACROS (8, build stage 5) are shown greyed with their stage - never as working controls
-//  before they work. KICK PROCESSING (stage 4) = the global chain. MASTER: OUT / VEL / BPM knobs, the
+//  4GE v1.0 - KICK screen, part 3 (mockup C2): the right column. MACROS (8 working macro knobs + the MACRO EDITOR). KICK PROCESSING (stage 4) = the global chain. MASTER: OUT / VEL / BPM knobs, the
 //  safety CLIP, live output meters, the spectrum of the hit and its numbers (from the KICK PREVIEW). GUI only.
 // =====================================================================
 #include "KickViews.h"
@@ -9,25 +8,50 @@
 
 namespace g4::ui
 {
-    class MacroPanel : public juce::Component, public juce::SettableTooltipClient
+    // MACROS (owner spec FourGE/MACRO_SYSTEM.md): the 8 macro knobs (host parameters macro_1..8) with their user names; amber = it
+    // moves knobs, grey = nothing assigned yet. EDIT / a right-click on a macro = the MACRO EDITOR
+    class MacroPanel : public juce::Component, private juce::Timer
     {
     public:
-        MacroPanel() { setTooltip ("MACROS|PUNCH / BODY / TAIL / GRIT / SCREAM / MOVEMENT / DENSITY / SPACE with assignment - build stage 5"); }
+        explicit MacroPanel (G4Processor& p) : proc (p)
+        {
+            for (int m = 0; m < macros::count; ++m) { auto k = std::make_unique<Knob> (p, 40); addAndMakeVisible (*k); knobs.push_back (std::move (k)); }
+            edit.onClick = [this] { openMacroEditor (proc, MacroEditor::lastMacro, edit, [this] { refresh(); }); };
+            addAndMakeVisible (edit);
+            refresh();
+            startTimerHz (5);
+        }
+        void refresh()
+        {
+            juce::String s;
+            for (int m = 0; m < macros::count; ++m) s << macros::name (proc.apvts, m) << (int) macros::bipolar (proc.apvts, m) << macros::numAssigns (proc.apvts, m) << (int) macros::enabled (proc.apvts, m) << ";";
+            if (s == sig) return;
+            sig = s;
+            for (int m = 0; m < macros::count; ++m)
+            {
+                const int n = macros::numAssigns (proc.apvts, m);
+                knobs[(size_t) m]->set (macro::param (m), macros::name (proc.apvts, m), n > 0 && macros::enabled (proc.apvts, m) ? C::macro : C::faint,
+                                        "moves " + juce::String (n) + (n == 1 ? " knob" : " knobs") + " - right-click = edit this macro / LFO on it", macros::bipolar (proc.apvts, m));
+            }
+            repaint();
+        }
         void paint (juce::Graphics& g) override
         {
-            using namespace juce;
             panel (g, getLocalBounds().toFloat());
-            title (g, "MACROS", { 14, 12, getWidth() - 28, 14 }, "STAGE 5");
-            static const char* n[] { "PUNCH", "BODY", "TAIL", "GRIT", "SCREAM", "MOVE", "DENSITY", "SPACE" };
-            const float cw = (getWidth() - 24.f) / 4.f;
-            for (int i = 0; i < 8; ++i)
-            {
-                const float x = 12.f + cw * (i % 4), y = 38.f + (i / 4) * 84.f;
-                drawKnob (g, Rectangle<float> (50.f, 50.f).withCentre ({ x + cw * 0.5f, y + 25.f }), 0.f, C::faint, false);
-                g.setFont (ba (10.f)); g.setColour (C::faint);
-                g.drawText (n[i], Rectangle<float> (x, y + 52.f, cw, 14.f), Justification::centred, false);
-            }
+            title (g, "MACROS", { 14, 12, getWidth() - 28, 14 });
         }
+        void resized() override
+        {
+            edit.setBounds (getWidth() - 14 - 54, 8, 54, 22);
+            const int cw = (getWidth() - 16) / 4;
+            for (int m = 0; m < macros::count; ++m) knobs[(size_t) m]->setBounds (8 + cw * (m % 4), 34 + (m / 4) * 84, cw, 84);
+        }
+    private:
+        void timerCallback() override { refresh(); }
+        G4Processor& proc;
+        std::vector<std::unique_ptr<Knob>> knobs;
+        PillButton edit { "EDIT", "MACROS|the macro editor: names, BIPOLAR, what each macro moves (range, amount, curve, invert)" };
+        juce::String sig;
     };
 
     // KICK PROCESSING (spec V2 9, stage 4): EQ -> DISTORTION -> SATURATION -> CLIPPER on the sum of the lanes. 4 cards with ON + a summary;

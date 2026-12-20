@@ -7,6 +7,7 @@
 // =====================================================================
 #include "Patch.h"
 #include "../DSP/Mod/Lfo.h"
+#include "Macros.h"
 #include <juce_events/juce_events.h>
 #include <atomic>
 #include <memory>
@@ -127,6 +128,7 @@ namespace g4::mods
             l.bake (fromText (c["points"].toString()));
             set->lfos.push_back (l);
         }
+        macros::appendTo (*set, s);                                       // (+ the MACRO SYSTEM, Presets/Macros.h)
         return set;
     }
 

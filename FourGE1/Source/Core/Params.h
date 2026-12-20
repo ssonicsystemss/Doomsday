@@ -72,8 +72,21 @@ namespace g4
     G4_LDIST (F, B, C, 9)  G4_LDIST (F, B, C, 10) G4_LDIST (F, B, C, 11) G4_LDIST (F, B, C, 12) G4_LDIST (F, B, C, 13) G4_LDIST (F, B, C, 14) G4_LDIST (F, B, C, 15) G4_LDIST (F, B, C, 16) \
     G4_LDIST (F, B, C, 17) G4_LDIST (F, B, C, 18) G4_LDIST (F, B, C, 19) G4_LDIST (F, B, C, 20) G4_LDIST (F, B, C, 21) G4_LDIST (F, B, C, 22) G4_LDIST (F, B, C, 23) G4_LDIST (F, B, C, 24) \
     G4_LDIST (F, B, C, 25) G4_LDIST (F, B, C, 26) G4_LDIST (F, B, C, 27) G4_LDIST (F, B, C, 28) G4_LDIST (F, B, C, 29) G4_LDIST (F, B, C, 30) G4_LDIST (F, B, C, 31) G4_LDIST (F, B, C, 32) \
-    G4_DMOD (F, B, C, kd, "kd", "Kick Dist")
+    G4_DMOD (F, B, C, kd, "kd", "Kick Dist") \
+    G4_MACROS (F, B, C)
     // ---- APPEND NEW PARAMETERS BELOW - never insert above
+
+    // MACRO SYSTEM (owner spec FourGE/MACRO_SYSTEM.md, 2026-12-20): 8 macro knobs, 0..1 (host automation, MIDI link in FL). Their names,
+    // BIPOLAR mode and assignments live in the state child MACROS (Presets/Macros.h) - renaming never touches these IDs.
+#define G4_MACROS(F, B, C) \
+    F (macro1, "macro_1", "Macro 1", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone) \
+    F (macro2, "macro_2", "Macro 2", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone) \
+    F (macro3, "macro_3", "Macro 3", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone) \
+    F (macro4, "macro_4", "Macro 4", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone) \
+    F (macro5, "macro_5", "Macro 5", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone) \
+    F (macro6, "macro_6", "Macro 6", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone) \
+    F (macro7, "macro_7", "Macro 7", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone) \
+    F (macro8, "macro_8", "Macro 8", Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone)
 
     // one LANE slot (spec V2 4): GENERAL (kind / enable / mute / solo / source / level / pan / start / length / phase / polarity),
     // PITCH (mode / key / start / end / time / curve / range), AMP envelope AHDSR (lane time), SYNC (mode / grid / start % / lane)
@@ -339,5 +352,11 @@ namespace g4
         inline int onParam (int module) { return module == kickModule ? (int) P::kpDOn : lane::proc (module, lane::D1On); }   // the module's ON (the row toggle)
         enum Algo : int { Hard = 0, Soft, Tube, Diode, Overdrive, Asym, Foldback, Rectify, SineFold, Custom, Bitcrush, Downsample, DigiCrush, NumAlgos };
         enum OsValue : int { OsOff = 0, Os2, Os4, Os8 };
+    }
+    namespace macro
+    {
+        inline constexpr int count = 8;
+        inline int param (int m) { return P::macro1 + m; }
+        static_assert (P::macro8 - P::macro1 == 7, "the macro knobs must be consecutive");
     }
 }

@@ -7,6 +7,7 @@
 #include "../PluginProcessor.h"
 #include "Look.h"
 #include "LfoEditor.h"
+#include "MacroEditor.h"
 
 namespace g4::ui
 {
@@ -48,7 +49,7 @@ namespace g4::ui
         void set (int index, const juce::String& lbl, juce::Colour c, const juce::String& tip, bool bip = false)
         {
             label = lbl; colour = c; bipolar = bip;
-            setTooltip (index >= 0 ? tipOf (index, tip + (mods::modulatable (index) ? juce::String ("  (right-click = LFO / ENV)") : juce::String())) : juce::String());
+            setTooltip (index >= 0 ? tipOf (index, tip + (mods::modulatable (index) ? juce::String ("  (right-click = LFO / ENV / MACRO)") : juce::String())) : juce::String());
             bind (index, [this] { repaint(); });
             repaint();
         }
@@ -62,17 +63,58 @@ namespace g4::ui
             g.drawText (formatValue (def (id), real()), Rectangle<float> (0.f, (float) knobSize + 1.f, b.getWidth(), 15.f), Justification::centred, false);
             g.setFont (ba (10.f)); g.setColour (C::dim);
             g.drawText (label, Rectangle<float> (0.f, (float) knobSize + 15.f, b.getWidth(), 13.f), Justification::centred, false);
-            if (const int n = mods::count (proc.apvts, id); n > 0)
+            const int n = mods::count (proc.apvts, id);
+            const auto ma = macros::forTarget (proc.apvts, id);
+            if (n > 0)
             {
-                const auto t = tagArea();
+                const auto t = lfoTag();
                 g.setColour (C::lfo.withAlpha (isMouseOver() ? 0.25f : 0.14f)); g.fillRoundedRectangle (t, 3.f);
                 g.setFont (mi (7.f)); g.setColour (C::lfo);
                 int ne = 0; for (auto& m : mods::forTarget (proc.apvts, id)) if (mods::isEnv (m)) ++ne;
                 const juce::String kind = ne == 0 ? "LFO" : ne == n ? "ENV" : "MOD";
                 g.drawText (n > 1 ? kind + " " + juce::String (n) : kind, t, Justification::centred, false);
             }
+            if (! ma.empty())
+            {
+                // the MACRO tag (owner spec FourGE/MACRO_SYSTEM.md 11) + the value with the macros applied = an amber dot on the ring
+                const auto t = macroTag();
+                g.setColour (C::macro.withAlpha (isMouseOver() ? 0.25f : 0.14f)); g.fillRoundedRectangle (t, 3.f);
+                g.setFont (mi (7.f)); g.setColour (C::macro);
+                const juce::String txt = ma.size() == 1 ? macros::name (proc.apvts, (int) ma[0].getProperty ("macro", 0)).substring (0, 6) : "M x" + juce::String ((int) ma.size());
+                g.drawText (txt, t, Justification::centred, false);
+                if (param != nullptr)
+                {
+                    const float eff = param->convertTo0to1 (juce::jlimit (param->getNormalisableRange().start, param->getNormalisableRange().end, macros::effective (proc.apvts, id)));
+                    if (std::abs (eff - norm()) > 0.002f)
+                    {
+                        const auto kb = Rectangle<float> ((float) knobSize, (float) knobSize).withCentre ({ b.getCentreX(), knobSize * 0.5f });
+                        const float r = kb.getWidth() * 0.5f - 3.f, a0 = -0.75f * MathConstants<float>::pi, a1 = 0.75f * MathConstants<float>::pi;
+                        const auto pt = kb.getCentre().getPointOnCircumference (r, a0 + (a1 - a0) * eff);
+                        g.setColour (C::macro); g.fillEllipse (Rectangle<float> (6.f, 6.f).withCentre (pt));
+                        g.setColour (C::ground); g.drawEllipse (Rectangle<float> (6.f, 6.f).withCentre (pt), 1.f);
+                    }
+                }
+            }
         }
-        juce::Rectangle<float> tagArea() const { return juce::Rectangle<float> (34.f, 12.f).withCentre ({ getWidth() * 0.5f, (float) knobSize + 35.f }); }
+        // the tags under the name: LFO (blue) and MACRO (amber); side by side when both are there
+        bool hasLfo() const { return mods::count (proc.apvts, id) > 0; }
+        bool hasMacro() const { return ! macros::forTarget (proc.apvts, id).empty(); }
+        juce::Rectangle<float> tagArea() const { return lfoTag(); }
+        juce::Rectangle<float> lfoTag() const { return juce::Rectangle<float> (34.f, 12.f).withCentre ({ getWidth() * 0.5f - (hasMacro() ? 20.f : 0.f), (float) knobSize + 35.f }); }
+        juce::Rectangle<float> macroTag() const { return juce::Rectangle<float> (hasLfo() ? 38.f : 44.f, 12.f).withCentre ({ getWidth() * 0.5f + (hasLfo() ? 20.f : 0.f), (float) knobSize + 35.f }); }
+        juce::String getTooltip() override
+        {
+            if (id >= 0 && hasMacro() && macroTag().expanded (2.f).contains (getMouseXYRelative().toFloat()))
+            {
+                juce::StringArray l;
+                for (auto& a : macros::forTarget (proc.apvts, id))
+                    l.add (macros::name (proc.apvts, (int) a.getProperty ("macro", 0)) + ": " + formatValue (def (id), (float) a.getProperty ("min", 0.f)) + " .. "
+                           + formatValue (def (id), (float) a.getProperty ("max", 0.f)) + ", " + juce::String (juce::roundToInt ((float) a.getProperty ("amount", 1.f) * 100.f)) + " %, "
+                           + macros::curveNames()[(int) a.getProperty ("curve", 0)] + ((bool) a.getProperty ("invert", false) ? ", INVERT" : "") + ((bool) a.getProperty ("on", true) ? "" : " (OFF)"));
+                return "MACROS|" + l.joinIntoString ("  /  ") + "  - click = the macro editor";
+            }
+            return juce::SettableTooltipClient::getTooltip();
+        }
         void openLfo()
         {
             if (! mods::modulatable (id)) return;
@@ -81,11 +123,51 @@ namespace g4::ui
             ed->changed = [safe] { if (safe != nullptr) safe->repaint(); };
             juce::CallOutBox::launchAsynchronously (std::move (ed), getScreenBounds(), nullptr);
         }
+        void openMacros (int m)
+        {
+            juce::Component::SafePointer<Knob> safe (this);
+            openMacroEditor (proc, m, *this, [safe] { if (safe != nullptr) safe->repaint(); });
+        }
+        // right-click: LFO / ENV, assign to one of the 8 macros (a ticked one = remove it), the macro editor
+        void contextMenu()
+        {
+            juce::PopupMenu m, as;
+            if (mods::modulatable (id)) m.addItem (1, "LFO / ENV...");
+            if (macros::assignable (id))
+            {
+                for (int i = 0; i < macros::count; ++i)
+                {
+                    const bool has = macros::find (proc.apvts, i, id).isValid();
+                    as.addItem (100 + i, juce::String (i + 1) + "  " + macros::name (proc.apvts, i) + (has ? "   (click = remove)" : ""), true, has);
+                }
+                m.addSubMenu ("Assign to macro", as);
+                if (hasMacro()) m.addItem (2, "Open macro editor...");
+            }
+            if (id >= P::macro1 && id <= P::macro8) m.addItem (3, "Edit this macro...");
+            if (m.getNumItems() == 0) return;
+            juce::Component::SafePointer<Knob> safe (this);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int r)
+            {
+                if (safe == nullptr || r <= 0) return;
+                auto& k = *safe;
+                if (r == 1) k.openLfo();
+                else if (r == 2) k.openMacros ((int) macros::forTarget (k.proc.apvts, k.id).front().getProperty ("macro", 0));
+                else if (r == 3) k.openMacros (k.id - P::macro1);
+                else if (r >= 100)
+                {
+                    if (auto a = macros::find (k.proc.apvts, r - 100, k.id); a.isValid()) k.proc.macroUnassign (a);
+                    else k.proc.macroAssign (r - 100, k.id);
+                    k.repaint();
+                }
+            });
+        }
         void mouseDown (const juce::MouseEvent& e) override
         {
             dragging = false;
             if (id < 0) return;
-            if (e.mods.isPopupMenu() || (mods::count (proc.apvts, id) > 0 && tagArea().expanded (2.f).contains (e.position))) { openLfo(); return; }
+            if (e.mods.isPopupMenu()) { contextMenu(); return; }
+            if (hasLfo() && lfoTag().expanded (2.f).contains (e.position)) { openLfo(); return; }
+            if (hasMacro() && macroTag().expanded (2.f).contains (e.position)) { openMacros ((int) macros::forTarget (proc.apvts, id).front().getProperty ("macro", 0)); return; }
             dragging = true; startN = norm(); fine = e.mods.isShiftDown(); dragY0 = 0; begin();
         }
         void mouseEnter (const juce::MouseEvent&) override { repaint(); }

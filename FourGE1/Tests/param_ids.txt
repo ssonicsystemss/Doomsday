@@ -3999,3 +3999,11 @@ kd_s3_pre_res
 kd_s3_post_hp
 kd_s3_post_lp
 kd_s3_post_res
+macro_1
+macro_2
+macro_3
+macro_4
+macro_5
+macro_6
+macro_7
+macro_8

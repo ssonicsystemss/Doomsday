@@ -600,3 +600,10 @@ bitcrush na ogonie, punch strojony do ogona, ogon ściszany od punchu.** **Pełn
   months of the owner's tuning that a generic chain + a spectral distance does not reproduce.
 - Rule: an ACCEPTED sound is moved 1:1 (its DSP code ported, null test vs the old render), never re-approximated by fitting.
   Spectral fitting is only for NEW targets (a reference WAV with no engine behind it), and a fit is never presented as "the same sound".
+
+## 2026-12-20 – 4GE v1 after stage 4: "troche zawiedziony, tyle czasu ... a to wyglada nijak"
+- Four stages of the rebuild went into infrastructure (registry, 32 lanes, undo, chains, fitter, a new DRIVE ENGINE) while the
+  owner still had nothing that sounds or looks better than old 4GE. Each step passed its tests; none was judged by his ears early.
+- Rule: in a rebuild, the FIRST deliverable is one kick the owner likes as much as the old one, on screen and in the track;
+  infrastructure only grows behind a sound he already accepted. Short loops (one change -> A/B -> his verdict), no long silent
+  builds, and no new engine presented without at least one accepted sound on it.

@@ -124,9 +124,18 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   Gałka z celem ma w prawym górnym rogu znaczek **CTL** (klik = pokaż ten lane).
 - Krzywa lane'a jest narysowana w jego wierszu i nad listą celów.
 
+## Wersje i MORPH
+- Klik w **VERSIONS** w nagłówku: 8 miejsc **A–H** na wersje tego samego kicka (zapisują się w projekcie i w presecie).
+- **STORE** = zapisz kick, jaki jest teraz. **Klik w wiersz (RECALL)** = wróć do tej wersji (Ctrl+Z cofa). Dwuklik = nazwa, **X** = usuń.
+- Wersja pamięta wszystkie gałki, lane'y, LFO, makra, lane'y CONTROL i krzywe. Nie pamięta sampli (sample zostają, jakie są).
+- **MORPH**: wybierasz **FROM** i **TO**, włączasz **ON** i gałką MORPH płynnie przechodzisz z jednej wersji w drugą (gałka ma automatyzację w FL).
+  Gałki przechodzą płynnie, przełączniki zmieniają się w połowie, a lane, który jest tylko w jednej wersji, wchodzi / znika głośnością.
+- Gałki pokazują dalej twój aktualny kick. **APPLY** wpisuje to, co słychać, w gałki i wyłącza MORPH.
+- NEW KICK czyści wersje.
+
 ## Czego jeszcze nie ma
-- Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- Wersje, eksport.
+- Strony LANE / MASTER / LIBRARY (później).
+- SCULPT / MUTATE / VARIATION / HUMANIZE (do ustalenia), eksport.
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

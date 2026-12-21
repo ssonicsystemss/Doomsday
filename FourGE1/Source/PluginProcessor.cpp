@@ -37,7 +37,7 @@ G4Processor::G4Processor()
     frame = Frame::defaults();
     apvts.state.addListener (this);
     apvts.state.setProperty ("distFormat", 2, nullptr);
-    rebuildMods(); rebuildCurves();
+    rebuildMods(); rebuildCurves(); rebuildVersions();
 }
 G4Processor::~G4Processor() { apvts.state.removeListener (this); }
 
@@ -52,6 +52,14 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals nd;
     for (size_t i = 0; i < ptr.size(); ++i) frame.v[i] = ptr[i]->load (std::memory_order_relaxed);
+    if (frame.on (P::vsMorphOn))
+        if (const auto* mb = morphBank.audio())
+        {
+            // MORPH: the blend of two stored versions replaces the knobs (the modulation runs on top of it)
+            const float target = frame[P::vsMorph], a = 1.f - std::exp (-(float) buffer.getNumSamples() / (float) (getSampleRate() > 0.0 ? getSampleRate() : 48000.0) / 0.02f);
+            morphT = morphInit ? morphT + a * (target - morphT) : target; morphInit = true;
+            mb->apply (frame.idx (P::vsMorphA), frame.idx (P::vsMorphB), morphT, frame);
+        }
     double bpm = frame[P::tempoLocal], ppq = 0.0; bool playing = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
@@ -122,7 +130,7 @@ void G4Processor::restoreState (const ValueTree& in)
     t.removeChild (t.getChildWithName ("SAMPLES"), nullptr);
     curves::migrate (t);                                                  // (an old state: its distortion -> STAGE 1; missing parameters = defaults)
     apvts.replaceState (t);
-    rebuildMods(); rebuildCurves();
+    rebuildMods(); rebuildCurves(); rebuildVersions();
     undo.clearUndoHistory();
 }
 

@@ -4184,3 +4184,7 @@ l31_ctl_amount
 l32_ctl_curve
 l32_ctl_end
 l32_ctl_amount
+vs_morph_on
+vs_morph_a
+vs_morph_b
+vs_morph

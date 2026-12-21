@@ -44,6 +44,7 @@ namespace g4
         const juce::StringArray& spacePos();      // PRE / POST
         const juce::StringArray& ctlCurves();     // LINEAR / EXPONENTIAL / LOGARITHMIC / S-CURVE (CONTROL lane rise)
         const juce::StringArray& ctlEnds();       // HOLD / RELEASE / DROP (CONTROL lane after its END)
+        const juce::StringArray& versionSlots();  // A .. H
         const juce::StringArray& none();
     }
     inline constexpr int noteBase = 12;           // notes() index 0 = MIDI 12 (C0)
@@ -86,7 +87,8 @@ namespace g4
     G4_LCTL (F, B, C, 1)  G4_LCTL (F, B, C, 2)  G4_LCTL (F, B, C, 3)  G4_LCTL (F, B, C, 4)  G4_LCTL (F, B, C, 5)  G4_LCTL (F, B, C, 6)  G4_LCTL (F, B, C, 7)  G4_LCTL (F, B, C, 8) \
     G4_LCTL (F, B, C, 9)  G4_LCTL (F, B, C, 10) G4_LCTL (F, B, C, 11) G4_LCTL (F, B, C, 12) G4_LCTL (F, B, C, 13) G4_LCTL (F, B, C, 14) G4_LCTL (F, B, C, 15) G4_LCTL (F, B, C, 16) \
     G4_LCTL (F, B, C, 17) G4_LCTL (F, B, C, 18) G4_LCTL (F, B, C, 19) G4_LCTL (F, B, C, 20) G4_LCTL (F, B, C, 21) G4_LCTL (F, B, C, 22) G4_LCTL (F, B, C, 23) G4_LCTL (F, B, C, 24) \
-    G4_LCTL (F, B, C, 25) G4_LCTL (F, B, C, 26) G4_LCTL (F, B, C, 27) G4_LCTL (F, B, C, 28) G4_LCTL (F, B, C, 29) G4_LCTL (F, B, C, 30) G4_LCTL (F, B, C, 31) G4_LCTL (F, B, C, 32)
+    G4_LCTL (F, B, C, 25) G4_LCTL (F, B, C, 26) G4_LCTL (F, B, C, 27) G4_LCTL (F, B, C, 28) G4_LCTL (F, B, C, 29) G4_LCTL (F, B, C, 30) G4_LCTL (F, B, C, 31) G4_LCTL (F, B, C, 32) \
+    G4_VERS (F, B, C)
     // ---- APPEND NEW PARAMETERS BELOW - never insert above
 
     // SATURATION (KICK PROCESSING 3, 2026-12-20): TAPE / TUBE / TRANSFORMER / SOFT (SOFT = the old one-knob saturation; kp_sat is
@@ -122,6 +124,15 @@ namespace g4
     C (l##n##CtlCurve,  "l" #n "_ctl_curve",  "Lane " #n " Control Curve",  ctlCurves, 0, FNone) \
     C (l##n##CtlEnd,    "l" #n "_ctl_end",    "Lane " #n " Control End",    ctlEnds, 0, FNone) \
     F (l##n##CtlAmount, "l" #n "_ctl_amount", "Lane " #n " Control Amount", Unit::Pct, 0.f, 1.f, 1.f, 0.f, FMod)
+
+    // VERSIONS + MORPH (spec V2 14.1 / 14.6, FourGE/VERSIONS.md): up to 8 versions A..H of the kick in the project (state child
+    // VERSIONS, Presets/Versions.h); MORPH plays a blend of two of them (knobs: the blend in their normalised range, switches / lists
+    // jump at 50 %, a lane that exists in one version only fades in / out by its volume). The modulation (LFO / macros / control) = the current one.
+#define G4_VERS(F, B, C) \
+    B (vsMorphOn, "vs_morph_on", "Morph On",        false, FNone) \
+    C (vsMorphA,  "vs_morph_a",  "Morph Version A", versionSlots, 0, FNone) \
+    C (vsMorphB,  "vs_morph_b",  "Morph Version B", versionSlots, 1, FNone) \
+    F (vsMorph,   "vs_morph",    "Morph",           Unit::Pct, 0.f, 1.f, 0.f, 0.f, FNone)
 
     // MACRO SYSTEM (owner spec FourGE/MACRO_SYSTEM.md, 2026-12-20): 8 macro knobs, 0..1 (host automation, MIDI link in FL). Their names,
     // BIPOLAR mode and assignments live in the state child MACROS (Presets/Macros.h) - renaming never touches these IDs.

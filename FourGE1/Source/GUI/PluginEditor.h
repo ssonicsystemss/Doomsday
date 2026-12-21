@@ -6,6 +6,7 @@
 // =====================================================================
 #include "LaneDock.h"
 #include "SidePanels.h"
+#include "VersionPanel.h"
 
 namespace g4::ui
 {
@@ -50,6 +51,7 @@ namespace g4::ui
         void selectLane (int slot) { view.select (slot); }
         void dockTab (int t) { dock.showTab (t); }
         void lanesChanged() { structureChanged(); }
+        void openVersions();
         void dockStage (int st) { dock.showStage (st); }
     private:
         void timerCallback() override;
@@ -74,7 +76,7 @@ namespace g4::ui
                    gear { "SET", false, "SETTINGS|the keyboard octave, undo / redo" };
         std::unique_ptr<juce::FileChooser> chooser;
         juce::String sig, info, shownPreset, dockSig;
-        int smpChanges = -1, modVersion = -1;
+        int smpChanges = -1, modVersion = -1, morphVersion = -1;
         std::vector<float> lastFrame;
         float meter[2] {};
     };

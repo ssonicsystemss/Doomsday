@@ -10,6 +10,7 @@
 #include "Presets/PresetFiles.h"
 #include "Presets/SampleBank.h"
 #include "Presets/LanePresets.h"
+#include "Presets/Versions.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
@@ -61,6 +62,8 @@ public:
     void newKick()
     {
         step ("New kick"); g4::mods::clearAll (apvts, &undo); g4::macros::clearAll (apvts, &undo); g4::controls::clearAll (apvts, &undo); g4::curves::clearAll (apvts, &undo);
+        if (auto vt = g4::versions::tree (apvts, &undo, false); vt.isValid()) { vt.removeAllChildren (&undo); vt.setProperty ("current", -1, &undo); }   // (a new kick = no versions)
+        g4::patch::setParam (apvts, g4::P::vsMorphOn, 0.f, &undo);
         g4::patch::newKick (apvts, &undo); g4::macros::newKickDefaults (apvts, g4::patch::ordered (apvts), &undo);
         samples.clearAll(); presetName = "NEW KICK";
     }
@@ -75,6 +78,13 @@ public:
     juce::ValueTree ctrlAssign (int slot, int index) { step ("Assign to control lane"); return g4::controls::add (apvts, slot, index, &undo); }
     void ctrlUnassign (const juce::ValueTree& a) { step ("Remove control target"); g4::controls::remove (apvts, a, &undo); }
     void rebuildMods() { mods.publish (g4::mods::build (apvts)); }
+    // VERSIONS + MORPH (FourGE/VERSIONS.md): the stored versions in the state child VERSIONS, a bank of them for the audio thread
+    g4::mods::PublisherOf<g4::dsp::mod::MorphBank> morphBank;
+    void rebuildVersions() { morphBank.publish (g4::versions::bank (apvts)); }
+    void versionStore (int v)  { step ("Store version " + g4::versions::letter (v)); g4::versions::store (apvts, v, &undo); }
+    bool versionRecall (int v) { step ("Recall version " + g4::versions::letter (v)); return g4::versions::recall (apvts, v, &undo); }
+    void versionRemove (int v) { step ("Delete version " + g4::versions::letter (v)); g4::versions::remove (apvts, v, &undo); }
+    void morphApply()          { step ("Apply morph"); g4::versions::applyMorph (apvts, &undo); }
     // DISTORTION MODULE: the drawn CUSTOM curves (state child CURVES, Presets/DistState.h) -> the audio thread
     g4::mods::PublisherOf<g4::dsp::dist::CurveSet> curves;
     void rebuildCurves() { curves.publish (g4::curves::build (apvts)); }
@@ -120,21 +130,25 @@ private:
     g4::Frame frame;
     g4::dsp::Engine engine;
     g4::dsp::mod::Runner runner;
+    float morphT = 0.f; bool morphInit = false;          // the smoothed MORPH position (per block, ~20 ms)
     void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override
     {
         if (t.hasType (g4::mods::tLfo) || t.hasType (g4::mods::tMods) || t.hasType (g4::macros::tMacros) || t.hasType (g4::macros::tMacro) || t.hasType (g4::macros::tAssign) || t.hasType (g4::controls::tCtrls)) rebuildMods();
         if (t.hasType (g4::curves::tCurve) || t.hasType (g4::curves::tCurves)) rebuildCurves();
+        if (t.hasType (g4::versions::tVersion)) rebuildVersions();
     }
     void valueTreeChildAdded (juce::ValueTree& p, juce::ValueTree& c) override
     {
         if (p.hasType (g4::mods::tMods) || c.hasType (g4::mods::tMods) || p.hasType (g4::macros::tMacros) || c.hasType (g4::macros::tMacros) || p.hasType (g4::controls::tCtrls) || c.hasType (g4::controls::tCtrls)) rebuildMods();
         if (p.hasType (g4::curves::tCurves) || c.hasType (g4::curves::tCurves)) rebuildCurves();
+        if (p.hasType (g4::versions::tVersions) || c.hasType (g4::versions::tVersions)) rebuildVersions();
     }
     void valueTreeChildRemoved (juce::ValueTree& p, juce::ValueTree& c, int) override
     {
         if (p.hasType (g4::mods::tMods) || c.hasType (g4::mods::tMods) || p.hasType (g4::macros::tMacros) || c.hasType (g4::macros::tMacros) || p.hasType (g4::controls::tCtrls) || c.hasType (g4::controls::tCtrls)) rebuildMods();
         if (p.hasType (g4::curves::tCurves) || c.hasType (g4::curves::tCurves)) rebuildCurves();
+        if (p.hasType (g4::versions::tVersions) || c.hasType (g4::versions::tVersions)) rebuildVersions();
     }
-    void valueTreeRedirected (juce::ValueTree&) override { rebuildMods(); rebuildCurves(); }
+    void valueTreeRedirected (juce::ValueTree&) override { rebuildMods(); rebuildCurves(); rebuildVersions(); }
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (G4Processor)
 };

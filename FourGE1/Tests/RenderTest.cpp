@@ -151,6 +151,29 @@ int main (int argc, char** argv)
             G4Processor c; c.newKick(); c.setP ("macro_8", 1.f); save ("00l_SPACE_POST", c);
             G4Processor d; d.newKick(); d.setP ("macro_8", 1.f); d.setP ("sp_pos", 0.f); d.setP ("kp_d_on", 1.f); d.setP ("kd_s1_drive", 14.f); save ("00m_SPACE_PRE_DIST", d);
         }
+        {   // MORPH: version A = NEW KICK, B = NEW KICK with GRIT 100 %, SCREAM 80 %, TAIL 60 % - 16 kicks sweeping A -> B (0 .. 100 %)
+            G4Processor q; q.newKick(); q.setP ("tempo_local", 150.f); q.versionStore (0);
+            q.setP ("macro_4", 1.f); q.setP ("macro_5", 0.8f); q.setP ("macro_3", 0.6f); q.versionStore (1);
+            q.setP ("vs_morph_on", 1.f);
+            const int block = 256, total = (int) ((16 * beat) / 1 + 0.5 * SR);
+            q.prepareToPlay (SR, block);
+            AudioBuffer<float> o (2, total), buf (2, block);
+            for (int pos = 0; pos < total; pos += block)
+            {
+                const int n = std::min (block, total - pos);
+                q.setP ("vs_morph", jlimit (0.f, 1.f, (float) (pos / beat) / 15.f));          // one step per kick
+                buf.setSize (2, n, false, false, true); buf.clear();
+                MidiBuffer mb; for (auto& [at, m] : ev) if (at >= pos && at < pos + n) mb.addEvent (m, at - pos);
+                q.processBlock (buf, mb);
+                for (int c = 0; c < 2; ++c) o.copyFrom (c, pos, buf, c, 0, n);
+            }
+            const float pk = peak (o); if (pk > 0.89f) o.applyGain (0.89f / pk);
+            const File f = outDir.getChildFile ("00p_MORPH_A_TO_B.wav"); f.deleteFile();
+            WavAudioFormat wav;
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), SR, 2, 24, {}, 0));
+            w->writeFromAudioSampleBuffer (o, 0, o.getNumSamples());
+            G4Processor b; b.newKick(); b.setP ("macro_4", 1.f); b.setP ("macro_5", 0.8f); b.setP ("macro_3", 0.6f); save ("00q_MORPH_VERSION_B", b);
+        }
         {   // CONTROL lanes (owner 2026-12-21: the first RISE demo "sounds like a normal kick" -> audible ones):
             // a RISE over the second half of each beat (1/4 @ 50 % = 200 .. 400 ms at 150 BPM, EXP) on the TAIL:
             //  00n PITCH = TUNE +12 st (an uplift into the next kick), 00o SWELL = VOLUME up + brighter (EQ HIGH) + more DRIVE
@@ -1290,6 +1313,58 @@ int main (int argc, char** argv)
         }
     }
 
+    // ---- VERSIONS + MORPH (FourGE/VERSIONS.md)
+    {
+        // A = NEW KICK, B = TAIL +7 st + a 6th lane + an LFO; RECALL brings each back exactly; undo; saved with the project; NEW KICK clears
+        G4Processor q; q.newKick();
+        const auto o = patch::ordered (q.apvts);
+        const auto rA = render (q, hit, 0.6);
+        q.versionStore (0);
+        q.setP (lid (o[2], "tune"), 7.f);
+        const int extra = srcLane (q, lane::Saw, 200.f);
+        addLfo (q, lid (o[1], "level"), 0.3f, 8.f, g4::dsp::mod::ShSine);
+        const auto rB = render (q, hit, 0.6);
+        q.versionStore (1);
+        q.versionRecall (0);
+        const double backA = diffDb (rA, render (q, hit, 0.6));
+        const bool laneGone = ! patch::used (q.apvts, extra) && mods::count (q.apvts, mods::indexOf (lid (o[1], "level"))) == 0;
+        q.versionRecall (1);
+        const double backB = diffDb (rB, render (q, hit, 0.6));
+        q.versionRecall (0); q.undo.undo();
+        const double undoB = diffDb (rB, render (q, hit, 0.6));
+        MemoryBlock mb; q.getStateInformation (mb);
+        G4Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+        r.versionRecall (0);
+        const double savedA = diffDb (rA, render (r, hit, 0.6));
+        r.newKick();
+        const bool cleared = ! versions::has (r.apvts, 0) && ! versions::has (r.apvts, 1);
+        check (backA < -100.0 && backB < -100.0 && laneGone && undoB < -100.0 && savedA < -100.0 && cleared,
+               "VERSIONS: STORE / RECALL bring every version back exactly (lanes, LFOs), undo, saved with the project, NEW KICK clears",
+               "A " + String (backA, 0) + " dB, B " + String (backB, 0) + " dB, undo " + String (undoB, 0) + " dB, saved " + String (savedA, 0) + " dB, lane " + String ((int) laneGone) + String ((int) cleared));
+    }
+    {
+        // MORPH: 0 % = A, 100 % = B, 50 % = half way (TUNE 12 -> 24 st: 110 -> 155.6 -> 220 Hz); a lane only in B fades in; APPLY = the knobs; missing version = nothing
+        auto mk = [&] (G4Processor& q) { const int k = tuneLane (q); q.versionStore (0); q.setP (lid (k, "tune"), 24.f); q.versionStore (1); q.setP (lid (k, "tune"), 0.f); return k; };
+        auto at = [&] (float t) { G4Processor q; mk (q); q.setP ("vs_morph_on", 1.f); q.setP ("vs_morph", t); return render (q, hit, 0.3); };
+        const double h0 = pitchAt (at (0.f), 30, 150), h5 = pitchAt (at (0.5f), 30, 150), h1 = pitchAt (at (1.f), 30, 150);
+        auto near = [] (double a, double b) { return std::abs (a / b - 1.0) < 0.015; };
+        // a lane only in B (a saw at 0 dB)
+        auto fade = [&] (float t) { G4Processor q; q.versionStore (0); const int k = srcLane (q, lane::Saw, 200.f); q.setP (lid (k, "level"), 0.f); q.versionStore (1); q.lanesClear();
+                                    q.setP ("vs_morph_on", 1.f); q.setP ("vs_morph", t); return rms (render (q, hit, 0.3), 20, 100); };
+        const double f0 = fade (0.f), f3 = fade (0.3f), f7 = fade (0.7f), f1 = fade (1.f);
+        G4Processor ap; mk (ap); ap.setP ("vs_morph_on", 1.f); ap.setP ("vs_morph", 0.5f);
+        const auto rm = render (ap, hit, 0.3);
+        ap.morphApply();
+        const double applied = diffDb (rm, render (ap, hit, 0.3));
+        const bool off = patch::getParam (ap.apvts, P::vsMorphOn) < 0.5f;
+        G4Processor miss; tuneLane (miss); miss.versionStore (0); const auto rn = render (miss, hit, 0.3); miss.setP ("vs_morph_on", 1.f); miss.setP ("vs_morph_b", 5.f);
+        const double missing = diffDb (rn, render (miss, hit, 0.3));
+        check (near (h0, 110.0) && near (h5, 155.56) && near (h1, 220.0) && f0 < 1.0e-6 && f3 < f7 && f7 < f1 * 1.01 && f3 > 1.0e-4 && applied < -60.0 && off && missing < -100.0,
+               "MORPH: 0 % = A, 50 % = half way, 100 % = B; a lane only in B fades in; APPLY writes the blend into the knobs; an empty slot = nothing",
+               String (h0, 1) + " / " + String (h5, 1) + " / " + String (h1, 1) + " Hz, fade " + String (f0, 5) + " " + String (f3, 4) + " " + String (f7, 4) + " " + String (f1, 4)
+                 + ", apply " + String (applied, 0) + " dB, missing " + String (missing, 0) + " dB");
+    }
+
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
         G4Processor p; const int a = p.laneAdd (lane::Audio, lane::Sine, "SUB"); p.setP (lid (a, "level"), -6.f); p.laneAdd (lane::Audio, lane::Sine, "TAIL"); p.laneMove (1, 0);
@@ -1391,6 +1466,14 @@ int main (int argc, char** argv)
             auto im = le.createComponentSnapshot (le.getLocalBounds(), true, 2.f);
             FileOutputStream o4 (outDir.getChildFile ("gui_env.png")); o4.setPosition (0); o4.truncate(); PNGImageFormat().writeImageToStream (im, o4);
             p.undo.undo();
+        }
+        {   // the VERSIONS panel: A / B / D stored, C empty, MORPH A -> B at 35 % on (gui_versions.png)
+            G4Processor pv; pv.newKick(); pv.versionStore (0); pv.versionStore (1); pv.versionStore (3);
+            versions::rename (pv.apvts, 0, "clean", nullptr); versions::rename (pv.apvts, 1, "dirty tail", nullptr); versions::rename (pv.apvts, 3, "festival", nullptr);
+            pv.versionRecall (1); pv.setP ("vs_morph_on", 1.f); pv.setP ("vs_morph", 0.35f);
+            ui::VersionPanel vp (pv);
+            auto im = vp.createComponentSnapshot (vp.getLocalBounds(), true, 2.f);
+            FileOutputStream o (outDir.getChildFile ("gui_versions.png")); o.setPosition (0); o.truncate(); PNGImageFormat().writeImageToStream (im, o);
         }
         {   // KICK PROCESSING: the SATURATION (TAPE) and SPACE editors (gui_sat.png, gui_space.png)
             G4Processor ps; ps.newKick(); ps.setP ("kp_sat_on", 1.f); ps.setP ("ks_type", 0.f);

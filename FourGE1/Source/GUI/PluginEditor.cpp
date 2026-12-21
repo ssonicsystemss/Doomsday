@@ -80,13 +80,16 @@ void Canvas::timerCallback()
     String s2; for (int k : ordered) s2 << k << ':' << patch::name (proc.apvts, k) << ':' << (int64) patch::colour (proc.apvts, k) << ';';
     if (s2 != sig) structureChanged();
     if (lastFrame.size() != (size_t) P::count || std::memcmp (lastFrame.data(), f.v.data(), sizeof (float) * (size_t) P::count) != 0
-        || smpChanges != proc.samples.changes() || modVersion != proc.mods.version.load())
+        || smpChanges != proc.samples.changes() || modVersion != proc.mods.version.load() || morphVersion != proc.morphBank.version.load())
     {
+        morphVersion = proc.morphBank.version.load();
         lastFrame.assign (f.v.begin(), f.v.end());
         smpChanges = proc.samples.changes();
         modVersion = proc.mods.version.load();
         view.frame = f;
-        proc.previewer.request (f, 26, proc.samples.all(), proc.mods.shared());                  // D1 - the owner's kick note (2026-12-04)
+        Frame pf = f;                                                                              // (MORPH on: the preview plays the blend too)
+        if (f.on (P::vsMorphOn)) if (auto mb = proc.morphBank.shared()) mb->apply (f.idx (P::vsMorphA), f.idx (P::vsMorphB), f[P::vsMorph], pf);
+        proc.previewer.request (pf, 26, proc.samples.all(), proc.mods.shared());                 // D1 - the owner's kick note (2026-12-04)
         if (dock.layoutSig() != dockSig) { dockSig = dock.layoutSig(); dock.rebind(); }
         scope.repaint(); lanes.repaint(); dock.refreshGraph(); dock.repaint(); procPanel.repaint();
     }
@@ -108,11 +111,14 @@ void Canvas::timerCallback()
     if (t.isEmpty())
     {
         const auto m = getMouseXYRelative();
-        for (int i = 0; i < 5; ++i) if (tabArea (i).contains (m)) t = i == 0 ? "KICK|the whole kick: lanes, envelopes, master" : "PAGE|this page comes in a later build stage";
+        for (int i = 0; i < 5; ++i) if (tabArea (i).contains (m)) t = i == 0 ? "KICK|the whole kick: lanes, envelopes, master"
+                                                                 : i == 3 ? "VERSIONS|up to 8 versions A..H of this kick (STORE / RECALL) + MORPH between two of them"
+                                                                          : "PAGE|this page comes in a later build stage";
         if (presetBox().contains (m)) t = "PRESET|click = the preset list, < > = previous / next preset";
     }
     if (t != info) { info = t; repaint (0, H - 26, W, 26); }
     if (proc.presetName != shownPreset) { shownPreset = proc.presetName; repaint (presetBox()); }
+    repaint (tabArea (3));
 }
 
 void Canvas::paint (Graphics& g)
@@ -133,8 +139,14 @@ void Canvas::paint (Graphics& g)
     for (int i = 0; i < 5; ++i)
     {
         const auto r = tabArea (i);
-        g.setFont (mi (10.f)); g.setColour (i == 0 ? C::text : C::ghost);
+        const bool vs = i == 3 && versions::tree (proc.apvts, nullptr, false).getNumChildren() > 0;
+        g.setFont (mi (10.f)); g.setColour (i == 0 ? C::text : i == 3 ? (vs ? C::text3 : C::mute) : C::ghost);
         g.drawText (tabs[i], r, Justification::centred, false);
+        if (i == 3 && patch::getParam (proc.apvts, P::vsMorphOn) > 0.5f)
+        {
+            g.setFont (mi (6.5f)); g.setColour (C::amber);
+            g.drawText ("MORPH " + String (roundToInt (patch::getParam (proc.apvts, P::vsMorph) * 100.f)) + " %", r.withTrimmedTop (36).withHeight (12), Justification::centred, false);
+        }
         if (i == 0) { g.setColour (C::red); g.fillRoundedRectangle ((float) r.getX() + 16.f, 54.f, (float) r.getWidth() - 32.f, 2.f, 1.f); }
     }
     // the preset box: name, < >
@@ -157,8 +169,16 @@ void Canvas::paint (Graphics& g)
     g.drawText (text, 16 + (int) tw + 10, H - 26, W - 40 - (int) tw, 26, Justification::centredLeft, true);
 }
 
+void Canvas::openVersions()
+{
+    auto p = std::make_unique<VersionPanel> (proc);
+    p->changed = [safe = Component::SafePointer<Canvas> (this)] { if (safe != nullptr) { safe->structureChanged(); safe->dock.rebind(); safe->repaint(); } };
+    CallOutBox::launchAsynchronously (std::move (p), localAreaToGlobal (tabArea (3)), nullptr);
+}
+
 void Canvas::mouseDown (const MouseEvent& e)
 {
+    if (tabArea (3).contains (e.getPosition())) { openVersions(); return; }
     const auto pb = presetBox();
     if (pb.contains (e.getPosition()))
     {

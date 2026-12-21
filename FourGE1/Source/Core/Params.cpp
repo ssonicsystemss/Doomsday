@@ -32,6 +32,7 @@ namespace g4
         const juce::StringArray& spacePos()   { static const juce::StringArray a { "PRE", "POST" }; return a; }
         const juce::StringArray& ctlCurves()  { static const juce::StringArray a { "LINEAR", "EXPONENTIAL", "LOGARITHMIC", "S-CURVE" }; return a; }
         const juce::StringArray& ctlEnds()    { static const juce::StringArray a { "HOLD", "RELEASE", "DROP" }; return a; }
+        const juce::StringArray& versionSlots() { static const juce::StringArray a { "A", "B", "C", "D", "E", "F", "G", "H" }; return a; }
         const juce::StringArray& none()       { static const juce::StringArray a; return a; }
     }
 

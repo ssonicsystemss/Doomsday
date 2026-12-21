@@ -31,6 +31,9 @@ namespace g4::ui
             return c != 0 ? juce::Colour (c) : palette (slot);
         }
         juce::String name (int slot) const { return patch::name (proc.apvts, slot); }
+        bool isControl (int slot) const { return slot >= 0 && frame.idx (lane::param (slot, lane::FKind)) == lane::Control; }
+        // the lane row's bar: VOLUME (an AUDIO lane) or AMOUNT (a CONTROL lane: how far it moves its targets)
+        int levelParam (int slot) const { return isControl (slot) ? lane::ctl (slot, lane::CtlAmount) : lane::param (slot, lane::Level); }
         void select (int slot) { if (slot != selected) { selected = slot; if (selectionChanged) selectionChanged(); } }
 
         // a parameter gesture (one undo step + host gesture)
@@ -178,14 +181,21 @@ namespace g4::ui
             g.setFont (ba (11.f)); g.setColour (C::mute);
             const int srcType = f.idx (lane::param (k, lane::Source));
             const auto smpName = srcType == lane::Sample ? view.proc.samples.name (k) : String();
+            if (view.isControl (k))
+            {
+                const int n = (int) controls::assigns (view.proc.apvts, k).size();
+                g.setColour (n > 0 ? C::text3 : C::red.withAlpha (0.8f));
+                g.drawText (n > 0 ? String (n) + (n == 1 ? " TARGET" : " TARGETS") : String ("NO TARGET"), 27, y + 21, 84, 14, Justification::centredLeft, true);
+            }
+            else
             g.drawText (srcType == lane::Sample ? (smpName.isNotEmpty() ? smpName.toUpperCase() : String ("SAMPLE - EMPTY"))
                                                 : srcType == lane::Noise ? Choices::noiseTypes()[f.idx (lane::src (k, lane::NoiseType))] + " NOISE"
                                                 : Choices::sources()[srcType], 27, y + 21, 84, 14, Justification::centredLeft, true);
             const auto bar = levelBar (y);
             g.setColour (C::meter); g.fillRoundedRectangle (bar, 2.f);
-            g.setColour (col); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * view.p (lane::param (k, lane::Level))->getValue()), 2.f);
+            g.setColour (col); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * view.p (view.levelParam (k))->getValue()), 2.f);
             g.setFont (ba (11.5f)); g.setColour (C::text3);
-            g.drawText (formatValue (def (lane::param (k, lane::Level)), f[lane::param (k, lane::Level)]), dbArea (y), Justification::centredRight, false);
+            g.drawText (formatValue (def (view.levelParam (k)), f[view.levelParam (k)]), dbArea (y), Justification::centredRight, false);
             auto btn = [&] (Rectangle<float> r, const String& t, bool v, Colour onC)
             {
                 g.setColour (v ? onC : C::control); g.fillRoundedRectangle (r, 4.f);
@@ -198,6 +208,23 @@ namespace g4::ui
             for (float t = view.tickStep() * 0.5f; t < view.viewMs; t += view.tickStep() * 0.5f) g.fillRect (trackX() + trackW() * t / view.viewMs, (float) y, 1.f, (float) rowH - 1.f);
             const auto b = block (k, y);
             g.setColour (col.withAlpha (0.13f)); g.fillRoundedRectangle (b, 5.f);
+            if (view.isControl (k))
+            {
+                // a CONTROL lane: its value over the kick's time (the rise in the window, then HOLD / RELEASE / DROP)
+                Graphics::ScopedSaveState s2 (g);
+                g.reduceClipRegion (Rectangle<int> ((int) trackX(), y, (int) trackW(), rowH));
+                Path p; const float y0 = b.getBottom() - 2.f, hh = b.getHeight() - 4.f;
+                for (int x = (int) trackX(); x <= (int) (trackX() + trackW()); x += 2)
+                {
+                    const float ms = ((float) x - trackX()) / trackW() * view.viewMs;
+                    const float v = dsp::mod::controlValue (f, k, ms, view.beatMs(), view.beatMs());
+                    if (x == (int) trackX()) p.startNewSubPath ((float) x, y0 - v * hh); else p.lineTo ((float) x, y0 - v * hh);
+                }
+                Path fill (p); fill.lineTo (trackX() + trackW(), y0); fill.lineTo (trackX(), y0); fill.closeSubPath();
+                g.setColour (col.withAlpha (on ? 0.22f : 0.08f)); g.fillPath (fill);
+                g.setColour (col.withAlpha (on ? 0.95f : 0.4f)); g.strokePath (p, PathStrokeType (1.6f));
+            }
+            else
             {
                 Graphics::ScopedSaveState s2 (g);
                 Path clip; clip.addRoundedRectangle (b, 5.f); g.reduceClipRegion (clip);
@@ -275,7 +302,7 @@ namespace g4::ui
             int k; switch (hitTest (lastMouse, k))
             {
                 case Name:      return "LANE|click = select, double-click = rename, right-click = lane menu";
-                case Level:     return "VOLUME|drag left / right, double-click = 0 dB";
+                case Level:     return view.isControl (k) ? "AMOUNT|how far this CONTROL lane moves its targets; drag left / right, double-click = 100 %" : "VOLUME|drag left / right, double-click = 0 dB";
                 case Mute:      return "MUTE|silence this lane";
                 case Solo:      return "SOLO|hear only the soloed lanes";
                 case Body:      return "LANE BLOCK|drag = START (when the lane plays); Alt = 0.1 ms steps";
@@ -308,7 +335,7 @@ namespace g4::ui
             {
                 case Mute:  view.once (param (k, lane::Mute), view.frame.on (param (k, lane::Mute)) ? 0.f : 1.f, "Mute"); hit = None; break;
                 case Solo:  view.once (param (k, lane::Solo), view.frame.on (param (k, lane::Solo)) ? 0.f : 1.f, "Solo"); hit = None; break;
-                case Level: v0 = view.p (param (k, lane::Level))->getValue(); view.begin (param (k, lane::Level), "Lane volume"); break;
+                case Level: v0 = view.p (view.levelParam (k))->getValue(); view.begin (view.levelParam (k), view.isControl (k) ? "Control amount" : "Lane volume"); break;
                 case Body: case LeftEdge: case RightEdge:
                     s0 = view.frame[param (k, Start)]; l0 = view.frame[param (k, Length)];
                     view.begin (param (k, Start), "Move lane"); view.begin (param (k, Length), {});
@@ -322,7 +349,7 @@ namespace g4::ui
             const int k = dragSlot;
             if (k < 0) return;
             const float dx = (float) e.getDistanceFromDragStartX();
-            if (hit == Level) { view.set (param (k, lane::Level), view.p (param (k, lane::Level))->convertFrom0to1 (juce::jlimit (0.f, 1.f, v0 + dx / (e.mods.isShiftDown() ? 600.f : 150.f)))); return; }
+            if (hit == Level) { view.set (view.levelParam (k), view.p (view.levelParam (k))->convertFrom0to1 (juce::jlimit (0.f, 1.f, v0 + dx / (e.mods.isShiftDown() ? 600.f : 150.f)))); return; }
             const float step = e.mods.isAltDown() ? 0.1f : 1.f;
             auto q = [step] (float v) { return std::round (v / step) * step; };
             const float dms = dx / trackW() * view.viewMs;
@@ -339,7 +366,7 @@ namespace g4::ui
             using namespace lane;
             if (dragSlot >= 0)
             {
-                if (hit == Level) view.end (param (dragSlot, lane::Level));
+                if (hit == Level) view.end (view.levelParam (dragSlot));
                 if (hit == Body || hit == LeftEdge || hit == RightEdge) { view.end (param (dragSlot, Start)); view.end (param (dragSlot, Length)); }
             }
             hit = None;
@@ -348,7 +375,7 @@ namespace g4::ui
         {
             int k; const auto h = hitTest (e.position, k);
             if (h == Name) startRename (k);
-            else if (h == Level) view.once (lane::param (k, lane::Level), 0.f, "Lane volume");
+            else if (h == Level) view.once (view.levelParam (k), def (view.levelParam (k)).def, view.isControl (k) ? "Control amount" : "Lane volume");
         }
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { scroll -= (int) (w.deltaY * 160.f); clampScroll(); repaint(); }
 

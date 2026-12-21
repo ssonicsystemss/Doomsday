@@ -87,7 +87,14 @@ namespace g4::patch
         resetSlot (s, k, um);
         setParam (s, lane::param (k, lane::FKind), (float) kind, um);
         setParam (s, lane::param (k, lane::Source), (float) source, um);
-        laneNode (s, k, true, um).setProperty ("name", laneName.isNotEmpty() ? laneName : "LANE " + juce::String (k + 1), um);
+        if (kind == lane::Control)
+        {
+            // a CONTROL lane starts as the spec's RISE: 1/4 note on the BPM grid, from 75 % of it (= 300 .. 400 ms at 150 BPM)
+            setParam (s, lane::param (k, lane::Sync), (float) lane::Bpm, um);
+            setParam (s, lane::param (k, lane::SyncDiv), 2.f, um);
+            setParam (s, lane::param (k, lane::SyncStart), 0.75f, um);
+        }
+        laneNode (s, k, true, um).setProperty ("name", laneName.isNotEmpty() ? laneName : (kind == lane::Control ? "RISE " : "LANE ") + juce::String (k + 1), um);
         return k;
     }
     inline void remove (APVTS& s, int slot, juce::UndoManager* um)

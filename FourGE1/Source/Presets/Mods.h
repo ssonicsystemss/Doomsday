@@ -8,6 +8,7 @@
 #include "Patch.h"
 #include "../DSP/Mod/Lfo.h"
 #include "Macros.h"
+#include "Controls.h"
 #include <juce_events/juce_events.h>
 #include <atomic>
 #include <memory>
@@ -129,6 +130,7 @@ namespace g4::mods
             set->lfos.push_back (l);
         }
         macros::appendTo (*set, s);                                       // (+ the MACRO SYSTEM, Presets/Macros.h)
+        controls::appendTo (*set, s);                                     // (+ the CONTROL lanes, Presets/Controls.h)
         return set;
     }
 

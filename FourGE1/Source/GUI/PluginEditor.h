@@ -49,6 +49,7 @@ namespace g4::ui
         void pump() { timerCallback(); }        // (tests: one refresh now)
         void selectLane (int slot) { view.select (slot); }
         void dockTab (int t) { dock.showTab (t); }
+        void lanesChanged() { structureChanged(); }
         void dockStage (int st) { dock.showStage (st); }
     private:
         void timerCallback() override;

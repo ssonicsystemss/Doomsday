@@ -6,6 +6,7 @@
 // =====================================================================
 #include "KickViews.h"
 #include "DistEditor.h"
+#include "ControlPanel.h"
 
 namespace g4::ui
 {
@@ -265,8 +266,9 @@ namespace g4::ui
     public:
         explicit LaneDock (View& v)
             : view (v), graph (v), chain (v), source (v.proc), noiseType (v.proc), root (v.proc), sync (v.proc), div (v.proc), syncLane (v.proc),
-              pmode (v.proc), key (v.proc), pshape (v.proc), psync (v.proc), pol (v.proc), track (v.proc), rev (v.proc)
+              pmode (v.proc), key (v.proc), pshape (v.proc), psync (v.proc), ctlCurve (v.proc), ctlEnd (v.proc), pol (v.proc), track (v.proc), rev (v.proc), ctrl (v)
         {
+            addChildComponent (ctrl);
             for (auto* c : pills()) addChildComponent (c);
             addChildComponent (load);
             addAndMakeVisible (graph); addAndMakeVisible (tabs); addChildComponent (chain); addChildComponent (distEdit);
@@ -286,6 +288,8 @@ namespace g4::ui
             const int k = view.selected;
             if (k < 0) return "-";
             const auto& f = view.frame;
+            if (view.isControl (k))
+                return "C" + juce::String (k) + "/" + juce::String (f.idx (param (k, Sync))) + juce::String (f.idx (ctl (k, CtlEnd)));
             return juce::String (k) + "/" + juce::String (tabs.selected) + "/" + juce::String (f.idx (param (k, Source)))
                  + juce::String (f.idx (src (k, NoiseType))) + juce::String ((int) f.on (src (k, SmpTrack))) + juce::String (f.idx (param (k, PMode))) + juce::String (f.idx (param (k, Sync)))
                  + juce::String (f.idx (src (k, PSync))) + "/" + juce::String (chain.stage) + "/" + view.proc.samples.name (k)
@@ -301,13 +305,39 @@ namespace g4::ui
             load.setVisible (false);
             for (auto& kn : knobs) kn->setVisible (false);
             distEdit.setVisible (false);
-            const bool fx = has && tabs.selected == 4;
-            tabs.setVisible (has); graph.setVisible (has && ! fx); chain.setVisible (fx);
+            const bool control = has && view.isControl (k);
+            const bool fx = has && ! control && tabs.selected == 4;
+            tabs.setVisible (has && ! control); graph.setVisible (has && ! fx && ! control); chain.setVisible (fx); ctrl.setVisible (control);
             if (! has) { repaint(); return; }
             const auto& f = view.frame;
             const auto col = view.colour (k);
             const int type = f.idx (param (k, Source)), sm = f.idx (param (k, Sync));
             auto show = [] (juce::Component& c) { c.setVisible (true); };
+            if (control)
+            {
+                // a CONTROL lane (RISE): its time (SYNC / grid / START / LENGTH), CURVE, END, AMOUNT + the TARGETS it moves
+                sync.set (param (k, Sync), "SYNC", "FREE = START + LENGTH in ms, BPM = a grid value (RISE 1/4 @ 75 %), NOTE = rises over LENGTH, the note-off is the END, LANE = the window of another lane (TAIL SYNC)"); show (sync);
+                if (sm == Bpm) { div.set (param (k, SyncDiv), {}, "the grid value of the rise (on the tempo)"); show (div); }
+                if (sm == LaneSync) { syncLane.set (param (k, SyncLane), {}, "the lane whose time window the rise follows (e.g. the TAIL)"); show (syncLane); }
+                ctlCurve.set (ctl (k, CtlCurve), "CURVE", "the shape of the rise: LINEAR / EXPONENTIAL (slow, then fast) / LOGARITHMIC (fast, then slow) / S-CURVE"); show (ctlCurve);
+                ctlEnd.set (ctl (k, CtlEnd), "END", "after the window: HOLD = stays at the top, RELEASE = falls back over RELEASE, DROP = back at once"); show (ctlEnd);
+                std::vector<std::pair<int, const char*>> cd { { ctl (k, CtlAmount), "AMOUNT" }, { param (k, Start), "START" } };
+                if (sm == Free || sm == Note) cd.push_back ({ param (k, Length), sm == Note ? "RISE" : "LEN" });
+                if (sm == Bpm) cd.push_back ({ param (k, SyncStart), "SYNC %" });
+                if (f.idx (ctl (k, CtlEnd)) == EndRelease) cd.push_back ({ param (k, Release), "REL" });
+                static const char* tips[] { "how far the lane moves its targets (0 = not at all, 100 % = all the way to their MIN / MAX)",
+                                            "an offset on the kick's time before the window (ms)", "the rise time (ms)", "where in the grid value the rise begins (75 % of 1/4 = the last 1/16)",
+                                            "how long it falls back after the END (ms)" };
+                for (size_t i = 0; i < cd.size(); ++i)
+                {
+                    const int fi = cd[i].first == ctl (k, CtlAmount) ? 0 : cd[i].first == param (k, Start) ? 1 : cd[i].first == param (k, Length) ? 2 : cd[i].first == param (k, SyncStart) ? 3 : 4;
+                    knobs[i]->set (cd[i].first, cd[i].second, col, tips[fi], false);
+                    knobs[i]->setVisible (true);
+                }
+                ctrl.rebind();
+                resized(); repaint();
+                return;
+            }
             source.set (param (k, Source), {}, "the generator of the lane: SINE / TRIANGLE / SAW / SQUARE / NOISE / SAMPLE (the character comes from PITCH, AMP and FX)"); show (source);
             struct D { int id; const char* label; const char* tip; bool bip; };
             std::vector<D> d;
@@ -398,7 +428,7 @@ namespace g4::ui
         void resized() override
         {
             int x = 14 + 4 + 10 + nameW() + 12;
-            for (auto* c : { &source, &noiseType, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &root })
+            for (auto* c : { &source, &noiseType, &sync, &div, &syncLane, &ctlCurve, &ctlEnd, &pmode, &key, &pshape, &psync, &root })
                 if (c->isVisible()) { c->setBounds (x, 12, c->preferredWidth(), 26); x += c->getWidth() + 8; }
             if (load.isVisible())
             {
@@ -412,6 +442,14 @@ namespace g4::ui
             const int top = 50, bh = getHeight() - top - 12;
             const int gx = 14 + 4 * 78 + 3 * 4 + 16;
             graph.setBounds (gx, top, getWidth() - 14 - gx, bh);
+            if (ctrl.isVisible())
+            {
+                const int gy2 = top + (bh - (2 * 86 + 4)) / 2;
+                for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (14 + (int) (i % 3) * 82, gy2 + (int) (i / 3) * 90, 78, 86);
+                const int cx = 14 + 3 * 82 + 14;
+                ctrl.setBounds (cx, top, getWidth() - 14 - cx, bh);
+                return;
+            }
             if (chain.isVisible())
             {
                 chain.setBounds (14, top, 620, bh);
@@ -448,7 +486,7 @@ namespace g4::ui
                 g.drawText (sampleText(), smpNameX, 12, 180, 26, Justification::centredLeft, true);
             }
         }
-        void refreshGraph() { graph.repaint(); if (chain.isVisible()) chain.repaint(); }
+        void refreshGraph() { graph.repaint(); if (chain.isVisible()) chain.repaint(); if (ctrl.isVisible()) ctrl.repaint(); }
         void openDist()
         {
             const int k = view.selected; if (k < 0) return;
@@ -457,13 +495,14 @@ namespace g4::ui
         void showTab (int t) { tabs.selected = t; rebind(); }
         void showStage (int st) { chain.stage = st; rebind(); }
     private:
-        std::vector<juce::Component*> pills() { return { &source, &noiseType, &root, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &pol, &track, &rev }; }
+        std::vector<juce::Component*> pills() { return { &source, &noiseType, &root, &sync, &div, &syncLane, &pmode, &key, &pshape, &psync, &ctlCurve, &ctlEnd, &pol, &track, &rev }; }
         View& view;
         EnvGraph graph;
         ChainList chain;
         PillButton distEdit { "EDIT DISTORTION", "DISTORTION|opens the module: 3 stages, 13 types, INPUT / DRIVE / MIX / OUTPUT / SYMMETRY / BIAS, pre / post filters, oversampling, the drawn curve" };
-        Choice source, noiseType, root, sync, div, syncLane, pmode, key, pshape, psync;
+        Choice source, noiseType, root, sync, div, syncLane, pmode, key, pshape, psync, ctlCurve, ctlEnd;
         Toggle pol, track, rev;
+        ControlPanel ctrl;
         PillButton load { "LOAD", "SAMPLE|load a WAV / AIFF / FLAC into this lane (or drop a file on the lane)" };
         Tabs tabs;
         int smpNameX = 0;

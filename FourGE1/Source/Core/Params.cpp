@@ -30,6 +30,8 @@ namespace g4
         const juce::StringArray& osModes()    { static const juce::StringArray a { "OFF", "2x", "4x", "8x" }; return a; }
         const juce::StringArray& satTypes()   { static const juce::StringArray a { "TAPE", "TUBE", "TRANSFORMER", "SOFT" }; return a; }
         const juce::StringArray& spacePos()   { static const juce::StringArray a { "PRE", "POST" }; return a; }
+        const juce::StringArray& ctlCurves()  { static const juce::StringArray a { "LINEAR", "EXPONENTIAL", "LOGARITHMIC", "S-CURVE" }; return a; }
+        const juce::StringArray& ctlEnds()    { static const juce::StringArray a { "HOLD", "RELEASE", "DROP" }; return a; }
         const juce::StringArray& none()       { static const juce::StringArray a; return a; }
     }
 

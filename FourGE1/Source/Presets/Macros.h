@@ -160,7 +160,7 @@ namespace g4::macros
             w.module = f.startsWith ("ds_") ? "DISTORTION " + f.substring (4, 5) : f.startsWith ("peq") ? "EQ" : f.startsWith ("cl_") ? "CLIP"
                      : f.startsWith ("pitch") || f == "tune" || f == "fine" ? "PITCH"
                      : (f == "level" || f == "pan" || f == "attack" || f == "hold" || f == "decay" || f == "sustain" || f == "release") ? "AMP"
-                     : (f == "start" || f == "length" || f.startsWith ("sync")) ? "TIME" : f == "send" ? "SPACE" : f == "width" ? "STEREO" : "SOURCE";
+                     : (f == "start" || f == "length" || f.startsWith ("sync")) ? "TIME" : f == "send" ? "SPACE" : f == "width" ? "STEREO" : f.startsWith ("ctl_") ? "CONTROL" : "SOURCE";
             w.param = nm.fromFirstOccurrenceOf (" ", false, false).fromFirstOccurrenceOf (" ", false, false);
             if (w.module.startsWith ("DISTORTION")) w.param = w.param.fromFirstOccurrenceOf ("Dist ", false, false).fromFirstOccurrenceOf (" ", false, false);
             w.param = w.param.toUpperCase();

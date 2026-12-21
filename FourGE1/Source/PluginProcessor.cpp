@@ -80,7 +80,7 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         const auto m = meta.getMessage();
         const int note = jlimit (0, 127, m.getNoteNumber() - shift);
         if (m.isNoteOn()) { engine.noteOn (note, m.getFloatVelocity()); runner.hit(); }
-        else if (m.isNoteOff()) engine.noteOff (note);
+        else if (m.isNoteOff()) { engine.noteOff (note); runner.noteOff(); }
         else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();
     }
     if (pos < buffer.getNumSamples()) render (pos, buffer.getNumSamples() - pos);

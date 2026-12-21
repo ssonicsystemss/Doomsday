@@ -108,12 +108,25 @@ Nowy 4GE zbudowany od nowa według Twojego planu „4GE — COMPLETE REBUILD PLA
   w prawo → MAX), lista gałek z **MIN / MAX / AMOUNT / CURVE / INV / ON / RESET / X**, **+ ADD PARAMETER**, szukajka.
 - Zasada: ustawienie gałki to punkt startu. Makro na 0 % nic nie zmienia, na 100 % gałka dochodzi do MAX (z INV – do MIN).
   Twoje ustawienie gałki się nie zmienia, więc po zjechaniu makrem na 0 wraca dokładnie to samo.
-- NEW KICK ma gotową mapę (np. GRIT = drive TAIL i CRACK, TAIL = decay + sustain TAILa). SPACE jest pusty, bo 4GE nie ma jeszcze pogłosu.
+- NEW KICK ma gotową mapę (np. GRIT = drive TAIL i CRACK, TAIL = decay + sustain TAILa, SPACE = pogłos + szerokość).
 - Makra mają automatyzację w FL (Macro 1–8) i można je podpiąć pod kontroler (Link to controller). Zmiana nazwy nie psuje automatyzacji.
+
+## RISE – lane'y CONTROL
+- **ADD LANE → CONTROL (RISE)**: lane, który **nie gra**. W swoim oknie czasu narasta od 0 do 100 % i kręci gałkami innych lane'ów
+  (np. drive TAILa, tune, pogłos) – jak makro, tylko samo w rytm.
+- Nowy lane CONTROL od razu = **RISE 1/4 @ 75 %**: przy 150 BPM narasta od 300 do 400 ms (ostatnia 1/16 ćwierćnuty). Zmiana tempa = okno się przesuwa.
+- **SYNC**: FREE (START + LEN w ms), BPM (siatka + SYNC %), NOTE (narasta przez RISE ms, puszczenie klawisza = koniec),
+  LANE (okno innego lane'a – np. cały ogon = „tail sync”).
+- **CURVE** LINEAR / EXPONENTIAL (wolno, potem szybko) / LOGARITHMIC / S-CURVE, **END** po oknie: HOLD (zostaje na górze) /
+  RELEASE (wraca przez REL) / DROP (od razu wraca). **AMOUNT** = jak daleko (też na pasku w wierszu lane'a).
+- **Cele:** w docku **+ ADD TARGET** albo prawy klik na dowolnej gałce → **Assign to control lane** (tam też „+ New control lane”).
+  Każdy cel ma MIN / MAX / AMOUNT / INV / ON. Gałka startuje ze swojego ustawienia i idzie do MAX (z INV do MIN).
+  Gałka z celem ma w prawym górnym rogu znaczek **CTL** (klik = pokaż ten lane).
+- Krzywa lane'a jest narysowana w jego wierszu i nad listą celów.
 
 ## Czego jeszcze nie ma
 - Strony LANE / MASTER / VERSIONS / LIBRARY (później).
-- Wersje, eksport, RISE / lane'y CONTROL.
+- Wersje, eksport.
 
 ## up4date
 Na razie budowany tylko testowo (CI artefakt `4GE-v1-VST3-Windows`). Przy przełączeniu nowy 4GE

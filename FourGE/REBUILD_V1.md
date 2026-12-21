@@ -83,7 +83,7 @@ Owner: „musimy zbudować 4GE od nowa, żeby wszystko było jak należy”. Odp
 3. SOUND ENGINES: 909, BD, SINE, HYBRID, NOISE (+ tonalne: snare +14 st, white noise), SAMPLE, pitch engine.
 4. PROCESSING: łańcuch lane + global. Tu odtwarzamy zaakceptowane brzmienia (HARDCORE OPS 31, GABBER Kick 8, EUPHORIC trzask,
    MILLENNIUM CZ ROOM, RAW CRACK) jako presety lane – A/B z obecnym 4GE.
-5. SYNC: BPM / NOTE / LANE / FREE, RISE (CONTROL LANE), TAIL SYNC, NOTE OFF.
+5. SYNC: BPM / NOTE / LANE / FREE, RISE (CONTROL LANE), TAIL SYNC, NOTE OFF. **RISE + CONTROL LANE done 2026-12-21 (`CONTROL_LANES.md`).**
 6. MACROS + ASSIGNMENT. 7. ~~STYLE~~ – **SKREŚLONE (właściciel 2026-12-20: „nie ma sensu do styli przypisywać”)**: 4GE v1 nie ma stylów ani gatunkowych projektów startowych; kick buduje się z lane'ów, presetów i makr. 8. VERSIONS / SCULPT / MUTATE / VARIATION / HUMANIZE / MORPH.
 9. UI dopieszczone, CPU, stabilność, presety, eksport, testy w FL (długości nut, polifonia, sync) → build testowy → „EVERYBODY SCREAM” → up4date.
 

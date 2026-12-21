@@ -29,6 +29,9 @@ Canvas::Canvas (G4Processor& p)
                               [this, slot] (const FileChooser& fc) { if (fc.getResult().existsAsFile()) loadSampleInto (slot, fc.getResult()); });
     };
     view.addLaneMenu = [this] { addLaneMenu(); };
+    // a knob's menu made a CONTROL lane / its CTL badge shows that lane in the dock
+    Knob::onLanesChanged = [safe = Component::SafePointer<Canvas> (this)] { if (safe != nullptr) safe->structureChanged(); };
+    Knob::onShowLane = [safe = Component::SafePointer<Canvas> (this)] (int k) { if (safe != nullptr) { safe->structureChanged(); safe->view.select (k); } };
     view.saveLanePreset = [this] (int slot)
     {
         chooser = std::make_unique<FileChooser> ("Save lane preset", lanepresets::folder().getChildFile (view.name (slot) + lanepresets::ext()), "*" + lanepresets::ext());
@@ -40,7 +43,7 @@ Canvas::Canvas (G4Processor& p)
     dock.rebind();
     startTimerHz (30);
 }
-Canvas::~Canvas() { stopTimer(); setLookAndFeel (nullptr); }
+Canvas::~Canvas() { stopTimer(); setLookAndFeel (nullptr); Knob::onLanesChanged = nullptr; Knob::onShowLane = nullptr; }
 
 void Canvas::resized()
 {
@@ -185,12 +188,15 @@ void Canvas::addLaneMenu()
     const bool full = view.rows.size() >= (size_t) lane::numSlots;
     for (int i = 0; i < Choices::sources().size(); ++i) m.addItem (10 + i, Choices::sources()[i], ! full);
     m.addSeparator();
+    m.addItem (3, "CONTROL (RISE) - no sound, moves knobs of other lanes", ! full);
+    m.addSeparator();
     m.addSubMenu ("My lane presets", mine, ! full);
     m.addItem (2, "Open the lane preset folder");
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (&lanes).withMousePosition(), [this, files] (int r)
     {
         int k = -1;
         if (r == 2) lanepresets::folder().startAsProcess();
+        else if (r == 3) k = proc.laneAdd (lane::Control, lane::Sine);
         else if (r >= 10 && r < 10 + Choices::sources().size()) k = proc.laneAdd (lane::Audio, r - 10);
         else if (r >= 5000 && r - 5000 < files.size()) k = proc.laneInsertPreset (lanepresets::load (files[r - 5000]));
         if (k >= 0) { structureChanged(); view.select (k); }

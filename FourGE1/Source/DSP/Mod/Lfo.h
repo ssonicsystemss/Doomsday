@@ -7,6 +7,7 @@
 //  to a copy of the parameter frame every 32 host samples (the engine re-reads its settings per call).
 // =====================================================================
 #include "../../Core/Params.h"
+#include "../../Lanes/LaneTiming.h"
 #include <vector>
 #include <array>
 #include <cmath>
@@ -149,16 +150,20 @@ namespace g4::dsp::mod
         std::vector<MacroAssign> macros;          // sorted by target (several on one knob = one sum)
         std::array<bool, numMacros> bipolar {};
         int macroParam0 = -1;                     // P::macro1 (the 8 macro knobs follow it)
-        bool empty() const { return lfos.empty() && macros.empty(); }
-        // the macro offsets of every knob for the given macro values, added to 'out' (normalised; the base = 'base')
-        void applyMacros (const Frame& base, const std::array<float, numMacros>& m, Frame& out, int = 0) const
+        bool empty() const { return lfos.empty() && macros.empty() && ctrls.empty(); }
+        // CONTROL lanes (RISE): the same kind of assignment, 'macro' = the control lane's slot, curve = linear (the lane has its CURVE)
+        std::vector<MacroAssign> ctrls;           // sorted by target
+        std::vector<int> ctrlSlots;               // the control lanes that move something
+        // the offsets of every knob for the source values v (macro values / control lane values), added to 'out' (normalised; base = 'base')
+        template <size_t N>
+        static void applyAssigns (const std::vector<MacroAssign>& list, const Frame& base, const std::array<float, N>& v, const bool* bip, Frame& out)
         {
-            for (size_t i = 0; i < macros.size();)
+            for (size_t i = 0; i < list.size();)
             {
-                const auto& a0 = macros[i];
+                const auto& a0 = list[i];
                 const float nb = a0.range.convertTo0to1 (std::clamp (base[a0.target], a0.range.start, a0.range.end));
                 float sum = 0.f; size_t j = i;
-                for (; j < macros.size() && macros[j].target == a0.target; ++j) sum += macros[j].offset (m[(size_t) macros[j].macro], bipolar[(size_t) macros[j].macro], nb);
+                for (; j < list.size() && list[j].target == a0.target; ++j) sum += list[j].offset (v[(size_t) list[j].macro], bip != nullptr && bip[list[j].macro], nb);
                 if (sum != 0.f)
                 {
                     const float cur = a0.range.convertTo0to1 (std::clamp (out[a0.target], a0.range.start, a0.range.end));
@@ -167,7 +172,31 @@ namespace g4::dsp::mod
                 i = j;
             }
         }
+        void applyMacros (const Frame& base, const std::array<float, numMacros>& m, Frame& out, int = 0) const { applyAssigns (macros, base, m, bipolar.data(), out); }
     };
+
+    // the value 0..1 of a CONTROL lane at tMs after the kick (0 before its START; rises along CURVE to 1 at its END; then HOLD / RELEASE / DROP)
+    //  FREE / BPM / LANE: the rise fills the window. NOTE: the rise takes LENGTH ms, the note-off is the END (open while the key is down).
+    inline float controlValue (const Frame& f, int slot, float tMs, float beatMs, float noteOffMs)
+    {
+        using namespace lane;
+        if (f.idx (param (slot, FKind)) != Control || ! f.on (param (slot, Enable)) || f.on (param (slot, Mute))) return 0.f;
+        const auto w = timing::window (f, slot, beatMs, noteOffMs);
+        if (tMs < w.startMs) return 0.f;
+        const bool noteLike = w.openEnd || timing::window (f, slot, beatMs, -1.f).openEnd;
+        const float riseMs = std::max (1.f, noteLike ? f[param (slot, Length)] : w.endMs - w.startMs);
+        const int curve = f.idx (ctl (slot, CtlCurve));
+        auto rise = [&] (float t) { return macroCurve (curve, (t - w.startMs) / riseMs); };
+        const float amt = std::clamp (f[ctl (slot, CtlAmount)], 0.f, 1.f);
+        if (w.openEnd || tMs < w.endMs) return amt * rise (tMs);
+        const float atEnd = rise (w.endMs);
+        switch (f.idx (ctl (slot, CtlEnd)))
+        {
+            case EndRelease: return amt * atEnd * std::max (0.f, 1.f - (tMs - w.endMs) / std::max (1.f, f[param (slot, Release)]));
+            case EndDrop:    return 0.f;
+            default:         return amt * atEnd;
+        }
+    }
 
     // applies a ModSet to the parameter frame in 32-sample steps around the engine's process() calls. The steps sit on a fixed
     // 32-sample grid that restarts at every kick, and a step's values are kept until the next grid point (also across host
@@ -181,7 +210,10 @@ namespace g4::dsp::mod
         bool valid = false;
         std::array<float, numMacros> msm {};     // the smoothed macro values (one-pole per 32-sample grid point, ~15 ms: no zipper)
         bool msmInit = false;
-        void hit() { sinceHit = 0.0; count = 0; valid = false; }
+        double noteOffAt = -1.0;                 // seconds after the kick when its key was released (-1 = still down)
+        std::array<float, lane::numSlots> cv {}; // the CONTROL lanes' values now
+        void hit() { sinceHit = 0.0; count = 0; valid = false; noteOffAt = -1.0; }
+        void noteOff() { if (noteOffAt < 0.0) { noteOffAt = sinceHit; valid = false; } }
         // process (const Frame&, int start, int n) - the engine call; beats0 = the host beat at sample 'start' (haveBeats false = none)
         template <typename Fn>
         void run (const Frame& base, const ModSet* ms, double fs, double bpm, double beats0, bool haveBeats, int start, int n, Fn&& process)
@@ -219,6 +251,14 @@ namespace g4::dsp::mod
                         }
                         msmInit = true;
                         ms->applyMacros (base, msm, mf, 0);
+                    }
+                    if (! ms->ctrls.empty())
+                    {
+                        // the CONTROL lanes read the (modulated) frame: a macro / LFO can move a lane's AMOUNT or START
+                        const float beatMs = (float) (60000.0 / std::max (20.0, bpm)), tMs = (float) (sinceHit * 1000.0);
+                        const float offMs = noteOffAt < 0.0 ? -1.f : (float) (noteOffAt * 1000.0);
+                        for (int k : ms->ctrlSlots) cv[(size_t) k] = controlValue (mf, k, tMs, beatMs, offMs);
+                        ModSet::applyAssigns (ms->ctrls, base, cv, nullptr, mf);
                     }
                     valid = true;
                 }

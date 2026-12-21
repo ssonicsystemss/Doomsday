@@ -46,7 +46,7 @@ namespace g4::preview
         {
             int n = std::min (512, total - pos);
             if (pos < offAt && pos + n > offAt) n = offAt - pos;
-            if (pos == offAt) e.noteOff (note);
+            if (pos == offAt) { e.noteOff (note); runner.noteOff(); }
             runner.run (f, mods.get(), fs, f[P::tempoLocal], 0.0, false, 0, n, [&] (const Frame& mf, int s, int len) { e.process (mf, buf, s, len); });
             for (int i = 0; i < n; ++i)
             {

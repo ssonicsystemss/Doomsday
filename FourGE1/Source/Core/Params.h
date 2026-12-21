@@ -42,6 +42,8 @@ namespace g4
         const juce::StringArray& osModes();       // OFF / 2x / 4x / 8x
         const juce::StringArray& satTypes();      // TAPE / TUBE / TRANSFORMER / SOFT
         const juce::StringArray& spacePos();      // PRE / POST
+        const juce::StringArray& ctlCurves();     // LINEAR / EXPONENTIAL / LOGARITHMIC / S-CURVE (CONTROL lane rise)
+        const juce::StringArray& ctlEnds();       // HOLD / RELEASE / DROP (CONTROL lane after its END)
         const juce::StringArray& none();
     }
     inline constexpr int noteBase = 12;           // notes() index 0 = MIDI 12 (C0)
@@ -80,7 +82,11 @@ namespace g4
     G4_LSP (F, B, C, 1)  G4_LSP (F, B, C, 2)  G4_LSP (F, B, C, 3)  G4_LSP (F, B, C, 4)  G4_LSP (F, B, C, 5)  G4_LSP (F, B, C, 6)  G4_LSP (F, B, C, 7)  G4_LSP (F, B, C, 8) \
     G4_LSP (F, B, C, 9)  G4_LSP (F, B, C, 10) G4_LSP (F, B, C, 11) G4_LSP (F, B, C, 12) G4_LSP (F, B, C, 13) G4_LSP (F, B, C, 14) G4_LSP (F, B, C, 15) G4_LSP (F, B, C, 16) \
     G4_LSP (F, B, C, 17) G4_LSP (F, B, C, 18) G4_LSP (F, B, C, 19) G4_LSP (F, B, C, 20) G4_LSP (F, B, C, 21) G4_LSP (F, B, C, 22) G4_LSP (F, B, C, 23) G4_LSP (F, B, C, 24) \
-    G4_LSP (F, B, C, 25) G4_LSP (F, B, C, 26) G4_LSP (F, B, C, 27) G4_LSP (F, B, C, 28) G4_LSP (F, B, C, 29) G4_LSP (F, B, C, 30) G4_LSP (F, B, C, 31) G4_LSP (F, B, C, 32)
+    G4_LSP (F, B, C, 25) G4_LSP (F, B, C, 26) G4_LSP (F, B, C, 27) G4_LSP (F, B, C, 28) G4_LSP (F, B, C, 29) G4_LSP (F, B, C, 30) G4_LSP (F, B, C, 31) G4_LSP (F, B, C, 32) \
+    G4_LCTL (F, B, C, 1)  G4_LCTL (F, B, C, 2)  G4_LCTL (F, B, C, 3)  G4_LCTL (F, B, C, 4)  G4_LCTL (F, B, C, 5)  G4_LCTL (F, B, C, 6)  G4_LCTL (F, B, C, 7)  G4_LCTL (F, B, C, 8) \
+    G4_LCTL (F, B, C, 9)  G4_LCTL (F, B, C, 10) G4_LCTL (F, B, C, 11) G4_LCTL (F, B, C, 12) G4_LCTL (F, B, C, 13) G4_LCTL (F, B, C, 14) G4_LCTL (F, B, C, 15) G4_LCTL (F, B, C, 16) \
+    G4_LCTL (F, B, C, 17) G4_LCTL (F, B, C, 18) G4_LCTL (F, B, C, 19) G4_LCTL (F, B, C, 20) G4_LCTL (F, B, C, 21) G4_LCTL (F, B, C, 22) G4_LCTL (F, B, C, 23) G4_LCTL (F, B, C, 24) \
+    G4_LCTL (F, B, C, 25) G4_LCTL (F, B, C, 26) G4_LCTL (F, B, C, 27) G4_LCTL (F, B, C, 28) G4_LCTL (F, B, C, 29) G4_LCTL (F, B, C, 30) G4_LCTL (F, B, C, 31) G4_LCTL (F, B, C, 32)
     // ---- APPEND NEW PARAMETERS BELOW - never insert above
 
     // SATURATION (KICK PROCESSING 3, 2026-12-20): TAPE / TUBE / TRANSFORMER / SOFT (SOFT = the old one-knob saturation; kp_sat is
@@ -108,6 +114,14 @@ namespace g4
 #define G4_LSP(F, B, C, n) \
     F (l##n##Send,  "l" #n "_send",  "Lane " #n " Reverb Send", Unit::Pct, 0.f, 1.f, 1.f, 0.f, FMod | FSmooth) \
     F (l##n##Width, "l" #n "_width", "Lane " #n " Width",       Unit::Pct, 0.f, 1.f, 0.f, 0.f, FMod | FSmooth)
+
+    // CONTROL LANE / RISE (spec V2 4 + 13, 2026-12-20): a lane of kind CONTROL makes no sound - inside its time window (START / LENGTH /
+    // SYNC: FREE, BPM grid "1/4 @ 75 %", NOTE, LANE = another lane's length) it rises 0 -> 1 along CURVE and moves its assigned knobs
+    // (state child CTRLS, Presets/Controls.h) towards their MIN / MAX by AMOUNT; after the END: HOLD / RELEASE (the lane's RELEASE) / DROP.
+#define G4_LCTL(F, B, C, n) \
+    C (l##n##CtlCurve,  "l" #n "_ctl_curve",  "Lane " #n " Control Curve",  ctlCurves, 0, FNone) \
+    C (l##n##CtlEnd,    "l" #n "_ctl_end",    "Lane " #n " Control End",    ctlEnds, 0, FNone) \
+    F (l##n##CtlAmount, "l" #n "_ctl_amount", "Lane " #n " Control Amount", Unit::Pct, 0.f, 1.f, 1.f, 0.f, FMod)
 
     // MACRO SYSTEM (owner spec FourGE/MACRO_SYSTEM.md, 2026-12-20): 8 macro knobs, 0..1 (host automation, MIDI link in FL). Their names,
     // BIPOLAR mode and assignments live in the state child MACROS (Presets/Macros.h) - renaming never touches these IDs.
@@ -358,7 +372,13 @@ namespace g4
         inline constexpr int spStride = P::l2Send - P::l1Send;
         static_assert (spStride == NumSpFields, "the SpField enum must match G4_LSP");
         inline int sp (int slot, int field) { return P::l1Send + slot * spStride + field; }
-        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields + NumLxFields + dsStride + NumSpFields;
+        // CONTROL lane (RISE)
+        enum CtlField : int { CtlCurve = 0, CtlEnd, CtlAmount, NumCtlFields };
+        inline constexpr int ctlStride = P::l2CtlCurve - P::l1CtlCurve;
+        static_assert (ctlStride == NumCtlFields, "the CtlField enum must match G4_LCTL");
+        inline int ctl (int slot, int field) { return P::l1CtlCurve + slot * ctlStride + field; }
+        enum CtlEndValue : int { EndHold = 0, EndRelease, EndDrop };
+        inline constexpr int numAll = NumFields + NumSrcFields + NumProcFields + NumLxFields + dsStride + NumSpFields + NumCtlFields;
         inline int paramAt (int slot, int i)
         {
             if (i < NumFields) return param (slot, i);
@@ -367,7 +387,8 @@ namespace g4
             if (i < NumFields + NumSrcFields + NumProcFields + NumLxFields) return lx (slot, i - NumFields - NumSrcFields - NumProcFields);
             const int j = i - NumFields - NumSrcFields - NumProcFields - NumLxFields;
             if (j < dsStride) return P::l1DsOs + slot * dsStride + j;
-            return sp (slot, j - dsStride);
+            if (j < dsStride + NumSpFields) return sp (slot, j - dsStride);
+            return ctl (slot, j - dsStride - NumSpFields);
         }
         enum DistValue : int { DSoft = 0, DHard, DSat, DShape, DDrive };
         enum KindValue : int { Empty = 0, Audio, Control };

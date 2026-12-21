@@ -63,6 +63,7 @@ namespace g4::ui
             g.drawText (formatValue (def (id), real()), Rectangle<float> (0.f, (float) knobSize + 1.f, b.getWidth(), 15.f), Justification::centred, false);
             g.setFont (ba (10.f)); g.setColour (C::dim);
             g.drawText (label, Rectangle<float> (0.f, (float) knobSize + 15.f, b.getWidth(), 13.f), Justification::centred, false);
+            paintCtrl (g);
             const int n = mods::count (proc.apvts, id);
             const auto ma = macros::forTarget (proc.apvts, id);
             if (n > 0)
@@ -96,6 +97,26 @@ namespace g4::ui
                 }
             }
         }
+        // CONTROL lanes that move this knob: a small badge at the knob's top right in the (first) control lane's colour
+        std::vector<juce::ValueTree> ctrlRows() const
+        {
+            std::vector<juce::ValueTree> r;
+            for (auto& a : controls::forTarget (proc.apvts, id)) if (controls::isControl (proc.apvts, (int) a.getProperty ("lane", -1))) r.push_back (a);
+            return r;
+        }
+        juce::Rectangle<float> ctrlTag() const { return { getWidth() * 0.5f + knobSize * 0.5f - 8.f, 0.f, 24.f, 11.f }; }
+        void paintCtrl (juce::Graphics& g)
+        {
+            const auto rows = ctrlRows();
+            if (rows.empty()) return;
+            const int k = (int) rows.front().getProperty ("lane", 0);
+            const auto c = patch::colour (proc.apvts, k) != 0 ? juce::Colour (patch::colour (proc.apvts, k)) : palette (k);
+            const auto t = ctrlTag();
+            g.setColour (C::ground); g.fillRoundedRectangle (t, 3.f);
+            g.setColour (c.withAlpha (isMouseOver() ? 0.4f : 0.25f)); g.fillRoundedRectangle (t, 3.f);
+            g.setFont (mi (6.5f)); g.setColour (c);
+            g.drawText (rows.size() > 1 ? "CTL" + juce::String ((int) rows.size()) : juce::String ("CTL"), t, juce::Justification::centred, false);
+        }
         // the tags under the name: LFO (blue) and MACRO (amber); side by side when both are there
         bool hasLfo() const { return mods::count (proc.apvts, id) > 0; }
         bool hasMacro() const { return ! macros::forTarget (proc.apvts, id).empty(); }
@@ -104,6 +125,15 @@ namespace g4::ui
         juce::Rectangle<float> macroTag() const { return juce::Rectangle<float> (hasLfo() ? 38.f : 44.f, 12.f).withCentre ({ getWidth() * 0.5f + (hasLfo() ? 20.f : 0.f), (float) knobSize + 35.f }); }
         juce::String getTooltip() override
         {
+            if (id >= 0 && ctrlTag().expanded (2.f).contains (getMouseXYRelative().toFloat()))
+                if (const auto rows = ctrlRows(); ! rows.empty())
+                {
+                    juce::StringArray l;
+                    for (auto& a : rows)
+                        l.add (patch::name (proc.apvts, (int) a.getProperty ("lane", 0)) + ": " + formatValue (def (id), (float) a.getProperty ((bool) a.getProperty ("invert", false) ? "min" : "max", 0.f))
+                               + ", " + juce::String (juce::roundToInt ((float) a.getProperty ("amount", 1.f) * 100.f)) + " %" + ((bool) a.getProperty ("on", true) ? "" : " (OFF)"));
+                    return "CONTROL LANES|" + l.joinIntoString ("  /  ") + "  - the lane rises in its window and moves this knob there";
+                }
             if (id >= 0 && hasMacro() && macroTag().expanded (2.f).contains (getMouseXYRelative().toFloat()))
             {
                 juce::StringArray l;
@@ -142,6 +172,17 @@ namespace g4::ui
                 }
                 m.addSubMenu ("Assign to macro", as);
                 if (hasMacro()) m.addItem (2, "Open macro editor...");
+                // CONTROL lanes (RISE): ticked = remove; "new" = a RISE lane (1/4 @ 75 %) that moves this knob
+                juce::PopupMenu cs;
+                for (int k : controls::controlLanes (proc.apvts))
+                {
+                    if (! controls::assignable (k, id)) continue;
+                    const bool has = controls::find (proc.apvts, k, id).isValid();
+                    cs.addItem (200 + k, patch::name (proc.apvts, k) + (has ? "   (click = remove)" : ""), true, has);
+                }
+                if (cs.getNumItems() > 0) cs.addSeparator();
+                cs.addItem (4, "+ New control lane (RISE 1/4 @ 75 %)", patch::firstFree (proc.apvts) >= 0);
+                m.addSubMenu ("Assign to control lane", cs);
             }
             if (id >= P::macro1 && id <= P::macro8) m.addItem (3, "Edit this macro...");
             if (m.getNumItems() == 0) return;
@@ -153,6 +194,18 @@ namespace g4::ui
                 if (r == 1) k.openLfo();
                 else if (r == 2) k.openMacros ((int) macros::forTarget (k.proc.apvts, k.id).front().getProperty ("macro", 0));
                 else if (r == 3) k.openMacros (k.id - P::macro1);
+                else if (r == 4)
+                {
+                    const int slot = k.proc.laneAdd (lane::Control, lane::Sine);
+                    if (slot >= 0) { k.proc.ctrlAssign (slot, k.id); if (onLanesChanged) onLanesChanged(); }
+                    k.repaint();
+                }
+                else if (r >= 200)
+                {
+                    if (auto a = controls::find (k.proc.apvts, r - 200, k.id); a.isValid()) k.proc.ctrlUnassign (a);
+                    else k.proc.ctrlAssign (r - 200, k.id);
+                    k.repaint();
+                }
                 else if (r >= 100)
                 {
                     if (auto a = macros::find (k.proc.apvts, r - 100, k.id); a.isValid()) k.proc.macroUnassign (a);
@@ -167,6 +220,7 @@ namespace g4::ui
             if (id < 0) return;
             if (e.mods.isPopupMenu()) { contextMenu(); return; }
             if (hasLfo() && lfoTag().expanded (2.f).contains (e.position)) { openLfo(); return; }
+            if (! ctrlRows().empty() && ctrlTag().expanded (2.f).contains (e.position)) { if (onShowLane) onShowLane ((int) ctrlRows().front().getProperty ("lane", 0)); return; }
             if (hasMacro() && macroTag().expanded (2.f).contains (e.position)) { openMacros ((int) macros::forTarget (proc.apvts, id).front().getProperty ("macro", 0)); return; }
             dragging = true; startN = norm(); fine = e.mods.isShiftDown(); dragY0 = 0; begin();
         }
@@ -187,6 +241,9 @@ namespace g4::ui
             begin(); setNorm (norm() + (w.deltaY > 0 ? 1.f : -1.f) * (e.mods.isShiftDown() ? 0.002f : 0.01f)); end();
         }
         int knobSize;
+        // the editor's hooks (one KICK screen): a new lane appeared / show this lane in the dock
+        static inline std::function<void()> onLanesChanged;
+        static inline std::function<void (int)> onShowLane;
     private:
         juce::String label; juce::Colour colour { C::red }; bool bipolar = false, fine = false, dragging = false; float startN = 0.f; int dragY0 = 0;
     };

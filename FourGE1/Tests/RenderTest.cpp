@@ -151,6 +151,15 @@ int main (int argc, char** argv)
             G4Processor c; c.newKick(); c.setP ("macro_8", 1.f); save ("00l_SPACE_POST", c);
             G4Processor d; d.newKick(); d.setP ("macro_8", 1.f); d.setP ("sp_pos", 0.f); d.setP ("kp_d_on", 1.f); d.setP ("kd_s1_drive", 14.f); save ("00m_SPACE_PRE_DIST", d);
         }
+        {   // CONTROL lanes: RISE 1/4 @ 75 % (300 .. 400 ms at 150 BPM) on TAIL's DRIVE; a LANE-synced EXP rise of TAIL's TUNE over the whole tail
+            G4Processor a; a.newKick(); { const auto o = patch::ordered (a.apvts); const int c = a.laneAdd (lane::Control, lane::Sine);
+                                          a.ctrlAssign (c, dist::stage (o[2], 0, dist::SDrive)).setProperty ("max", 30.f, nullptr); a.setP (def (dist::stage (o[2], 0, dist::SOn)).id, 1.f); }
+            save ("00n_RISE_TAIL_DRIVE", a);
+            G4Processor b; b.newKick(); { const auto o = patch::ordered (b.apvts); const int c = b.laneAdd (lane::Control, lane::Sine);
+                                          b.setP (lid (c, "sync"), (float) lane::LaneSync); b.setP (lid (c, "sync_lane"), (float) o[2]); b.setP (lid (c, "ctl_curve"), 1.f);
+                                          b.ctrlAssign (c, lane::src (o[2], lane::Tune)).setProperty ("max", 7.f, nullptr); }
+            save ("00o_RISE_TAIL_TUNE_SYNC", b);
+        }
         const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };
         for (int i = 0; i < 5; ++i)
@@ -1181,6 +1190,101 @@ int main (int argc, char** argv)
         check (n >= 150 && extra < 0.05, "MACRO: 8 macros x many knobs cost almost nothing", String (n) + " assignments, extra " + String (extra * 100.0, 1) + " % of real time");
     }
 
+    // ---- CONTROL LANES / RISE (FourGE/CONTROL_LANES.md): a silent lane that rises in its window and moves knobs of other lanes
+    {
+        // the tune lane: own +12 st (110 Hz); a RISE lane moves its TUNE to +24 st (220 Hz)
+        auto riseKick = [&] (G4Processor& q, float bpm = 150.f) { q.setP ("tempo_local", bpm); const int k = tuneLane (q); q.setP (lid (k, "length"), 900.f); return k; };
+        auto addCtl = [&] (G4Processor& q, int target) { const int c = q.laneAdd (lane::Control, lane::Sine); auto a = q.ctrlAssign (c, mods::indexOf (lid (target, "tune"))); a.setProperty ("min", 0.f, nullptr); a.setProperty ("max", 24.f, nullptr); return c; };
+        auto near = [] (double a, double b, double tol = 0.03) { return std::abs (a / b - 1.0) < tol; };
+        {
+            // FREE 100 .. 200 ms, LINEAR: 110 Hz before, rising inside, 220 Hz after (HOLD); a control lane alone is silent
+            G4Processor q; const int k = riseKick (q); const int c = addCtl (q, k);
+            q.setP (lid (c, "sync"), 0.f); q.setP (lid (c, "start"), 100.f); q.setP (lid (c, "length"), 100.f);
+            const auto r = render (q, hit, 0.5);
+            const double before = pitchAt (r, 30, 60), mid = pitchAt (r, 135, 30), after = pitchAt (r, 250, 150);
+            G4Processor solo; solo.setP ("tempo_local", 150.f); const int c2 = solo.laneAdd (lane::Control, lane::Sine); juce::ignoreUnused (c2);
+            const double silent = rms (render (solo, hit, 0.5), 0, 500);
+            check (near (before, 110.0) && mid > 125.0 && mid < 200.0 && near (after, 220.0) && silent < 1.0e-6,
+                   "CONTROL: FREE window - the knob's own value before START, a rise inside, MAX after (HOLD); the control lane makes no sound",
+                   String (before, 1) + " -> " + String (mid, 1) + " -> " + String (after, 1) + " Hz, alone rms " + String (silent, 7));
+        }
+        {
+            // the default RISE = 1/4 @ 75 %: 300 .. 400 ms at 150 BPM, 375 .. 500 ms at 120 BPM (follows the tempo)
+            G4Processor a; { const int k = riseKick (a, 150.f); addCtl (a, k); }
+            G4Processor b; { const int k = riseKick (b, 120.f); addCtl (b, k); }
+            const auto ra = render (a, hit, 0.7), rb = render (b, hit, 0.7);
+            const double a1 = pitchAt (ra, 200, 90), a2 = pitchAt (ra, 420, 150), b2 = pitchAt (rb, 420, 60), b3 = pitchAt (rb, 520, 150);
+            check (near (a1, 110.0) && near (a2, 220.0) && b2 < 200.0 && b2 > 115.0 && near (b3, 220.0),
+                   "CONTROL: RISE 1/4 @ 75 % on the BPM grid (300 .. 400 ms at 150 BPM, later at 120 BPM)",
+                   "150: " + String (a1, 1) + " / " + String (a2, 1) + " Hz, 120: " + String (b2, 1) + " / " + String (b3, 1) + " Hz");
+        }
+        {
+            // END: DROP = back at once, RELEASE = falls back over RELEASE; CURVE EXP rises later than LOG
+            auto endWith = [&] (int end, float rel = 100.f) { G4Processor q; const int k = riseKick (q); const int c = addCtl (q, k); q.setP (lid (c, "ctl_end"), (float) end); q.setP (lid (c, "release"), rel); return render (q, hit, 0.8); };
+            const auto rd = endWith (lane::EndDrop), rr = endWith (lane::EndRelease, 200.f);
+            const double drop = pitchAt (rd, 450, 150), relMid = pitchAt (rr, 470, 50), relEnd = pitchAt (rr, 650, 120);
+            auto curveAt = [&] (int curve) { G4Processor q; const int k = riseKick (q); const int c = addCtl (q, k); q.setP (lid (c, "ctl_curve"), (float) curve); return pitchAt (render (q, hit, 0.5), 340, 25); };
+            const double ex = curveAt (1), lg = curveAt (2);
+            check (near (drop, 110.0) && relMid > 125.0 && relMid < 205.0 && near (relEnd, 110.0) && lg > ex * 1.15,
+                   "CONTROL: END DROP / RELEASE, CURVE (EXP rises late, LOG early)",
+                   "drop " + String (drop, 1) + ", release " + String (relMid, 1) + " -> " + String (relEnd, 1) + " Hz, at 340 ms exp " + String (ex, 1) + " log " + String (lg, 1));
+        }
+        {
+            // NOTE: rises over LENGTH from START, the note-off is the END (DROP -> back); LANE: the window of another lane (TAIL SYNC)
+            const Events held { { 0, MidiMessage::noteOn (1, 57, 1.f) }, { (int) (0.3 * SR), MidiMessage::noteOff (1, 57) } };
+            G4Processor q; const int k = riseKick (q); const int c = addCtl (q, k);
+            q.setP (lid (c, "sync"), (float) lane::Note); q.setP (lid (c, "start"), 0.f); q.setP (lid (c, "length"), 80.f); q.setP (lid (c, "ctl_end"), (float) lane::EndDrop);
+            const auto r = render (q, held, 0.6);
+            const double up = pitchAt (r, 120, 150), down = pitchAt (r, 380, 150);
+            G4Processor l; const int lk = riseKick (l); const int lc = addCtl (l, lk);
+            const int tail = l.laneAdd (lane::Audio, lane::Sine); l.setP (lid (tail, "level"), -60.f); l.setP (lid (tail, "start"), 50.f); l.setP (lid (tail, "length"), 150.f);
+            l.setP (lid (lc, "sync"), (float) lane::LaneSync); l.setP (lid (lc, "sync_lane"), (float) tail);
+            const auto rl = render (l, hit, 0.5);
+            const double l0 = pitchAt (rl, 0, 45), l1 = pitchAt (rl, 230, 150);
+            check (near (up, 220.0) && near (down, 110.0) && near (l0, 110.0, 0.05) && near (l1, 220.0),
+                   "CONTROL: NOTE (rise, note-off = END) and LANE sync (follows another lane's window)",
+                   "note " + String (up, 1) + " / after off " + String (down, 1) + " Hz, lane " + String (l0, 1) + " -> " + String (l1, 1) + " Hz");
+        }
+        {
+            // AMOUNT 0 / lane OFF / MUTE / target OFF = the plain kick; AMOUNT 50 % = half way; same with any host block size
+            G4Processor none; riseKick (none); const auto rn = render (none, hit, 0.6);
+            auto variant = [&] (int what) { G4Processor q; const int k = riseKick (q); const int c = addCtl (q, k);
+                                            if (what == 0) q.setP (lid (c, "ctl_amount"), 0.f); if (what == 1) q.setP (lid (c, "enable"), 0.f); if (what == 2) q.setP (lid (c, "mute"), 1.f);
+                                            if (what == 3) controls::assigns (q.apvts, c)[0].setProperty ("on", false, nullptr); if (what == 4) q.setP (lid (c, "ctl_amount"), 0.5f);
+                                            return render (q, hit, 0.6); };
+            double worst = -400.0; for (int w = 0; w < 4; ++w) worst = std::max (worst, diffDb (rn, variant (w)));
+            const double half = pitchAt (variant (4), 420, 150);
+            G4Processor a; { const int k = riseKick (a); addCtl (a, k); }
+            G4Processor b; { const int k = riseKick (b); addCtl (b, k); }
+            const double blk = diffDb (render (a, hit, 0.6, 512), render (b, hit, 0.6, 64));
+            check (worst < -100.0 && near (half, 155.56) && blk < -100.0,
+                   "CONTROL: AMOUNT 0 / lane OFF / MUTE / target OFF = nothing, AMOUNT 50 % = half way, any block size",
+                   "off " + String (worst, 0) + " dB, half " + String (half, 1) + " Hz, block " + String (blk, 0) + " dB");
+        }
+        {
+            // saved in the project, undo, duplicate / delete lane takes the targets along, missing target ignored, own knobs / switches refused
+            G4Processor q; const int k = riseKick (q); const int c = addCtl (q, k);
+            MemoryBlock mb; q.getStateInformation (mb);
+            G4Processor r; r.setStateInformation (mb.getData(), (int) mb.getSize());
+            const bool saved = controls::assigns (r.apvts, c).size() == 1 && diffDb (render (q, hit, 0.6), render (r, hit, 0.6)) < -100.0;
+            q.ctrlAssign (c, mods::indexOf (lid (k, "decay"))); q.undo.undo();
+            const bool undone = controls::assigns (q.apvts, c).size() == 1;
+            const int d = q.laneDuplicate (c);
+            const bool dup = d >= 0 && controls::assigns (q.apvts, d).size() == 1;
+            const int dk = q.laneDuplicate (k);
+            const bool dupT = dk >= 0 && controls::forTarget (q.apvts, mods::indexOf (lid (dk, "tune"))).size() == 2;
+            q.laneRemove (d);
+            const bool gone = controls::assigns (q.apvts, d).empty() && controls::forTarget (q.apvts, mods::indexOf (lid (dk, "tune"))).size() == 1;
+            auto bad = macros::makeAssign (q.apvts, 0, P::masterGain); bad.setProperty ("lane", c, nullptr); bad.setProperty ("target", "no_such_knob", nullptr); controls::tree (q.apvts, nullptr, true).appendChild (bad, nullptr);
+            const bool missing = q.mods.audio() != nullptr && (int) q.mods.audio()->ctrls.size() == (int) controls::assigns (q.apvts).size() - 1;
+            const bool refused = ! q.ctrlAssign (c, mods::indexOf (lid (c, "start"))).isValid() && ! q.ctrlAssign (c, mods::indexOf (lid (k, "source"))).isValid()
+                              && ! q.ctrlAssign (k, mods::indexOf (lid (c, "start"))).isValid();
+            check (saved && undone && dup && dupT && gone && missing && refused,
+                   "CONTROL: saved, undo, duplicate / delete lane (as source and target), missing target ignored, own knobs / switches / audio lanes refused",
+                   String ((int) saved) + String ((int) undone) + String ((int) dup) + String ((int) dupT) + String ((int) gone) + String ((int) missing) + String ((int) refused));
+        }
+    }
+
     // ---- state: save / load keeps the lanes (parameters + names + order + keyboard)
     {
         G4Processor p; const int a = p.laneAdd (lane::Audio, lane::Sine, "SUB"); p.setP (lid (a, "level"), -6.f); p.laneAdd (lane::Audio, lane::Sine, "TAIL"); p.laneMove (1, 0);
@@ -1244,6 +1348,19 @@ int main (int argc, char** argv)
                 auto im3 = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
                 FileOutputStream o3 (outDir.getChildFile ("gui_amp_macro.png")); o3.setPosition (0); o3.truncate(); PNGImageFormat().writeImageToStream (im3, o3);
                 p.setP ("macro_3", 0.f);
+            }
+            {   // a CONTROL lane (RISE 1/4 @ 75 %) moving TAIL's DIST DRIVE + PUNCH TUNE: the lane row, the dock panel, the CTL badges (gui_control.png)
+                const auto o = patch::ordered (p.apvts);
+                const int c = p.laneAdd (lane::Control, lane::Sine);
+                auto a = p.ctrlAssign (c, dist::stage (o[2], 0, dist::SDrive)); a.setProperty ("max", 30.f, nullptr);
+                auto b = p.ctrlAssign (c, lane::src (o[1], lane::Tune)); b.setProperty ("max", 7.f, nullptr);
+                p.ctrlAssign (c, P::spMix).setProperty ("max", 0.4f, nullptr);
+                ed->canvas.lanesChanged(); ed->canvas.selectLane (c);
+                for (int t = 0; t < 40; ++t) { ed->canvas.pump(); Thread::sleep (25); }
+                auto imc = e->createComponentSnapshot (e->getLocalBounds(), true, 2.f);
+                FileOutputStream oc (outDir.getChildFile ("gui_control.png")); oc.setPosition (0); oc.truncate(); PNGImageFormat().writeImageToStream (imc, oc);
+                p.laneRemove (c); ed->canvas.lanesChanged();
+                ed->canvas.selectLane (patch::ordered (p.apvts)[2]);
             }
             {   // the FX tab with a few stages on
                 const int k = patch::ordered (p.apvts)[1];

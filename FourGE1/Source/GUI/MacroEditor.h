@@ -314,24 +314,40 @@ namespace g4::ui
         }
         void addMenu()
         {
+            const int m = sel;
+            auto menu = paramMenu (proc.apvts, [] (int id) { return offered (id); }, [this, m] (int id) { return macros::find (proc.apvts, m, id).isValid(); });
+            juce::Component::SafePointer<MacroEditor> safe (this);
+            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addPill), [safe] (int r)
+            {
+                if (safe == nullptr || r <= 0) return;
+                safe->proc.macroAssign (safe->sel, r - 1);
+            });
+        }
+    public:
+        // the menu of knobs (lanes in order -> modules, then KICK PROCESSING and MASTER); item id = param index + 1, ticked = 'has'
+        static juce::PopupMenu paramMenu (juce::AudioProcessorValueTreeState& s, std::function<bool (int)> ok, std::function<bool (int)> has, int skipSlot = -1)
+        {
             juce::PopupMenu menu;
-            auto& s = proc.apvts;
             auto addItems = [&] (juce::PopupMenu& into, const std::vector<int>& ids)
             {
                 std::map<juce::String, juce::PopupMenu> groups; juce::StringArray order;
                 for (int id : ids)
                 {
-                    if (! offered (id)) continue;
+                    if (! ok (id)) continue;
                     const auto w = macros::describe (s, id);
                     if (! order.contains (w.module)) order.add (w.module);
-                    const bool has = macros::find (s, sel, id).isValid();
-                    groups[w.module].addItem (id + 1, w.param, ! has, has);
+                    const bool h = has (id);
+                    groups[w.module].addItem (id + 1, w.param, ! h, h);
                 }
                 for (auto& g : order) into.addSubMenu (g, groups[g]);
             };
             for (int k : patch::ordered (s))
             {
-                std::vector<int> ids; for (int i = 0; i < lane::numAll; ++i) ids.push_back (lane::paramAt (k, i));
+                if (k == skipSlot) continue;
+                std::vector<int> ids;
+                if (patch::kindOf (s, k) == lane::Control)      // a CONTROL lane: only its time + AMOUNT mean something
+                    ids = { lane::param (k, lane::Start), lane::param (k, lane::Length), lane::param (k, lane::SyncStart), lane::param (k, lane::Release), lane::ctl (k, lane::CtlAmount) };
+                else for (int i = 0; i < lane::numAll - lane::NumCtlFields; ++i) ids.push_back (lane::paramAt (k, i));
                 juce::PopupMenu sub; addItems (sub, ids);
                 menu.addSubMenu (patch::name (s, k), sub);
             }
@@ -341,13 +357,9 @@ namespace g4::ui
             for (int i = dist::base (dist::kickModule); i < dist::base (dist::kickModule) + dist::blockSize; ++i) kick.push_back (i);
             juce::PopupMenu kp; addItems (kp, kick); menu.addSubMenu ("KICK PROCESSING", kp);
             juce::PopupMenu ms; addItems (ms, { P::masterGain, P::velocity }); menu.addSubMenu ("MASTER", ms);
-            juce::Component::SafePointer<MacroEditor> safe (this);
-            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addPill), [safe] (int r)
-            {
-                if (safe == nullptr || r <= 0) return;
-                safe->proc.macroAssign (safe->sel, r - 1);
-            });
+            return menu;
         }
+    private:
 
         void timerCallback() override { repaint (0, 0, listX(), Hd); }
         void handleAsyncUpdate() override { rebuildRows(); if (changed) changed(); }

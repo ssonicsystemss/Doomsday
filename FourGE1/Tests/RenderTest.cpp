@@ -151,14 +151,19 @@ int main (int argc, char** argv)
             G4Processor c; c.newKick(); c.setP ("macro_8", 1.f); save ("00l_SPACE_POST", c);
             G4Processor d; d.newKick(); d.setP ("macro_8", 1.f); d.setP ("sp_pos", 0.f); d.setP ("kp_d_on", 1.f); d.setP ("kd_s1_drive", 14.f); save ("00m_SPACE_PRE_DIST", d);
         }
-        {   // CONTROL lanes: RISE 1/4 @ 75 % (300 .. 400 ms at 150 BPM) on TAIL's DRIVE; a LANE-synced EXP rise of TAIL's TUNE over the whole tail
-            G4Processor a; a.newKick(); { const auto o = patch::ordered (a.apvts); const int c = a.laneAdd (lane::Control, lane::Sine);
-                                          a.ctrlAssign (c, dist::stage (o[2], 0, dist::SDrive)).setProperty ("max", 30.f, nullptr); a.setP (def (dist::stage (o[2], 0, dist::SOn)).id, 1.f); }
-            save ("00n_RISE_TAIL_DRIVE", a);
-            G4Processor b; b.newKick(); { const auto o = patch::ordered (b.apvts); const int c = b.laneAdd (lane::Control, lane::Sine);
-                                          b.setP (lid (c, "sync"), (float) lane::LaneSync); b.setP (lid (c, "sync_lane"), (float) o[2]); b.setP (lid (c, "ctl_curve"), 1.f);
-                                          b.ctrlAssign (c, lane::src (o[2], lane::Tune)).setProperty ("max", 7.f, nullptr); }
-            save ("00o_RISE_TAIL_TUNE_SYNC", b);
+        {   // CONTROL lanes (owner 2026-12-21: the first RISE demo "sounds like a normal kick" -> audible ones):
+            // a RISE over the second half of each beat (1/4 @ 50 % = 200 .. 400 ms at 150 BPM, EXP) on the TAIL:
+            //  00n PITCH = TUNE +12 st (an uplift into the next kick), 00o SWELL = VOLUME up + brighter (EQ HIGH) + more DRIVE
+            auto rise = [] (G4Processor& q) { const int c = q.laneAdd (lane::Control, lane::Sine); q.setP (lid (c, "sync_start"), 0.5f); q.setP (lid (c, "ctl_curve"), 1.f); return c; };
+            G4Processor a; a.newKick(); { const auto o = patch::ordered (a.apvts); const int c = rise (a); a.ctrlAssign (c, lane::src (o[2], lane::Tune)).setProperty ("max", 12.f, nullptr); }
+            save ("00n_RISE_TAIL_PITCH", a);
+            G4Processor b; b.newKick(); { const auto o = patch::ordered (b.apvts); const int c = rise (b);
+                                          b.setP (def (lane::proc (o[2], lane::PeqOn)).id, 1.f);
+                                          b.ctrlAssign (c, lane::param (o[2], lane::Level)).setProperty ("max", -2.f, nullptr);
+                                          b.ctrlAssign (c, lane::param (o[2], lane::Sustain)).setProperty ("max", 1.f, nullptr);
+                                          b.ctrlAssign (c, lane::proc (o[2], lane::PeqHigh)).setProperty ("max", 12.f, nullptr);
+                                          b.ctrlAssign (c, dist::stage (o[2], 0, dist::SDrive)).setProperty ("max", 30.f, nullptr); }
+            save ("00o_RISE_TAIL_SWELL", b);
         }
         const char* names[] = { "01_SINE", "02_TRIANGLE", "03_SAW", "04_SQUARE", "05_NOISE" };
         const int types[] = { lane::Sine, lane::Triangle, lane::Saw, lane::Square, lane::Noise };

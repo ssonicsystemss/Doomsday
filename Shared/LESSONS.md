@@ -607,3 +607,9 @@ bitcrush na ogonie, punch strojony do ogona, ogon ściszany od punchu.** **Pełn
 - Rule: in a rebuild, the FIRST deliverable is one kick the owner likes as much as the old one, on screen and in the track;
   infrastructure only grows behind a sound he already accepted. Short loops (one change -> A/B -> his verdict), no long silent
   builds, and no new engine presented without at least one accepted sound on it.
+
+## 2026-12-21 – 4GE v1 RISE demo: "ciezko powiedziec bo brzmi to jak zwykly kick"
+- The first RISE demo moved TAIL DRIVE 10 -> 30 dB only in the last 100 ms of each beat (1/4 @ 75 %). The tail was already soft-clipped
+  and fading there, so the difference was -21 dB of the signal = inaudible. Tests passing ≠ the feature can be heard.
+- Rule: a demo of a modulation feature must move something the ear catches (pitch, level, brightness) over a long enough stretch
+  (e.g. 1/4 @ 50 %), measured before sending (level / pitch of the window vs the plain kick). Drive on an already saturated layer = nothing.

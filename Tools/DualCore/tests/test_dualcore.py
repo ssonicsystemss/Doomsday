@@ -455,6 +455,38 @@ class History(Base):
         self.assertEqual((self.store.used_today(), self.calls(self.gh), len(chat["tasks"])), (0, [], 2))
 
 
+class Window(Base):
+    def test_every_button_is_visible_and_reachable(self):
+        try:
+            import tkinter
+            tkinter.Tk().destroy()
+        except Exception as e:
+            self.skipTest("brak ekranu: %s" % e)
+        import dualcore
+        app = dualcore.App(self.store, demo=True)
+        try:
+            app.demo = False
+            app.ready = {CHATGPT: "ok"}
+            app._connection(CLAUDE, "niezalogowany", "x")
+            app.wanted = ["a"]
+            app.want_btn.configure(text="Pokaż im pliki")
+            app.want_btn.grid()
+            app.geometry("1060x700")                             # ekran laptopa ze skalowaniem
+            app.update()
+            boxes = []
+            for b in (app.work_btn, app.auto_box, app.repo_btn, app.files_btn, app.attach_btn, app.remove_btn, app.want_btn,
+                      app.login_btn, app.upd_btn, app.check_btn, app.demo_btn, app.send_btn, app.stop_btn):
+                x, y, wd, h = b.winfo_rootx(), b.winfo_rooty(), b.winfo_width(), b.winfo_height()
+                self.assertTrue(b.winfo_viewable() and h > 10, str(b))
+                self.assertLessEqual(y + h, app.winfo_rooty() + app.winfo_height(), str(b))
+                for x2, y2, w2, h2 in boxes:
+                    self.assertFalse(x < x2 + w2 and x2 < x + wd and y < y2 + h2 and y2 < y + h, "zasłonięty: %s" % b)
+                boxes.append((x, y, wd, h))
+        finally:
+            app.closing = True
+            app.destroy()
+
+
 class Update(Base):
     def install(self, version="1.0.0"):
         root = self.root / "app"

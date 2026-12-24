@@ -46,8 +46,8 @@ class App(tk.Tk):
         self.events, self.busy, self.closing, self.ready = queue.Queue(), False, False, {}
         self.chat = self.store.new_chat(demo)
         self.title("DUALCORE " + updater.current())
-        self.geometry("1240x860")
-        self.minsize(1060, 800)
+        self.geometry("%dx%d+20+10" % (min(1240, self.winfo_screenwidth() - 40), min(860, self.winfo_screenheight() - 90)))
+        self.minsize(1060, 700)
         self.configure(bg=BG)
         self._style()
         self._build()
@@ -196,8 +196,7 @@ class App(tk.Tk):
             self.conn[w] = ttk.Label(right, style="Dim.TLabel", wraplength=280, justify="left")
             self.conn[w].grid(sticky="ew", pady=(4, 0))
         self.login_btn = ttk.Button(right, style="Go.TButton", command=self.login)
-        self.login_btn.grid(sticky="ew", pady=(4, 0))
-        self.login_btn.grid_remove()
+        self.login_btn.grid(sticky="ew", pady=(4, 0))     # ukrywany dopiero w check(), inaczej nastepny przycisk zajmie jego wiersz
         self.upd_btn = ttk.Button(right, text="Włącz aktualizacje…", command=self.enable_updates)
         self.upd_btn.grid(sticky="ew", pady=(4, 0))
         two = self._pair(right)
@@ -576,6 +575,7 @@ class App(tk.Tk):
 
     def check(self):
         self.ready = {}
+        self._login_look()
         for w in self.conn:
             if self.demo:
                 self.conn[w].configure(text="○ %s: tryb demo" % core.NAMES[w])

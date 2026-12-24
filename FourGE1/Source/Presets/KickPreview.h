@@ -103,7 +103,9 @@ namespace g4::preview
 
         // every AUDIO lane alone (soloed, unmuted) -> its block's mini waveform; the audible ones decide the waveform colours
         bool anySolo = false;
-        for (int k = 0; k < lane::numSlots; ++k) if (base.idx (lane::param (k, lane::FKind)) == lane::Audio && base.on (lane::param (k, lane::Solo))) anySolo = true;
+        for (int k = 0; k < lane::numSlots; ++k) if (base.idx (lane::param (k, lane::FKind)) == lane::Audio
+            && base.on (lane::param (k, lane::Enable)) && ! base.on (lane::param (k, lane::Mute))
+            && base.on (lane::param (k, lane::Solo))) anySolo = true;
         std::vector<float> best (cols, 0.f), one;
         for (int k = 0; k < lane::numSlots; ++k)
         {

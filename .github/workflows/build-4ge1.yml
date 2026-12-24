@@ -17,7 +17,27 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Configure
-        run: cmake -B build -A x64
+        run: cmake -B build -A x64 -DPROPHECY_BUILD_TESTS=ON
+      - name: Build regression tests
+        run: cmake --build build --config Release --target RenderTest --parallel
+      - name: Run stability checks
+        shell: pwsh
+        run: |
+          $testDir = Join-Path $env:RUNNER_TEMP '4ge-stability'
+          New-Item -ItemType Directory -Force $testDir | Out-Null
+          & "build/RenderTest_artefacts/Release/RenderTest.exe" "$testDir" --stability
+          $code = $LASTEXITCODE
+          $report = Join-Path $testDir 'stability.log'
+          if (Test-Path $report) { Get-Content $report } else { Write-Error "Stability test did not write its report" }
+          if ($code -ne 0) { exit $code }
+          if (-not (Test-Path $report)) { exit 2 }
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: 4GE-stability-report
+          path: ${{ runner.temp }}/4ge-stability/stability.log
+          if-no-files-found: warn
       - name: Build VST3
         run: cmake --build build --config Release --target FourGE1_VST3 --parallel
       - name: Remove build leftovers

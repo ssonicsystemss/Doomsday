@@ -8,14 +8,19 @@
 #include "../Source/GUI/PluginEditor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
+#include <chrono>
 
 using namespace juce;
 using namespace g4;
 
 static int failures = 0;
+static File stabilityReport; // Set for CI runs, survive stdout capture problems.
 static void check (bool ok, const String& what, const String& info = {})
 {
     std::printf ("%-90s %s %s\n", what.toRawUTF8(), ok ? "OK" : "FAIL", info.toRawUTF8());
+    std::fflush (stdout);
+    if (stabilityReport != File())
+        stabilityReport.appendText (what + ": " + (ok ? "OK" : "FAIL") + " " + info + "\n");
     if (! ok) ++failures;
 }
 static constexpr double SR = 44100.0;
@@ -62,9 +67,245 @@ static double pitchAt (const AudioBuffer<float>& b, double fromMs, double lenMs)
 static float peak (const AudioBuffer<float>& b) { return std::max (b.getMagnitude (0, 0, b.getNumSamples()), b.getMagnitude (1, 0, b.getNumSamples())); }
 static String lid (int slot, const char* field) { return "l" + String (slot + 1) + "_" + field; }
 
-int main (int argc, char** argv)
+// Targeted regressions for the first stabilization pass. These are also run by the full suite.
+static void stabilityChecks()
 {
-    ScopedJuceInitialiser_GUI gui;
+    {
+        namespace d = g4::dsp::dist;
+        d::ModCook m; m.on = true; m.os = g4::dist::Os8;
+        auto& c = m.st[0]; c.on = true; c.algo = g4::dist::Downsample;
+        c.holdInc = 0.37f; c.preHp = d::svf (352800.0, 170.f, 0.4f, true);
+        c.dc = true; m.dcA = 0.999f;
+        d::ModState actual, reference;
+        float difference = 0.f;
+        for (int i = 0; i < 2048; ++i)
+        {
+            const float x = 0.7f * std::sin (0.13f * i) + 0.15f * std::cos (0.7f * i);
+            float a, b;
+            reference.up8.run (x, a, b);
+            const float ya = d::runStages (m, reference, a);
+            const float yb = d::runStages (m, reference, b);
+            const float expected = reference.down8.run (ya, yb);
+            difference = std::max (difference, std::abs (d::run (m, actual, x) - expected));
+        }
+        check (difference < 1.e-7f, "STABILITY: 8x distortion advances state in chronological order", String (difference, 9));
+    }
+    {
+        namespace d = g4::dsp::dist;
+        bool aligned = true;
+        for (int mode : std::array<int, 5> { -1, g4::dist::OsOff, g4::dist::Os2, g4::dist::Os4, g4::dist::Os8 })
+            for (int offset = 0; offset < 4; ++offset)
+            {
+                d::ModCook m; m.on = mode >= 0; m.os = mode;
+                d::ModState state; d::Alignment delay;
+                double sum = 0.0, moment = 0.0; int at = -1; float pk = 0.f;
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float x = i == offset ? 1.f : 0.f;
+                    const float y = delay.run (m, m.on ? d::run (m, state, x) : x);
+                    sum += y; moment += (i - offset) * y;
+                    if (std::abs (y) > pk) { pk = std::abs (y); at = i - offset; }
+                }
+                aligned &= std::abs (sum - 1.0) < 1.e-5
+                           && std::abs (moment / sum - d::alignedLatency) < 1.e-4
+                           && at == d::alignedLatency;
+            }
+        check (aligned, "STABILITY: all distortion oversampling modes and bypass share the same impulse delay");
+    }
+    {
+        auto pp = std::make_unique<G4Processor>(); auto& p = *pp;
+        const int k = p.laneAdd (lane::Audio, lane::Sample, "Sample test");
+        auto data = std::make_shared<samples::Data>();
+        data->rate = 48000.0; data->name = "fixture"; data->x = { 0.f, 0.5f, -0.75f, 0.25f, 0.f };
+        p.samples.set (k, data);
+        const auto saved = lanepresets::capture (p.apvts, k, p.samples.get (k));
+        auto xml = saved.createXml();
+        const auto parsed = juce::ValueTree::fromXml (*xml);
+        auto qq = std::make_unique<G4Processor>(); auto& q = *qq;
+        q.laneAdd();
+        const int inserted = q.laneInsertPreset (parsed);
+        const auto recovered = inserted >= 0 ? q.samples.get (inserted) : nullptr;
+        bool ok = inserted == 1 && recovered != nullptr && recovered->x == data->x
+                  && recovered->rate == data->rate && recovered->name == data->name
+                  && (int) patch::getParam (q.apvts, lane::param (inserted, lane::Source)) == lane::Sample;
+        const auto project = p.samples.toTree();
+        q.samples.fromTree (project);
+        const auto restored = q.samples.get (k);
+        ok &= restored != nullptr && restored->x == data->x && restored->rate == data->rate;
+        auto corrupt = parsed.createCopy();
+        corrupt.getChildWithName ("S").setProperty ("n", 2000000000, nullptr);
+        const auto before = patch::ordered (q.apvts).size();
+        ok &= q.laneInsertPreset (corrupt) < 0 && patch::ordered (q.apvts).size() == before;
+        auto legacy = parsed.createCopy(); legacy.removeChild (legacy.getChildWithName ("S"), nullptr);
+        const int old = q.laneInsertPreset (legacy);
+        ok &= old >= 0 && q.samples.get (old) == nullptr;
+        check (ok, "STABILITY: lane preset embeds sample, project format remains readable, invalid sample is rejected");
+    }
+    {
+        auto pp = std::make_unique<G4Processor>(); auto& p = *pp;
+        const int sound = p.laneAdd();
+        p.setP (lid (sound, "sync"), (float) lane::Note);
+        p.setP (lid (sound, "release"), 15.f);
+        const int ctl = p.laneAdd (lane::Control);
+        p.setP (lid (ctl, "sync"), (float) lane::Note);
+        p.setP (lid (ctl, "length"), 400.f);
+        p.setP (lid (ctl, "ctl_end"), (float) lane::EndDrop);
+        auto a = p.ctrlAssign (ctl, mods::indexOf (lid (sound, "tune")));
+        a.setProperty ("min", 0.f, nullptr); a.setProperty ("max", 24.f, nullptr);
+        const Events baseline { { 0, MidiMessage::noteOn (1, 57, 1.f) },
+                                { 4096, MidiMessage::noteOn (1, 60, 1.f) },
+                                { 22016, MidiMessage::noteOff (1, 60) } };
+        Events overlaps = baseline;
+        overlaps.insert (overlaps.begin() + 2, { 8192, MidiMessage::noteOff (1, 57) });
+        overlaps.insert (overlaps.begin() + 3, { 12288, MidiMessage::noteOff (2, 60) });
+        const auto expected = render (p, baseline, 0.65);
+        const auto actual = render (p, overlaps, 0.65);
+        check (rms (expected, 320, 100) > 0.1 && rms (actual, 560, 60) < 0.01
+               && diffDb (actual, expected) < -80.0,
+               "STABILITY: old note-off and wrong channel cannot release the current NOTE/RISE hit",
+               "difference " + String (diffDb (actual, expected), 1) + " dB, held RMS "
+               + String (rms (expected, 320, 100), 5) + ", released RMS " + String (rms (actual, 560, 60), 5));
+    }
+    {
+        auto pp = std::make_unique<G4Processor>(); auto& p = *pp; const int audible = p.laneAdd(), silent = p.laneAdd();
+        p.setP (lid (audible, "length"), 300.f);
+        p.setP (lid (silent, "solo"), 1.f);
+        p.setP (lid (silent, "enable"), 0.f);
+        const Events note { { 0, MidiMessage::noteOn (1, 57, 1.f) } };
+        const auto disabled = render (p, note, 0.2);
+        p.setP (lid (silent, "enable"), 1.f);
+        p.setP (lid (silent, "mute"), 1.f);
+        const auto muted = render (p, note, 0.2);
+        check (rms (disabled, 20, 100) > 0.1 && diffDb (disabled, muted) < -80.0,
+               "STABILITY: disabled or muted SOLO lane cannot silence other lanes",
+               "RMS " + String (rms (disabled, 20, 100), 5) + ", difference " + String (diffDb (disabled, muted), 1) + " dB");
+    }
+    {
+        AudioReaders readers;
+        bool guarded = readers.idle();
+        {
+            const auto one = readers.enter();
+            guarded &= ! readers.idle();
+            { const auto two = readers.enter(); guarded &= ! readers.idle(); }
+            guarded &= ! readers.idle();
+        }
+        check (guarded && readers.idle(), "STABILITY: read scopes retain snapshots until the final reader leaves");
+    }
+}
+
+// Offline synthetic probes: compare the cached module against its original cooker
+// sample for sample, including parameter and CUSTOM curve changes.
+static void configureStressDist (Frame& f, int module)
+{
+    f[dist::onParam (module)] = 1.f;
+    f[dist::param (module, dist::Auto)] = 1.f;
+    f[dist::param (module, dist::Os)] = (float) dist::Os8;
+    for (int s = 0; s < dist::numStages; ++s)
+    {
+        auto set = [&] (int field, float value) { f[dist::stage (module, s, field)] = value; };
+        set (dist::SOn, 1.f); set (dist::SType, (float) (s == 0 ? dist::Soft : s == 1 ? dist::Tube : dist::Diode));
+        set (dist::SDrive, 9.f + s); set (dist::SOut, -6.f); set (dist::SMix, 0.8f);
+        set (dist::SPreHp, 60.f); set (dist::SPostLp, 18000.f);
+    }
+}
+
+static void performanceChecks()
+{
+    namespace d = g4::dsp::dist;
+    Frame f = Frame::defaults();
+    auto curves = std::make_unique<d::CurveSet>();
+    auto cached = std::make_unique<std::array<d::ModuleCookCache, dist::numModules>>();
+    auto originalShapes = std::make_unique<std::array<d::ShapeCache, dist::numModules * dist::numStages>>();
+    auto cachedShapes = std::make_unique<std::array<d::ShapeCache, dist::numModules * dist::numStages>>();
+    bool identical = true;
+    float worst = 0.f;
+    for (int k = 0; k < dist::numModules; ++k)
+    {
+        configureStressDist (f, k);
+        d::ModState a, b;
+        const int shapeIndex = k * dist::numStages;
+        for (int scenario = 0; scenario < 12; ++scenario)
+        {
+            if (scenario == 3) f[dist::stage (k, 0, dist::SDrive)] += 4.f;
+            if (scenario == 4) f[dist::stage (k, 1, dist::SChar)] = 0.9f;
+            if (scenario == 5) f[dist::param (k, dist::Os)] = (float) dist::Os2;
+            if (scenario == 6) f[dist::stage (k, 0, dist::SType)] = (float) dist::Custom;
+            if (scenario == 7 || scenario == 8)
+            {
+                curves->has[(size_t) shapeIndex] = true;
+                curves->odd[(size_t) shapeIndex] = true;
+                for (int i = 0; i <= d::Table::size; ++i)
+                    curves->tables[(size_t) shapeIndex].y[(size_t) i] =
+                        (2.f * i / d::Table::size - 1.f) * (scenario == 7 ? 0.25f : 0.75f);
+            }
+            if (scenario == 9) f[dist::onParam (k)] = 0.f;
+            if (scenario == 10) f[dist::onParam (k)] = 1.f;
+            if (scenario == 11) f[dist::stage (k, 0, dist::SType)] = (float) dist::Hard;
+            const double fs = scenario == 2 ? 384000.0 : 192000.0;
+            const auto ref = d::cookModule (f, k, fs, curves.get(), originalShapes->data() + shapeIndex);
+            const auto opt = (*cached)[(size_t) k].get (f, k, fs, curves.get(), cachedShapes->data() + shapeIndex);
+            for (int i = 0; i < 128; ++i)
+            {
+                const float x = i == 0 ? 0.7f : 0.f;
+                const float y = ref.on ? d::run (ref, a, x) : x;
+                const float z = opt.on ? d::run (opt, b, x) : x;
+                identical &= std::isfinite (y) && std::isfinite (z) && y == z;
+                worst = std::max (worst, std::abs (y - z));
+            }
+        }
+    }
+    check (identical, "PERF: cached distortion is sample-identical in all 33 modules across 12 scenarios",
+           "max error " + String (worst, 9));
+
+    // Exercise the real lane mixer at maximum lane count, 3 distortion stages each,
+    // small control-rate buffers, changing one drive and overlapping two voices.
+    // Report wall time, but don't fail on a slow shared CI runner.
+    for (double sr : { 44100.0, 96000.0 })
+    {
+        Frame stress = Frame::defaults();
+        for (int k = 0; k < lane::numSlots; ++k)
+        {
+            stress[lane::param (k, lane::FKind)] = (float) lane::Audio;
+            stress[lane::param (k, lane::Enable)] = 1.f;
+            stress[lane::param (k, lane::Mute)] = 0.f;
+            stress[lane::param (k, lane::Source)] = (float) lane::Triangle;
+            stress[lane::param (k, lane::Level)] = -36.f;
+            stress[lane::param (k, lane::Length)] = 150.f;
+            stress[lane::param (k, lane::PStart)] = 12.f;
+            stress[lane::param (k, lane::PTime)] = 30.f;
+            configureStressDist (stress, k);
+        }
+        configureStressDist (stress, dist::kickModule);
+        auto engine = std::make_unique<g4::dsp::Engine>();
+        constexpr int block = 32;
+        engine->prepare (sr, block);
+        engine->noteOn (33, 1.f);
+        AudioBuffer<float> buffer (2, block);
+        const int blocks = (int) (0.12 * sr / block);
+        bool finite = true; float maximum = 0.f;
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < blocks; ++i)
+        {
+            if (i == blocks / 2) engine->noteOn (36, 1.f);
+            stress[dist::stage (0, 0, dist::SDrive)] = 9.f + (i % 16) * 0.1f;
+            engine->process (stress, buffer, 0, block);
+            for (int channel = 0; channel < 2; ++channel)
+                for (int n = 0; n < block; ++n)
+                {
+                    const float x = buffer.getSample (channel, n);
+                    finite &= std::isfinite (x);
+                    maximum = std::max (maximum, std::abs (x));
+                }
+        }
+        const double elapsed = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
+        const double audioSeconds = blocks * block / sr;
+        check (finite && maximum > 0.001f, "PERF: 32 lanes, 3 stages, 8x + master @ " + String (sr, 0) + " Hz",
+               "peak " + String (maximum, 4) + ", processing/audio time " + String (elapsed / audioSeconds, 3) + "x");
+    }
+}
+
+static int runFullSuite (int argc, char** argv)
+{
     const File outDir (argc > 1 ? argv[1] : "/tmp/g4test");
     outDir.createDirectory();
     const Events hit { { 0, MidiMessage::noteOn (1, 57, 1.f) } };
@@ -200,6 +441,8 @@ int main (int argc, char** argv)
         return 0;
     }
       // 57 - 24 = MIDI 33 = A1 = 55 Hz
+
+    stabilityChecks();
 
     // ---- frozen IDs (APPEND ONLY): every line of Tests/param_ids.txt must still be the parameter at that index
     {
@@ -1533,4 +1776,21 @@ int main (int argc, char** argv)
     }
     std::printf (failures == 0 ? "ALL OK\n" : "SOMETHING FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;
+}
+
+int main (int argc, char** argv)
+{
+    ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && String (argv[2]) == "--stability")
+    {
+        const File outDir (argv[1]);
+        if (outDir.createDirectory().failed()) { std::fprintf (stderr, "Cannot create stability output directory\n"); return 2; }
+        stabilityReport = outDir.getChildFile ("stability.log");
+        if (! stabilityReport.replaceWithText ("4GE stability checks\n")) return 2;
+        stabilityChecks();
+        performanceChecks();
+        stabilityReport.appendText ("Failures: " + String (failures) + "\n");
+        return failures == 0 ? 0 : 1;
+    }
+    return runFullSuite (argc, argv);
 }

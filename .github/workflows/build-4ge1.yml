@@ -8,6 +8,9 @@ on:
       - '.github/workflows/build-4ge1.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -15,7 +18,9 @@ jobs:
       run:
         working-directory: FourGE1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Configure
         run: cmake -B build -A x64
       - name: Build VST3
@@ -27,7 +32,7 @@ jobs:
           Get-ChildItem build/FourGE1_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp,*.pdb -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
           exit 0
       - name: Upload VST3 (not published to up4date until the switchover)
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: 4GE-v1-VST3-Windows
           path: FourGE1/build/FourGE1_artefacts/Release/VST3/

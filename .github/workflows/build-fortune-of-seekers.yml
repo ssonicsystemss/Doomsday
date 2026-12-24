@@ -8,6 +8,9 @@ on:
       - '.github/workflows/build-fortune-of-seekers.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -15,7 +18,9 @@ jobs:
       run:
         working-directory: FortuneOfSeekers
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Configure
         run: cmake -B build -A x64
@@ -28,7 +33,7 @@ jobs:
         run: Get-ChildItem build/FortuneOfSeekers_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp | Remove-Item
 
       - name: Upload VST3
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: Fortune-of-Seekers-VST3-Windows
           path: FortuneOfSeekers/build/FortuneOfSeekers_artefacts/Release/VST3/

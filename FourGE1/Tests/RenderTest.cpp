@@ -8,14 +8,19 @@
 #include "../Source/GUI/PluginEditor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
+#include <chrono>
 
 using namespace juce;
 using namespace g4;
 
 static int failures = 0;
+static File stabilityReport; // Set for CI runs, survive stdout capture problems.
 static void check (bool ok, const String& what, const String& info = {})
 {
     std::printf ("%-90s %s %s\n", what.toRawUTF8(), ok ? "OK" : "FAIL", info.toRawUTF8());
+    std::fflush (stdout);
+    if (stabilityReport != File())
+        stabilityReport.appendText (what + ": " + (ok ? "OK" : "FAIL") + " " + info + "\n");
     if (! ok) ++failures;
 }
 static constexpr double SR = 44100.0;
@@ -158,7 +163,8 @@ static void stabilityChecks()
         check (rms (expected, 320, 100) > 0.1 && rms (actual, 560, 60) < 0.01
                && diffDb (actual, expected) < -80.0,
                "STABILITY: old note-off and wrong channel cannot release the current NOTE/RISE hit",
-               String (diffDb (actual, expected), 1) + " dB");
+               "difference " + String (diffDb (actual, expected), 1) + " dB, held RMS "
+               + String (rms (expected, 320, 100), 5) + ", released RMS " + String (rms (actual, 560, 60), 5));
     }
     {
         auto pp = std::make_unique<G4Processor>(); auto& p = *pp; const int audible = p.laneAdd(), silent = p.laneAdd();
@@ -171,7 +177,8 @@ static void stabilityChecks()
         p.setP (lid (silent, "mute"), 1.f);
         const auto muted = render (p, note, 0.2);
         check (rms (disabled, 20, 100) > 0.1 && diffDb (disabled, muted) < -80.0,
-               "STABILITY: disabled or muted SOLO lane cannot silence other lanes");
+               "STABILITY: disabled or muted SOLO lane cannot silence other lanes",
+               "RMS " + String (rms (disabled, 20, 100), 5) + ", difference " + String (diffDb (disabled, muted), 1) + " dB");
     }
     {
         AudioReaders readers;
@@ -186,9 +193,119 @@ static void stabilityChecks()
     }
 }
 
-int main (int argc, char** argv)
+// Offline synthetic probes: compare the cached module against its original cooker
+// sample for sample, including parameter and CUSTOM curve changes.
+static void configureStressDist (Frame& f, int module)
 {
-    ScopedJuceInitialiser_GUI gui;
+    f[dist::onParam (module)] = 1.f;
+    f[dist::param (module, dist::Auto)] = 1.f;
+    f[dist::param (module, dist::Os)] = (float) dist::Os8;
+    for (int s = 0; s < dist::numStages; ++s)
+    {
+        auto set = [&] (int field, float value) { f[dist::stage (module, s, field)] = value; };
+        set (dist::SOn, 1.f); set (dist::SType, (float) (s == 0 ? dist::Soft : s == 1 ? dist::Tube : dist::Diode));
+        set (dist::SDrive, 9.f + s); set (dist::SOut, -6.f); set (dist::SMix, 0.8f);
+        set (dist::SPreHp, 60.f); set (dist::SPostLp, 18000.f);
+    }
+}
+
+static void performanceChecks()
+{
+    namespace d = g4::dsp::dist;
+    Frame f = Frame::defaults();
+    auto curves = std::make_unique<d::CurveSet>();
+    auto cached = std::make_unique<std::array<d::ModuleCookCache, dist::numModules>>();
+    auto originalShapes = std::make_unique<std::array<d::ShapeCache, dist::numModules * dist::numStages>>();
+    auto cachedShapes = std::make_unique<std::array<d::ShapeCache, dist::numModules * dist::numStages>>();
+    bool identical = true;
+    float worst = 0.f;
+    for (int k = 0; k < dist::numModules; ++k)
+    {
+        configureStressDist (f, k);
+        d::ModState a, b;
+        const int shapeIndex = k * dist::numStages;
+        for (int scenario = 0; scenario < 12; ++scenario)
+        {
+            if (scenario == 3) f[dist::stage (k, 0, dist::SDrive)] += 4.f;
+            if (scenario == 4) f[dist::stage (k, 1, dist::SChar)] = 0.9f;
+            if (scenario == 5) f[dist::param (k, dist::Os)] = (float) dist::Os2;
+            if (scenario == 6) f[dist::stage (k, 0, dist::SType)] = (float) dist::Custom;
+            if (scenario == 7 || scenario == 8)
+            {
+                curves->has[(size_t) shapeIndex] = true;
+                curves->odd[(size_t) shapeIndex] = true;
+                for (int i = 0; i <= d::Table::size; ++i)
+                    curves->tables[(size_t) shapeIndex].y[(size_t) i] =
+                        (2.f * i / d::Table::size - 1.f) * (scenario == 7 ? 0.25f : 0.75f);
+            }
+            if (scenario == 9) f[dist::onParam (k)] = 0.f;
+            if (scenario == 10) f[dist::onParam (k)] = 1.f;
+            if (scenario == 11) f[dist::stage (k, 0, dist::SType)] = (float) dist::Hard;
+            const double fs = scenario == 2 ? 384000.0 : 192000.0;
+            const auto ref = d::cookModule (f, k, fs, curves.get(), originalShapes->data() + shapeIndex);
+            const auto opt = (*cached)[(size_t) k].get (f, k, fs, curves.get(), cachedShapes->data() + shapeIndex);
+            for (int i = 0; i < 128; ++i)
+            {
+                const float x = i == 0 ? 0.7f : 0.f;
+                const float y = ref.on ? d::run (ref, a, x) : x;
+                const float z = opt.on ? d::run (opt, b, x) : x;
+                identical &= std::isfinite (y) && std::isfinite (z) && y == z;
+                worst = std::max (worst, std::abs (y - z));
+            }
+        }
+    }
+    check (identical, "PERF: cached distortion is sample-identical in all 33 modules across 12 scenarios",
+           "max error " + String (worst, 9));
+
+    // Exercise the real lane mixer at maximum lane count, 3 distortion stages each,
+    // small control-rate buffers, changing one drive and overlapping two voices.
+    // Report wall time, but don't fail on a slow shared CI runner.
+    for (double sr : { 44100.0, 96000.0 })
+    {
+        Frame stress = Frame::defaults();
+        for (int k = 0; k < lane::numSlots; ++k)
+        {
+            stress[lane::param (k, lane::FKind)] = (float) lane::Audio;
+            stress[lane::param (k, lane::Enable)] = 1.f;
+            stress[lane::param (k, lane::Mute)] = 0.f;
+            stress[lane::param (k, lane::Source)] = (float) lane::Triangle;
+            stress[lane::param (k, lane::Level)] = -36.f;
+            stress[lane::param (k, lane::Length)] = 150.f;
+            stress[lane::param (k, lane::PStart)] = 12.f;
+            stress[lane::param (k, lane::PTime)] = 30.f;
+            configureStressDist (stress, k);
+        }
+        configureStressDist (stress, dist::kickModule);
+        auto engine = std::make_unique<dsp::Engine>();
+        constexpr int block = 32;
+        engine->prepare (sr, block);
+        engine->noteOn (33, 1.f);
+        AudioBuffer<float> buffer (2, block);
+        const int blocks = (int) (0.12 * sr / block);
+        bool finite = true; float maximum = 0.f;
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < blocks; ++i)
+        {
+            if (i == blocks / 2) engine->noteOn (36, 1.f);
+            stress[dist::stage (0, 0, dist::SDrive)] = 9.f + (i % 16) * 0.1f;
+            engine->process (stress, buffer, 0, block);
+            for (int channel = 0; channel < 2; ++channel)
+                for (int n = 0; n < block; ++n)
+                {
+                    const float x = buffer.getSample (channel, n);
+                    finite &= std::isfinite (x);
+                    maximum = std::max (maximum, std::abs (x));
+                }
+        }
+        const double elapsed = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
+        const double audioSeconds = blocks * block / sr;
+        check (finite && maximum > 0.001f, "PERF: 32 lanes, 3 stages, 8x + master @ " + String (sr, 0) + " Hz",
+               "peak " + String (maximum, 4) + ", processing/audio time " + String (elapsed / audioSeconds, 3) + "x");
+    }
+}
+
+static int runFullSuite (int argc, char** argv)
+{
     const File outDir (argc > 1 ? argv[1] : "/tmp/g4test");
     outDir.createDirectory();
     const Events hit { { 0, MidiMessage::noteOn (1, 57, 1.f) } };
@@ -326,7 +443,6 @@ int main (int argc, char** argv)
       // 57 - 24 = MIDI 33 = A1 = 55 Hz
 
     stabilityChecks();
-    if (argc > 2 && String (argv[2]) == "--stability") return failures == 0 ? 0 : 1;
 
     // ---- frozen IDs (APPEND ONLY): every line of Tests/param_ids.txt must still be the parameter at that index
     {
@@ -1660,4 +1776,21 @@ int main (int argc, char** argv)
     }
     std::printf (failures == 0 ? "ALL OK\n" : "SOMETHING FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;
+}
+
+int main (int argc, char** argv)
+{
+    ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && String (argv[2]) == "--stability")
+    {
+        const File outDir (argv[1]);
+        if (outDir.createDirectory().failed()) { std::fprintf (stderr, "Cannot create stability output directory\n"); return 2; }
+        stabilityReport = outDir.getChildFile ("stability.log");
+        if (! stabilityReport.replaceWithText ("4GE stability checks\n")) return 2;
+        stabilityChecks();
+        performanceChecks();
+        stabilityReport.appendText ("Failures: " + String (failures) + "\n");
+        return failures == 0 ? 0 : 1;
+    }
+    return runFullSuite (argc, argv);
 }

@@ -33,7 +33,10 @@ namespace g4::dsp
         using namespace lane;
         const float pS = f[param (k, PStart)], pE = f[param (k, PEnd)], pR = f[param (k, PRange)];
         ms = std::max (0.f, ms - f[lx (k, PHold)]);                                         // PITCH HOLD: the start pitch stays, then the drop
-        return pE + pR * (pS - pE) * pitchShape (f.idx (src (k, PShape)), ms / pitchTime, f[param (k, PCurve)]);
+        const float span = pR * (pS - pE);
+        if (span == 0.f || ms >= pitchTime) return pE;
+        if (ms <= 0.f) return pE + span;
+        return pE + span * pitchShape (f.idx (src (k, PShape)), ms / pitchTime, f[param (k, PCurve)]);
     }
     inline float midiHz (float note) { return 440.f * std::exp2 ((note - 69.f) / 12.f); }
 
@@ -90,14 +93,16 @@ namespace g4::dsp
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio
                     && f.on (lane::param (k, lane::Enable)) && ! f.on (lane::param (k, lane::Mute))
                     && f.on (lane::param (k, lane::Solo))) anySolo = true;
-            for (int k = 0; k < lane::numSlots; ++k)
-                if (f.idx (lane::param (k, lane::FKind)) == lane::Audio) cooks[(size_t) k] = proc::cookLane (f, k, fs, curves, &shapeCache[(size_t) (k * dist::numStages)]);
-            for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, S, N, anySolo);
+            // Cook a lane only when an audible voice needs it, once for both voices
+            // in a choke transition. Muted/disabled/expired lanes do no FX cooking.
+            std::array<bool, lane::numSlots> cooked {};
+            for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, S, N, anySolo, cooked);
             const auto sc = space::cook (f, fs);
             if (sc.on && ! spaceWasOn) { reverb.reset(); stereo.reset(); }                 // (no old tail when SPACE comes back on)
             spaceWasOn = sc.on;
             if (sc.on && sc.pre && S != nullptr) reverb.process (sc, S, L, R, N);
-            proc::runKick (proc::cookKick (f, fs, curves, &shapeCache[(size_t) (g4::dist::kickModule * dist::numStages)]), kickState, L, R, N);
+            proc::runKick (proc::cookKick (f, fs, curves, &shapeCache[(size_t) (g4::dist::kickModule * dist::numStages)],
+                                           &distCookCache[(size_t) g4::dist::kickModule]), kickState, L, R, N);
             // The POST send bypasses KICK PROCESSING, so match its fixed latency too.
             if (S != nullptr)
             {
@@ -143,7 +148,7 @@ namespace g4::dsp
             return e < 1.0e-5f ? 0.f : e;
         }
 
-        void renderVoice (const Frame& f, Voice& v, float* L, float* R, float* S, int N, bool anySolo)
+        void renderVoice (const Frame& f, Voice& v, float* L, float* R, float* S, int N, bool anySolo, std::array<bool, lane::numSlots>& cooked)
         {
             using namespace lane;
             const float velGain = 1.f - f[P::velocity] * (1.f - v.vel);
@@ -171,6 +176,11 @@ namespace g4::dsp
                 const float a = f[param (k, Attack)], h = f[param (k, Hold)], d = f[param (k, Decay)], su = f[param (k, Sustain)];
                 const auto sp = SrcParams::from (f, k);
                 const auto* smp = samples[(size_t) k];
+                if (! cooked[(size_t) k])
+                {
+                    cooks[(size_t) k] = proc::cookLane (f, k, fs, curves, &shapeCache[(size_t) (k * dist::numStages)], &distCookCache[(size_t) k]);
+                    cooked[(size_t) k] = true;
+                }
                 const auto& ck = cooks[(size_t) k];
                 const float width = std::clamp (f[lane::sp (k, lane::Width)], 0.f, 1.f), sendG = g * std::clamp (f[lane::sp (k, lane::Send)], 0.f, 1.f);
                 auto& dec = decor[(size_t) k];
@@ -179,6 +189,9 @@ namespace g4::dsp
                 const float gl0 = freshGain ? gl : s.glLast, gr0 = freshGain ? gr : s.grLast;
                 const float dgl = (gl - gl0) / (float) N, dgr = (gr - gr0) / (float) N;
                 s.glLast = gl; s.grLast = gr; s.gainSet = true;
+                // Repeated pitch values (flat pitch and the tail of a drop) need
+                // only one exp2 per frame. Use the identical frequency formula.
+                float lastSt = 0.f; double hz = 5.0; bool pitchFresh = true;
                 for (int i = 0; i < N; ++i)
                 {
                     const float ms = (float) ((double) (v.n + i) * msPerSample) - w.startMs;
@@ -194,7 +207,11 @@ namespace g4::dsp
                     else
                     {
                         const float st = laneSemis (f, k, ms, pT) + tuneSt;
-                        const double hz = std::clamp ((double) base * std::exp2 (st / 12.0), 5.0, fs * 0.45);
+                        if (pitchFresh || st != lastSt)
+                        {
+                            hz = std::clamp ((double) base * std::exp2 (st / 12.0), 5.0, fs * 0.45);
+                            lastSt = st; pitchFresh = false;
+                        }
                         x = tick (sp, s.src, hz, shiftRatio, fs, ms, smp) * e;
                         s.drain = 2 * dist::alignedLatency;
                     }
@@ -217,6 +234,7 @@ namespace g4::dsp
         std::array<Voice, 2> voices {};
         juce::SmoothedValue<float> gain; bool gainFresh = true;
         std::array<proc::LaneCook, lane::numSlots> cooks {};
+        std::array<dist::ModuleCookCache, g4::dist::numModules> distCookCache {};
         proc::KickState kickState;
         dist::Alignment postSendAlign;
         space::Reverb reverb; space::Stereo stereo; bool spaceWasOn = false;

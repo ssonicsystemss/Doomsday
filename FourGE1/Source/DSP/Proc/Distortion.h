@@ -265,7 +265,7 @@ namespace g4::dsp::dist
             c.symP = std::exp2 (2.f * sym); c.symN = std::exp2 (-2.f * sym);            // +-12 dB more drive on one half, less on the other
             c.bias = std::clamp (p (SBias), -1.f, 1.f) * 0.8f;
             c.ch = std::clamp (p (SChar), 0.f, 1.f);
-            c.table = curves != nullptr ? curves->get (module, s) : nullptr;
+            c.table = c.algo == Custom && curves != nullptr ? curves->get (module, s) : nullptr;
             if (caches != nullptr && cacheable (c.algo)) { caches[s].ensure (c.algo, c.ch); c.cache = &caches[s]; }
             c.biasOff = c.curve (c.bias);
             // the DC blocker works only where the stage can make DC (an asymmetric curve, SYMMETRY, BIAS, a drawn curve): a symmetric
@@ -283,6 +283,38 @@ namespace g4::dsp::dist
         m.on = any;
         return m;
     }
+
+    // The control runner may call us every 32 host samples, even if a macro/LFO moves
+    // an unrelated parameter. Reuse the exact cooked values (including AUTO GAIN) in
+    // that case. No approximation, allocation or DSP state reset.
+    // Each cache belongs to one module in one engine. CUSTOM is always recooked:
+    // its immutable curve snapshot can be replaced between audio callbacks.
+    struct ModuleCookCache
+    {
+        ModCook value;
+        std::array<float, blockSize> key {};
+        double rate = 0.0;
+        int previousModule = -1;
+        ShapeCache* previousShapes = nullptr;
+        bool valid = false;
+
+        ModCook get (const Frame& f, int module, double fs, const CurveSet* curves, ShapeCache* shapes)
+        {
+            if (! f.on (onParam (module))) return {};
+            const auto first = f.v.begin() + base (module);
+            if (valid && rate == fs && previousModule == module && previousShapes == shapes
+                && std::equal (key.begin(), key.end(), first))
+                return value;
+
+            value = cookModule (f, module, fs, curves, shapes);
+            std::copy_n (first, blockSize, key.begin());
+            rate = fs; previousModule = module; previousShapes = shapes;
+            valid = true;
+            for (const auto& stage : value.st)
+                if (stage.on && stage.algo == Custom) { valid = false; break; }
+            return value;
+        }
+    };
 
     inline float runStage (const StageCook& c, StageState& s, float sm, float dcA, float x)
     {

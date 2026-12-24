@@ -108,14 +108,14 @@ namespace g4::dsp::proc
     // ---- one lane's chain
     struct LaneCook { bool any = false; EqCook pre; dist::ModCook d; ClipCook cl; };
     struct LaneChainState { EqState pre; dist::ModState d; dist::Alignment align; void reset() { *this = {}; } };
-    inline LaneCook cookLane (const Frame& f, int k, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr)
+    inline LaneCook cookLane (const Frame& f, int k, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr, dist::ModuleCookCache* moduleCache = nullptr)
     {
         using namespace lane;
         auto p = [&] (int fld) { return f[lane::proc (k, fld)]; };
         auto on = [&] (int fld) { return f.on (lane::proc (k, fld)); };
         LaneCook c;
         c.pre  = cookEq (fs, on (PeqOn), p (PeqLow), p (PeqFreq), p (PeqGain), p (PeqQ), p (PeqHigh));
-        c.d    = dist::cookModule (f, k, fs, curves, caches);
+        c.d    = moduleCache != nullptr ? moduleCache->get (f, k, fs, curves, caches) : dist::cookModule (f, k, fs, curves, caches);
         c.cl   = cookClip (on (ClOn), p (ClCeil), p (ClSoft));
         c.any = c.pre.on || c.d.on || c.cl.on;
         return c;
@@ -222,11 +222,11 @@ namespace g4::dsp::proc
     // ---- KICK PROCESSING (stereo): EQ -> DISTORTION -> SATURATION -> CLIPPER
     struct KickCook { bool any = false; EqCook eq; dist::ModCook d; sat::Cook sat; ClipCook cl; };
     struct KickState { EqState eq[2]; dist::ModState d[2]; sat::State sat[2]; dist::Alignment align[2]; void reset() { *this = {}; } };
-    inline KickCook cookKick (const Frame& f, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr)
+    inline KickCook cookKick (const Frame& f, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr, dist::ModuleCookCache* moduleCache = nullptr)
     {
         KickCook c;
         c.eq = cookEq (fs, f.on (P::kpEqOn), f[P::kpEqLow], f[P::kpEqFreq], f[P::kpEqGain], f[P::kpEqQ], f[P::kpEqHigh]);
-        c.d  = dist::cookModule (f, g4::dist::kickModule, fs, curves, caches);      // GLOBAL DISTORTION = the same 3-stage module
+        c.d  = moduleCache != nullptr ? moduleCache->get (f, g4::dist::kickModule, fs, curves, caches) : dist::cookModule (f, g4::dist::kickModule, fs, curves, caches);      // GLOBAL DISTORTION = the same 3-stage module
         c.sat = sat::cook (f, fs);
         c.cl = cookClip (f.on (P::kpClOn), f[P::kpClCeil], 0.f);
         c.any = c.eq.on || c.d.on || c.sat.on || c.cl.on;

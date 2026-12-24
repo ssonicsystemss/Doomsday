@@ -42,9 +42,11 @@ drugi agent sprawdza → GitHub uruchamia testy → najwyżej jedna poprawka →
 
 - Jedno zadanie to do 4 odpowiedzi. Zadania idą po kolei.
 - **Nic nie trafia do głównej wersji bez Ciebie.** Program nie umie robić merge.
-- Gałęzie, szkice PR i komentarze są publiczne, z Twojego konta GitHub.
+- Gałęzie i szkice PR są publiczne, z Twojego konta GitHub.
 - Napisanie czegokolwiek po ustaleniu planu wstrzymuje automatyczny start.
-- Podczas pracy agent dostaje treść plików ze swojego zadania, także bez osobnego klikania.
+- Podczas pracy agent dostaje treść plików ze swojego zadania, także bez osobnego klikania, ale nie widzi czatu, tylko ostateczny plan.
+- Tytuł zadania i kod są publiczne. Opisy i oceny zostają w czacie.
+- Napisałeś coś w trakcie albo dołączyłeś plik z dysku? Automat czeka na Twoje kliknięcie.
 
 ## Bezpieczeństwo
 
@@ -58,7 +60,7 @@ drugi agent sprawdza → GitHub uruchamia testy → najwyżej jedna poprawka →
 ## Aktualizacje
 
 Przy starcie program sam sprawdza główną gałąź Doomsday, pobiera nową wersję, sprawdza sumy plików i pokazuje przycisk
-„uruchom ponownie”. Gdy nowa wersja nie ruszy, wraca poprzednia. Działa dla wersji, które trafiły do `main`.
+„uruchom ponownie”. Gdy nowa wersja nie ruszy, wraca poprzednia. Instaluje się tylko to, co trafiło do `main` przez PR. Bezpośrednie zmiany w `main` są pomijane.
 
 ## Dla agentów (technicznie)
 
@@ -67,6 +69,7 @@ Przy starcie program sam sprawdza główną gałąź Doomsday, pobiera nową wer
 - Tylko biblioteka standardowa. Testy: `python -m unittest discover -s tests`, prawdziwe CLI bez kont: `python tests/real_isolation.py`.
 - **Wydanie:** po zmianie dowolnego pliku `python release.py <numer>`, inaczej test `test_manifest_is_current` nie przejdzie.
 - Kod z repo nigdy nie jest uruchamiany na komputerze właściciela, tylko w GitHub Actions.
+- `workflows.json` = skróty sprawdzonych plików `.github`. Po każdej ich zmianie potrzebne review i nowe wydanie, inaczej praca jest zablokowana.
 - Agenci nie mogą zmieniać `.github`, `CLAUDE.md`, `AGENTS.md` ani `Tools/DualCore`.
 - Codex poza Windows ma drugą warstwę (profil bez odczytu dysku). Na Windows bez uprawnień administratora Codex jej nie obsługuje,
   więc ochroną jest tam odebranie wszystkich narzędzi, tak samo jak u Claude, potwierdzane testem przy każdym starcie.

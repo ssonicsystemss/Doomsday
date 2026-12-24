@@ -1,15 +1,16 @@
 {
  "version": "2.0.0",
  "files": {
-  "README.md": "4d537a19e1cb34a464471fa9448cb14b50c0806da6159f43cb51454d6f6d3a72",
+  "README.md": "9a9fb146d8c0ceb64a02e97bdfcf665a1975e4bfd161e9da085543ec02e8a9d6",
   "START_DUALCORE.bat": "4fe226d139a6716bbda672460c1f6261e3767066082ca99b1daad06022b6ec44",
   "agents.py": "5c669d45bf0a794f31b2c32904481eebd8b126b06fb7a85320bc8bc81e6ecbdb",
-  "core.py": "7d688c33ddeb9c3f5c5758452a4e9cd6aea15e0da266234f86eaab53bc381911",
-  "dualcore.py": "5625f42889b82fe97ca715fe330047a73c2baf8b84eb5570086d45d9f8bbfcf1",
-  "github.py": "25392d7d1f767170f5df2d1eb01520aad518ffebbd0371377147ea75ee0c0078",
+  "core.py": "d3f752883b0c1429d9ea1f0f767c126959b3c743911920aec2c0bc09587dfd81",
+  "dualcore.py": "4cbe0612c3bb1535dbc51cb289a19f42f358d7471a986772f364e0e4acde13bc",
+  "github.py": "16aae9ff1335768bc274a2bee4fcf0eafce29b92fbe48e0766de9814aa4007ef",
   "isolation.py": "bb68ad7d2cd6af70dfef5d536c95a1c0c16d6cbeddee6c7cc19664674221b26f",
   "proc.py": "33bb377c0b726b36b5c54f8f83fbd7126af894b46a1897c2b61af4c6522d09e2",
   "start.py": "1bde9cebecb02726e74636d71ff294ffe7d991d670f06da81ca543443d270628",
-  "updater.py": "d8db9ee5eea39a623ceecebd88bb6a208be8f4f0faaeced75add995b150841c8"
+  "updater.py": "41ed15c9e6e95d20156a8ba312b118dba0a8f78968a21f923a45476a5744c0fa",
+  "workflows.json": "a7b51abb1722095de0cc3d20b1d9eea172d947fbe9152e8961071e4385e6140d"
  }
 }

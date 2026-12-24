@@ -26,7 +26,7 @@ HINT = {"Dyskusja": "Piszesz do obu. Odpowiadają na zmianę i widzą się nawza
         "Obaj": "Każdy odpowiada niezależnie, na tych samych danych.",
         "ChatGPT": "Odpowiada tylko ChatGPT.", "Claude": "Odpowiada tylko Claude."}
 AUTO_INFO = ("Po włączeniu, gdy ChatGPT i Claude zgodzą się na plan, sami zaczną pracę w repo:\n\n"
-             "• każdy na osobnej gałęzi i tylko w plikach ze swojego zadania,\n• szkice PR i komentarze będą publiczne, z Twojego konta GitHub,\n"
+             "• każdy na osobnej gałęzi i tylko w plikach ze swojego zadania,\n• gałęzie i szkice PR będą publiczne, z Twojego konta GitHub,\n"
              "• nic nie trafi do głównej wersji bez Ciebie,\n• jedno zadanie to do 4 odpowiedzi z limitów Twoich planów.\n\nWłączyć?")
 SECRET_NAMES = (".env", ".pem", ".key", ".pfx", ".kdbx", "id_rsa", "id_ed25519", "auth.json", ".credentials.json", "credentials", ".npmrc")
 

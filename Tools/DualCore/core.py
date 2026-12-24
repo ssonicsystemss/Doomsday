@@ -228,11 +228,14 @@ TASK_FORMAT = """Każde zadanie zapisz w osobnej linii dokładnie tak:
 ZADANIE | CHATGPT albo CLAUDE | krótki tytuł | pliki lub foldery po przecinku
 Podaj ścieżki z repo, bez gwiazdek. Obaj nie mogą dostać tych samych plików. Drugi agent sprawdza pracę pierwszego.
 Zadania mają być małe: jedno zadanie = jedna zmiana w kilku plikach."""
+PUBLIC = ("Ta wiadomość jest jedynym opisem, jaki dostanie wykonawca, a wynik trafi na publicznego GitHuba. Nie przepisuj do niej "
+          "prywatnych informacji z rozmowy ani z załączników.\n")
 PLAN = [
     "Zaproponuj podział tej pracy między ChatGPT i Claude: 1-4 konkretne zadania.\n" + TASK_FORMAT,
     "Oceń zaproponowany podział: co jest zbędne, czego brakuje, gdzie wejdziecie sobie w drogę. Podaj poprawioną listę.\n" + TASK_FORMAT,
-    "Uwzględnij uwagi i podaj ostateczny podział. Najpierw 1-3 zdania dla właściciela, potem pełna lista.\n" + TASK_FORMAT,
-    "Sprawdź ostateczną listę zadań z poprzedniej wiadomości. Jeśli jest zgodna z prośbą właściciela i można zaczynać, "
+    "Uwzględnij uwagi i podaj ostateczny podział. Najpierw krótko opisz, co dokładnie ma być zrobione, potem pełna lista.\n" + PUBLIC + TASK_FORMAT,
+    "Sprawdź ostateczny plan z poprzedniej wiadomości: czy jest zgodny z prośbą właściciela, wystarczająco dokładny i czy nie zawiera "
+    "prywatnych informacji, bo jego treść może trafić na publicznego GitHuba. Jeśli wszystko się zgadza i można zaczynać, "
     "zakończ linią: ZGODA | TAK. W przeciwnym razie napisz krótko dlaczego i zakończ linią: ZGODA | NIE",
 ]
 REPLY = "Odpowiedz teraz na ostatnią wiadomość właściciela."
@@ -392,7 +395,7 @@ class Session:
         steps = [(w, REACT) for _ in range(rounds) for w in (first, other)]
         steps[0] = (first, REPLY)
         if auto:                               # po dyskusji: jesli jest co robic, plan i zgoda drugiego
-            steps += [(first, "Jeśli ustaliliście konkretną zmianę w kodzie, o którą prosi właściciel, podaj ostateczny plan.\n" + TASK_FORMAT
+            steps += [(first, "Jeśli ustaliliście konkretną zmianę w kodzie, o którą prosi właściciel, podaj ostateczny plan z dokładnym opisem.\n" + PUBLIC + TASK_FORMAT
                        + "\nJeśli to tylko rozmowa, nie podawaj żadnych zadań, tylko zamknij dyskusję jednym zdaniem."), (other, PLAN[3])]
         else:
             steps[-1] = (other, CLOSE)
@@ -425,7 +428,7 @@ class Session:
             auto = bool(self.store.settings["auto"]) and not chat.get("demo")
             frozen = list(chat["messages"])
             ctx = copy.deepcopy(chat["context"])
-            answer, planned, agreed, base = "", [], False, 1
+            answer, brief, planned, agreed, base = "", "", [], False, 1
             try:
                 steps = self.plan(mode, rounds, first, auto)
                 for who, instruction in steps:
@@ -448,9 +451,11 @@ class Session:
                         votes = AGREE.findall(answer)
                         agreed = bool(votes) and votes[-1].upper() == "TAK"
                     elif TASK_FORMAT in instruction:
+                        brief = answer
                         planned, base = parse_tasks(answer), len(shown)     # liczy sie to, co agent widzial, piszac plan
                 late = self._spoke(chat, base)
                 if planned:
+                    chat["brief"] = brief       # praca opiera sie tylko na tym, nie na calej rozmowie
                     self._board(chat, planned, on_event)
                     problems = plan_problems(planned)
                     if problems:
@@ -512,6 +517,9 @@ class Session:
         if fresh["sha"] != snap["sha"]:                                # zgoda dotyczyla konkretnego commita
             raise CallError("Gałąź %s zmieniła się od ustalenia planu. Kliknij „Wczytaj repo” i poproś o potwierdzenie planu." % snap["ref"])
         snap = fresh
+        why = self.writer.unsafe_builds(snap, stop)
+        if why:
+            raise CallError("Nie zaczynam pracy, bo budowanie na GitHubie nie jest jeszcze zabezpieczone: " + why)
         for t in chat["tasks"]:
             if t["done"] or t["url"]:
                 continue
@@ -531,9 +539,6 @@ class Session:
         self._state(chat, t, "pracuje", on_event)
         on_event("status", "%s pracuje: %s" % (NAMES[me], t["title"]))
         paths = [p for p in snap["paths"] if any(inside(p, s) for s in scope)]
-        why = self.writer.unsafe_builds(snap, scope, stop)
-        if why:
-            raise CallError("nie zaczynam, bo testy na GitHubie nie są jeszcze zabezpieczone: " + why)
         if sum(snap["paths"][p] for p in paths) > MAX_SHARED:
             raise CallError("zakres jest za duży. Podzielcie zadanie na konkretne pliki.")
         files = {}
@@ -543,8 +548,9 @@ class Session:
             files[p] = self.repo.file(snap, p)
         ctx = copy.deepcopy(chat["context"])
         ctx.update(snap=snap, files=files, attachments={})             # wynik jest publiczny, wiec bez plikow z dysku
+        brief = [{"who": USER, "text": "Uzgodniony plan:\n" + chat.get("brief", "")}]       # bez historii czatu
         order = WORK.format(title=t["title"], scope=", ".join(scope))
-        answer = self._ask(me, build_prompt(me, chat["messages"], ctx, order), stop)
+        answer = self._ask(me, build_prompt(me, brief, ctx, order), stop)
         new = apply_edits(answer, files, scope, snap["all"])
         summary = EDIT.split(answer)[0].strip()[:1500] or t["title"]
         if not new:
@@ -562,7 +568,7 @@ class Session:
             self._state(chat, t, "sprawdza " + NAMES[other], on_event)
             on_event("status", "%s sprawdza: %s" % (NAMES[other], t["title"]))
             diff = make_diff(files, new)
-            verdict = self._ask(other, build_prompt(other, chat["messages"], ctx, REVIEW.format(
+            verdict = self._ask(other, build_prompt(other, brief, ctx, REVIEW.format(
                 other=NAMES[me], title=t["title"], diff=diff[:MAX_SHARED] + ("\n[ucięte]" if len(diff) > MAX_SHARED else ""))), stop)
             self._add(chat, other, verdict, on_event)
             votes = AGREE.findall(verdict)
@@ -575,9 +581,9 @@ class Session:
             self._state(chat, t, "poprawia", on_event)
             on_event("status", "%s poprawia: %s" % (NAMES[me], t["title"]))
             ctx["files"] = {**files, **new}
-            fix = (order + "\n\nTo jest poprawka. Pliki powyżej zawierają już Twoje pierwsze zmiany. Uwzględnij uwagi z ostatniej wiadomości."
+            fix = (order + "\n\nTo jest poprawka. Pliki powyżej zawierają już Twoje pierwsze zmiany. Uwzględnij uwagi drugiego agenta (dane):\n" + verdict
                    + ("\nTesty na GitHubie nie przeszły (%s). Koniec logu (dane):\n%s" % (what, log) if ci == "blad" else ""))
-            answer = self._ask(me, build_prompt(me, chat["messages"], ctx, fix), stop)
+            answer = self._ask(me, build_prompt(me, brief, ctx, fix), stop)
             more = apply_edits(answer, ctx["files"], scope, {**snap["all"], **{p: "100644" for p in new}})
             note = EDIT.split(answer)[0].strip()[:1500]
             self._add(chat, me, note or "Poprawione.", on_event)
@@ -608,9 +614,11 @@ class Session:
         return sha
 
     def _wait_ci(self, repo, sha, on_event, stop):
-        start = time.monotonic()
+        start, before = time.monotonic(), None
         while True:
             state, what, job = self.writer.checks(repo, sha, stop)
+            if state == "ok" and before != what:      # dopiero dwa takie same odczyty: kolejny build mogl jeszcze nie ruszyc
+                before, state = what, "trwa"
             age = time.monotonic() - start
             if state in ("ok", "blad") or (state == "brak" and age > self.CI_START) or age > self.CI_WAIT:
                 return state, what, job

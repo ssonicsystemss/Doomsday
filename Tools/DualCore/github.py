@@ -1,5 +1,6 @@
 """GitHub: odczyt publicznego repo bez logowania, zapis tylko przez oficjalne `gh` (token zostaje w gh)."""
 import base64
+import hashlib
 import json
 import posixpath
 import re
@@ -7,8 +8,9 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
-from proc import CallError, find_program, run_process
+from proc import CallError, Stopped, find_program, run_process
 
 HOSTS = {"api.github.com", "raw.githubusercontent.com"}
 REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
@@ -88,30 +90,6 @@ def decode(data, name):
         raise CallError("To nie jest plik tekstowy: " + name)
 
 
-def workflow_problem(text, scope):
-    lines = [l.split(" #")[0].rstrip() for l in text.replace("\r\n", "\n").split("\n") if not l.lstrip().startswith("#")]
-    body = "\n".join(lines)
-    head = body.split("\njobs:")[0]
-    if not re.search(r"\b(push|pull_request|pull_request_target|workflow_run|create|issue_comment)\b", head):
-        return None
-    if re.search(r"pull_request|workflow_run|issue_comment|\bcreate\b", head) is None and "paths-ignore:" not in head:
-        m = re.search(r"^( *)paths:\n((?:\1 +- .*\n?|\1- .*\n?)+)", head + "\n", re.M)
-        if m:
-            globs = [re.sub(r"/?\*.*$", "", g.strip().strip("'\"")).lower() for g in re.findall(r"- (.*)", m[2])]
-            s = [x.lower() for x in scope]
-            if not any(g == "" or a == g or a.startswith(g + "/") or g.startswith(a + "/") for g in globs for a in s):
-                return None                                # ten workflow nie ruszy dla tych plikow
-    if re.search(r"permissions:\s*write-all|^\s+[a-z-]+:\s*write\s*$", body, re.M):
-        return "daje budowaniu prawo zapisu"
-    if not re.search(r"^permissions:\n +contents: read$", body, re.M):
-        return "nie deklaruje tokenu tylko do odczytu"
-    if body.count("actions/checkout@") != len(re.findall(r"persist-credentials:\s*false", body)):
-        return "zostawia token GitHuba w plikach budowania"
-    if "secrets." in body:
-        return "używa sekretów"
-    return None
-
-
 class Writer:
     """Zapis: nowa galaz + commit + szkic PR. Nie potrafi merge, nie rusza istniejacych galezi spoza dualcore/."""
 
@@ -158,16 +136,23 @@ class Writer:
         else:
             self.api("PATCH", "repos/%s/git/refs/heads/%s" % (repo, branch), {"sha": sha, "force": False}, stop)
 
-    def unsafe_builds(self, snap, scope, stop):
+    def unsafe_builds(self, snap, stop, trusted=None):
         """Powod, dla ktorego testy na galezi bylyby niebezpieczne, albo None.
 
-        Budowanie uruchamia kod napisany przez agenta. Kazdy workflow, ktory ruszy dla tych plikow, musi wiec sam
-        zadeklarowac token tylko do odczytu i nie zostawiac go w checkout. Watpliwosc = blokada."""
-        for path in sorted(p for p in snap["all"] if re.match(r"^\.github/workflows/[^/]+\.ya?ml$", p)):
-            text = decode(download("https://raw.githubusercontent.com/%s/%s/%s" % (snap["repo"], snap["sha"], path)), path)
-            problem = workflow_problem(text, scope)
-            if problem:
-                return "%s %s" % (path, problem)
+        Budowanie uruchamia kod napisany przez agenta, wiec KAZDY plik automatyki w repo musi byc co do bajtu tym,
+        ktory przeszedl review (workflows.json). Nowy, zmieniony lub usuniety plik = blokada, bez zgadywania po tresci."""
+        trusted = trusted or json.loads(Path(__file__).with_name("workflows.json").read_text(encoding="utf-8"))
+        if snap["repo"].lower() != trusted["repo"].lower():
+            return "automatyka tego repo nie była sprawdzana."
+        found = {p for p, mode in snap["all"].items() if p.lower().startswith(".github/") and mode != "040000"}
+        for path in sorted(found ^ set(trusted["files"])):
+            return ("nieznany plik " if path in found else "brakuje pliku ") + path
+        for path, digest in trusted["files"].items():
+            if stop.is_set():
+                raise Stopped()
+            data = download("https://raw.githubusercontent.com/%s/%s/%s" % (snap["repo"], snap["sha"], path))
+            if hashlib.sha256(data).hexdigest() != digest:
+                return "niesprawdzona wersja " + path
         return None
 
     def draft_pr(self, repo, branch, base, title, body, stop):
@@ -182,7 +167,10 @@ class Writer:
         if any(r["status"] != "completed" for r in runs):
             return "trwa", "", None
         bad = [r for r in runs if r["conclusion"] not in ("success", "skipped", "neutral")]
-        return ("blad", ", ".join(r["name"] for r in bad), bad[0]["id"]) if bad else ("ok", ", ".join(r["name"] for r in runs), None)
+        if bad:
+            return "blad", ", ".join(r["name"] for r in bad), bad[0]["id"]
+        good = [r["name"] for r in runs if r["conclusion"] == "success"]
+        return ("ok", ", ".join(good), None) if good else ("brak", "", None)      # same pominiete to nie zaliczone
 
     def log(self, repo, job, stop):
         try:

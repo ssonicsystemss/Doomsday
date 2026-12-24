@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FILES = sorted(p.name for p in HERE.iterdir() if p.suffix in (".py", ".bat", ".md") and p.name != "release.py")
+FILES = sorted(p.name for p in HERE.iterdir() if (p.suffix in (".py", ".bat", ".md") or p.name == "workflows.json") and p.name != "release.py")
 
 
 def content(name):

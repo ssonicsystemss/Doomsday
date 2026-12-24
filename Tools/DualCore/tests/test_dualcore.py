@@ -152,18 +152,34 @@ class Plan(Base):
         s.send(chat, "x", "Plan i praca", on_event=on_event)
         self.assertFalse([c for c in self.calls(self.gh) if c["method"] != "GET"])
 
-    def test_unsafe_workflows_block_work(self):
-        safe = ("on:\n  push:\n    paths:\n      - 'src/**'\n\npermissions:\n  contents: read\n\njobs:\n  b:\n    steps:\n"
-                "      - uses: actions/checkout@v5\n        with:\n          persist-credentials: false\n")
-        w = github.workflow_problem
-        self.assertIsNone(w(safe, ["src/a.txt"]))
-        self.assertIsNone(w(safe.replace("read", "write"), ["other"]))
-        for bad in (safe.replace("read", "write"), safe.replace("permissions:\n  contents: read\n", ""),
-                    safe.replace("persist-credentials: false", "x: y"), safe + "      - run: ${{ secrets.X }}\n",
-                    safe.replace("permissions:", "permissions: write-all #"), safe.replace("  b:\n", "  b:\n    permissions:\n      packages: write\n")):
-            self.assertTrue(w(bad, ["src/a.txt"]), bad)
-        self.assertTrue(w(safe.replace("read", "write"), ["src"]))
-        self.assertTrue(w(safe.replace("read", "write").replace("paths:", "paths-ignore:"), ["src"]))
+    def test_only_reviewed_workflows(self):
+        w, files = github.Writer(), {".github/workflows/a.yml": b"on: push"}
+        trusted = {"repo": "a/b", "files": {p: hashlib.sha256(d).hexdigest() for p, d in files.items()}}
+        snap = lambda **more: {"repo": "a/b", "sha": "c", "all": {".github": "040000", ".github/workflows/a.yml": "100644", "x": "100644", **more}}
+        old, github.download = github.download, lambda url: files[url.split("/c/")[1]]
+        try:
+            check = lambda s: w.unsafe_builds(s, threading.Event(), trusted)
+            self.assertIsNone(check(snap()))
+            self.assertIn("nieznany", check(snap(**{".github/actions/z/action.yml": "100644"})))
+            self.assertIn("nie była", check({**snap(), "repo": "c/d"}))
+            self.assertIn("brakuje", check({**snap(), "all": {}}))
+            files[".github/workflows/a.yml"] = b"on: push\npermissions: {contents: write}"
+            self.assertIn("niesprawdzona", check(snap()))
+        finally:
+            github.download = old
+
+    def test_skipped_checks_are_not_a_pass(self):
+        w = github.Writer()
+        for runs, want in (([], "brak"), (["skipped", "neutral"], "brak"), (["success", "skipped"], "ok"), (["success", "cancelled"], "blad")):
+            w.api = lambda *a, **k: {"check_runs": [{"name": c, "status": "completed", "conclusion": c, "id": 1} for c in runs]}
+            self.assertEqual(w.checks("a/b", "c", None)[0], want)
+
+    def test_worker_and_reviewer_never_see_the_chat(self):
+        self.store.settings["auto"] = True
+        self.run_mode("Plan i praca", self.session(gpt="codex_bad"), text="PRYWATNE SŁOWA", chat=self.chat(repo=True))
+        work = [c["prompt"] for c in self.calls() if "Uzgodniony plan" in c["prompt"]]
+        self.assertGreaterEqual(len(work), 6)
+        self.assertFalse(any("PRYWATNE" in p for p in work))
 
     def test_new_file_cannot_hit_hidden_paths(self):
         all_paths = FakeRepo().snapshot("a/b", "main")["all"]
@@ -489,6 +505,22 @@ class Update(Base):
     def test_only_known_names(self):
         for name in ("x.exe", "../x.py", "a/b.py", ".pomin", "X.PY"):
             self.assertIsNone(self.go(self.install() if not (self.root / "app").exists() else self.root / "app", extra=(name,)), name)
+
+    def test_direct_push_is_not_installed(self):
+        def web(merged):
+            def get(url):
+                if "/pulls" in url:
+                    return json.dumps([{"merged_at": merged, "base": {"ref": "main", "repo": {"full_name": updater.SOURCE}}}]).encode()
+                return b'[{"sha": "x"}]' if "path=" in url else b'{"sha": "h"}'
+            return get
+        old = updater.download
+        try:
+            updater.download = web("2026-12-24")
+            self.assertEqual(updater.latest_sha(), "h")
+            updater.download = web(None)
+            self.assertRaises(core.CallError, updater.latest_sha)
+        finally:
+            updater.download = old
 
     def test_git_checkout_is_left_alone(self):
         root = self.install()

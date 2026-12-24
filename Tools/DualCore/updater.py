@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 SOURCE = "ssonicsystemss/Doomsday"
 FOLDER = "Tools/DualCore"
 MANIFEST = "version.json"
-NAME = re.compile(r"^([a-z_]+\.py|START_DUALCORE\.bat|README\.md)$")
+NAME = re.compile(r"^([a-z_]+\.py|START_DUALCORE\.bat|README\.md|workflows\.json)$")
 
 
 def number(v):
@@ -38,7 +38,14 @@ def fetch(sha, name):
 
 
 def latest_sha():
-    return json.loads(download("https://api.github.com/repos/%s/commits/main" % SOURCE))["sha"]
+    """Commit z main, ale tylko gdy ostatnia zmiana DUALCORE weszla przez zlaczony PR. Bezposredni push sie nie zainstaluje."""
+    api = "https://api.github.com/repos/%s/" % SOURCE
+    head = json.loads(download(api + "commits/main"))["sha"]
+    last = json.loads(download(api + "commits?sha=%s&path=%s&per_page=1" % (head, FOLDER)))
+    pulls = json.loads(download(api + "commits/%s/pulls" % last[0]["sha"])) if last else []
+    if not any(p.get("merged_at") and p["base"]["ref"] == "main" and p["base"]["repo"]["full_name"] == SOURCE for p in pulls):
+        raise CallError("Ostatnia zmiana DUALCORE nie przeszła przez PR.")
+    return head
 
 
 def update(root=HERE, fetch=fetch, latest=latest_sha):
@@ -85,7 +92,7 @@ def update(root=HERE, fetch=fetch, latest=latest_sha):
             raise
         shutil.rmtree(part, ignore_errors=True)
         return version
-    except (CallError, OSError, ValueError, KeyError, TypeError, SyntaxError):
+    except (CallError, OSError, ValueError, KeyError, TypeError, IndexError, SyntaxError):
         return None
 
 

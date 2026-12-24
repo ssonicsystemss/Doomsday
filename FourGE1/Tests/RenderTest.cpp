@@ -276,7 +276,7 @@ static void performanceChecks()
             configureStressDist (stress, k);
         }
         configureStressDist (stress, dist::kickModule);
-        auto engine = std::make_unique<dsp::Engine>();
+        auto engine = std::make_unique<g4::dsp::Engine>();
         constexpr int block = 32;
         engine->prepare (sr, block);
         engine->noteOn (33, 1.f);

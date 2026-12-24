@@ -7,6 +7,7 @@ testow ask() odmawia pracy. Kazda prawdziwa odpowiedz jest dodatkowo sprawdzana 
 import json
 import os
 import re
+import shlex
 import tempfile
 import threading
 from pathlib import Path
@@ -54,6 +55,10 @@ class Agent:
             raise CallError("%s jest zablokowany, dopóki test izolacji nie przejdzie. Kliknij „Sprawdź”." % NAMES[self.who])
         return self.parse(*self.run(prompt, timeout, stop))
 
+    def signed_in(self, base, stop):
+        code, out, err = run_process(base + self.status_args, "", None, 60, stop, box=self.box)
+        return self.logged_in(code, out + err)
+
     def package_dir(self, exe):
         """Folder samej paczki programu, tylko do odczytu dla pudelka."""
         parts = self.package.replace("/", os.sep)
@@ -64,7 +69,7 @@ class Agent:
 
     def login_command(self):
         """Oficjalne logowanie w osobnym oknie. Poza pudelkiem, bo wraca do niego przegladarka; model tu nie bierze udzialu."""
-        return self.base() + self.login.split()[1:], clean_env({"CLAUDE_CONFIG_DIR": str(self.box.config)} if self.box and self.who == CLAUDE else {})
+        return self.base() + shlex.split(self.login)[1:], clean_env({"CLAUDE_CONFIG_DIR": str(self.box.config)} if self.box and self.who == CLAUDE else {})
 
     def fail(self, detail):
         raise CallError("%s zgłosił błąd: %s" % (NAMES[self.who], (detail or "").strip()[-600:] or "brak opisu"))
@@ -95,8 +100,7 @@ class Agent:
             problem = isolation.check(self)
             if problem:
                 return "izolacja", problem
-            code, out, err = run_process(base + self.status_args, "", None, 60, stop, box=self.box)
-            if not self.logged_in(code, out + err):
+            if not self.signed_in(base, stop):
                 return "niezalogowany", version
             self.verified = mark
             return "ok", version
@@ -116,7 +120,7 @@ def json_lines(out):
 
 class Codex(Agent):
     who, program, package = CHATGPT, "codex", "@openai/codex"
-    install, login, status_args = "npm install -g @openai/codex", "codex login", ["login", "status"]
+    install, login, status_args = "npm install -g @openai/codex", 'codex login -c cli_auth_credentials_store=\'"file"\'', ["login", "status"]
     tail = ["-"]
     # Glowna blokada na kazdym systemie: wszystkie narzedzia wylaczone (features) + test izolacji.
     # Poza Windows druga warstwa: profil bez odczytu dysku, zapisu i sieci. Nie laczyc z --sandbox, bo to wylacza profil.
@@ -130,6 +134,10 @@ class Codex(Agent):
     def __init__(self, exe=None):
         super().__init__(exe)
         self._features = None
+
+    def signed_in(self, base, stop):
+        # `codex login status` czyta config.toml, do ktorego pudelko nie ma dostepu
+        return self.box.codex_signed_in() if self.box else super().signed_in(base, stop)
 
     def features(self, stop):
         """Wylaczamy KAZDA wlaczona funkcje zgloszona przez zainstalowana wersje (poza logowaniem i transportem)."""

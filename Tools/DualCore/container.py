@@ -4,6 +4,7 @@ Program w srodku widzi tylko Windows, wlasny plik .exe i jeden folder DUALCORE. 
 Dokumentow czy Pulpitu, a pudelko nie, niezaleznie od tego, co zrobi Codex, Claude albo ich model.
 """
 import ctypes
+import json
 import os
 import subprocess
 import threading
@@ -105,9 +106,21 @@ class Box:
                 ident.write_text(str(uuid.uuid4()), encoding="ascii")
             _icacls(self.program, Path.home(), "/grant", ":(X,RA)")
             _icacls(self.program, self.codex, "/grant", ":(RX,WD,AD)")
+            self.refresh()
+
+    def refresh(self):
+        """Przed kazdym uruchomieniem: Codex po odswiezeniu logowania moze podmienic plik na nowy, bez wpisu dla pudelka."""
+        if self.program == "codex" and self.consent:
             for n in self.CODEX_FILES:
                 if (self.codex / n).exists():
-                    _icacls(self.program, self.codex / n, "/grant", ":(R,W)")
+                    _icacls(self.program, self.codex / n, "/grant", ":(R,W,D)")
+
+    def codex_signed_in(self):
+        """Logowanie kontem ChatGPT (nie platnym kluczem API). Sprawdzamy sama obecnosc, tresci nigdzie nie przekazujemy."""
+        try:
+            return bool(json.loads((self.codex / "auth.json").read_text(encoding="utf-8"))["tokens"]["access_token"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
 
     def private(self):
         """Wszystko w ~/.codex, czego pudelko nie moze przeczytac."""

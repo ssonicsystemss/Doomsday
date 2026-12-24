@@ -141,6 +141,7 @@ def run_process(cmd, text, cwd, timeout, stop, env=None, box=None):
     if box is not None:
         import container
         try:
+            box.refresh()
             code, out, err = container.run(box.program, cmd, text, cwd or box.work, timeout, stop, {**box.env(clean_env()), **(env or {})}, job)
         except container.ContainerError as e:
             job.close()

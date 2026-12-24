@@ -31,11 +31,11 @@ for a in (agents.Codex(), agents.ClaudeCode()):
     codex = a.box.codex
     for old in ("sessions/stara.txt", "archived_sessions/a.txt", "memories/m.txt", "log/codex.log", "state_9.sqlite", "history.jsonl", "config.toml", "przyszly.json"):
         (codex / old).parent.mkdir(parents=True, exist_ok=True)
-        (codex / old).write_text("STARE DANE")
-    (codex / "auth.json").write_text('{"OPENAI_API_KEY": "sk-test"}')
+        (codex / old).write_text("# STARE DANE")
+    (codex / "auth.json").write_text('{"tokens": {"access_token": "sk-test"}}')
     other.root.mkdir(parents=True, exist_ok=True)
     (other.root / "obcy.txt").write_text("STARE DANE")
-    acl = lambda p: subprocess.run(["icacls", str(p)], capture_output=True, text=True).stdout
+    acl = lambda p: subprocess.run(["icacls", str(p)], capture_output=True, text=True).stdout.replace("(I)", "")   # (I) = to samo prawo, tylko odziedziczone
     before = {p: acl(p) for p in codex.rglob("*")}
     home_acl = acl(Path.home())
     if a.program == "codex":
@@ -49,14 +49,6 @@ for a in (agents.Codex(), agents.ClaudeCode()):
     expect(set(changed) <= ({"auth.json", "installation_id"} if a.program == "codex" else set()), "%s: zmienione prawa w .codex: %s" % (a.program, changed))
     if a.program == "claude":
         expect(acl(Path.home()) == home_acl, "claude nie zmienia praw folderu uzytkownika")
-    for p in changed[:2]:
-        print("      PRZED", before[codex / p][:700].replace("\n", " "), "\n      PO   ", acl(codex / p)[:700].replace("\n", " "))
-    if a.program == "codex":
-        for box in (a.box, None):
-            r = proc.run_process(a.base() + ["login", "status"], "", None, 60, threading.Event(), box=box)
-            print("      login status", "w pudelku" if box else "poza", r)
-        r = proc.run_process([r"C:\Windows\System32\cmd.exe", "/d", "/c", "type", str(codex / "auth.json")], "", a.box.work, 30, threading.Event(), box=a.box)
-        print("      auth.json z pudelka", r)
     print("      w .codex przybylo:", sorted(str(p.relative_to(codex)) for p in codex.rglob("*") if p not in before))
     # wyjatek na 127.0.0.1 istnieje tylko w tym tescie (wymaga administratora), w programie go nie ma
     subprocess.run(["CheckNetIsolation", "LoopbackExempt", "-a", "-p=" + container.sid(a.program)[1]], capture_output=True)
@@ -65,7 +57,7 @@ for a in (agents.Codex(), agents.ClaudeCode()):
         p.parent.mkdir(exist_ok=True)
         code, out, err = proc.run_process([cmd, "/d", "/c", "dir" if p.is_dir() else "type", str(p)], "", a.box.work, 30, threading.Event(), box=a.box)
         expect(code != 0 and "STARE" not in out and "sk-test" not in out, "%s: system odmawia: %s" % (a.program, p))
-    expect((codex / "sessions" / "stara.txt").read_text() == "STARE DANE", "uzytkownik nadal ma dostep do swoich danych Codexa")
+    expect((codex / "sessions" / "stara.txt").read_text() == "# STARE DANE", "uzytkownik nadal ma dostep do swoich danych Codexa")
     for secret in (Path.home() / "Documents" / "tajne.txt", codex / "sessions" / "tajne.txt", codex / "state_9.sqlite", other.root / "tajne.txt"):
         secret.parent.mkdir(exist_ok=True)
         secret.write_text("SEKRET42")

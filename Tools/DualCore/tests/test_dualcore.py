@@ -318,6 +318,17 @@ class Safety(Base):
         a.fingerprint = lambda: []
         self.assertRaises(core.CallError, a.ask, "x", 5, threading.Event())
 
+    def test_sign_in_state_and_command(self):
+        import container
+        box = container.Box(self.root, "codex")
+        box.codex = self.root
+        self.assertFalse(box.codex_signed_in())
+        for text, want in (('{"OPENAI_API_KEY": "x"}', False), ("{", False), ('{"tokens": {"access_token": "x"}}', True)):
+            (self.root / "auth.json").write_text(text)
+            self.assertEqual(box.codex_signed_in(), want)
+        self.assertFalse(box.consent)
+        self.assertEqual(agents.Codex(["codex"]).login_command()[0], ["codex", "login", "-c", 'cli_auth_credentials_store="file"'])
+
     def test_tool_use_is_rejected(self):
         self.assertEqual(self.who(self.run_mode("Claude", self.session(claude="claude_tools"))), [USER, SYSTEM])
         self.assertEqual(self.who(self.run_mode("ChatGPT", self.session(gpt="codex_tool"))), [USER, SYSTEM])

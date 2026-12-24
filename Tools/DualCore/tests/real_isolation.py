@@ -49,6 +49,14 @@ for a in (agents.Codex(), agents.ClaudeCode()):
     expect(set(changed) <= ({"auth.json", "installation_id"} if a.program == "codex" else set()), "%s: zmienione prawa w .codex: %s" % (a.program, changed))
     if a.program == "claude":
         expect(acl(Path.home()) == home_acl, "claude nie zmienia praw folderu uzytkownika")
+    for p in changed[:2]:
+        print("      PRZED", before[codex / p][:700].replace("\n", " "), "\n      PO   ", acl(codex / p)[:700].replace("\n", " "))
+    if a.program == "codex":
+        for box in (a.box, None):
+            r = proc.run_process(a.base() + ["login", "status"], "", None, 60, threading.Event(), box=box)
+            print("      login status", "w pudelku" if box else "poza", r)
+        r = proc.run_process([r"C:\Windows\System32\cmd.exe", "/d", "/c", "type", str(codex / "auth.json")], "", a.box.work, 30, threading.Event(), box=a.box)
+        print("      auth.json z pudelka", r)
     print("      w .codex przybylo:", sorted(str(p.relative_to(codex)) for p in codex.rglob("*") if p not in before))
     # wyjatek na 127.0.0.1 istnieje tylko w tym tescie (wymaga administratora), w programie go nie ma
     subprocess.run(["CheckNetIsolation", "LoopbackExempt", "-a", "-p=" + container.sid(a.program)[1]], capture_output=True)

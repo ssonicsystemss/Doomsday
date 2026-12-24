@@ -8,10 +8,11 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 from ctypes import wintypes as w
 from pathlib import Path
 
-NAME = "SonicSystems.DualCore"
+NAME = "SonicSystems.DualCore."          # + codex albo claude: kazdy program ma wlasna tozsamosc i wlasne pudelko
 INTERNET = "S-1-15-3-1"
 
 
@@ -55,12 +56,12 @@ def _api():
     return k, a, u
 
 
-def sid():
+def sid(program):
     """(wskaznik, tekst) identyfikatora pudelka. Tworzy je przy pierwszym uzyciu."""
     k, a, u = _api()
     p = ctypes.c_void_p()
-    hr = u.CreateAppContainerProfile(NAME, "DUALCORE", "Rozmowa bez dostepu do plikow", None, 0, ctypes.byref(p))
-    if hr != 0 and u.DeriveAppContainerSidFromAppContainerName(NAME, ctypes.byref(p)) != 0:
+    hr = u.CreateAppContainerProfile(NAME + program, "DUALCORE", "Rozmowa bez dostepu do plikow", None, 0, ctypes.byref(p))
+    if hr != 0 and u.DeriveAppContainerSidFromAppContainerName(NAME + program, ctypes.byref(p)) != 0:
         raise ContainerError("Windows nie pozwolił utworzyć pudełka (0x%08X)." % (hr & 0xFFFFFFFF))
     s = w.LPWSTR()
     if not a.ConvertSidToStringSidW(p, ctypes.byref(s)):
@@ -68,59 +69,68 @@ def sid():
     return p, s.value
 
 
-def _icacls(path, kind, spec=None):
+def _icacls(program, path, kind, spec=None):
     icacls = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "icacls.exe")
-    r = subprocess.run([icacls, str(path), kind] + ([] if spec is None else ["*" + sid()[1] + spec]) + ["/Q"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    r = subprocess.run([icacls, str(path), kind] + ([] if spec is None else ["*" + sid(program)[1] + spec]) + ["/Q"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if r.returncode != 0:
         raise ContainerError("Windows nie pozwolił ustawić dostępu pudełka do: %s" % path)
 
 
 class Box:
-    """Folder pudelka i wyjatki dostepu. Wszystkie wpisy dotycza tylko tozsamosci pudelka, nie zmieniaja praw uzytkownika."""
-    # stare rozmowy i ustawienia zwyklego Codexa: pudelko ich nie widzi
-    CODEX_PRIVATE = ("sessions", "archived_sessions", "memories")
-    CODEX_PRIVATE_FILES = ("history.jsonl", "config.toml")
+    """Osobny folder i osobna tozsamosc dla jednego programu. Wpisy dostepu dotycza tylko tej tozsamosci."""
+    # Jedyne rzeczy ze zwyklego ~/.codex, ktore widzi Codex w pudelku. Rozmowy, bazy, logi i ustawienia nie.
+    CODEX_FILES = ("auth.json", "installation_id")
 
-    def __init__(self, root):
-        self.root = Path(root) / "pudelko"
-        self.home, self.claude, self.work = (self.root / n for n in ("dom", "claude", "praca"))
+    def __init__(self, root, program):
+        self.program = program
+        self.root = Path(root) / "pudelka" / program
+        self.home, self.config, self.work = (self.root / n for n in ("dom", "ustawienia", "praca"))
         self.codex = Path.home() / ".codex"
+        self.consent = program != "codex"     # Codex rusza dopiero po zgodzie wlasciciela na uzycie jego logowania
 
-    def prepare(self, programs):
-        for d in (self.home, self.claude, self.work, self.codex):
+    def prepare(self, package):
+        for d in (self.home, self.config, self.work):
             d.mkdir(parents=True, exist_ok=True)
-        _icacls(self.root, "/grant", ":(OI)(CI)(M)")
-        # Codex na Windows zna tylko swoj zwykly folder ~/.codex. Dostaje go bez prywatnych czesci, a z folderu
-        # uzytkownika samo prawo sprawdzenia, ze istnieje (bez listy plikow i bez ich tresci).
-        _icacls(Path.home(), "/grant", ":(X,RA)")
-        # Windows ignoruje zakazy (deny) dla pudelek, wiec prywatne czesci nie moga dostac pozwolenia w ogole:
-        # najpierw odcinamy je od dziedziczenia (prawa uzytkownika zostaja te same), dopiero potem dopuszczamy .codex.
-        for n in self.CODEX_PRIVATE:
-            (self.codex / n).mkdir(exist_ok=True)
-        for p in self.private():
-            _icacls(p, "/inheritance:d")
-            _icacls(p, "/remove:g", "")
-        _icacls(self.codex, "/grant", ":(OI)(CI)(M)")
-        for p in programs:
-            _icacls(p, "/grant", ":(OI)(CI)(RX)" if Path(p).is_dir() else ":(RX)")
+        _icacls(self.program, self.root, "/grant", ":(OI)(CI)(M)")
+        _icacls(self.program, package, "/grant", ":(OI)(CI)(RX)" if Path(package).is_dir() else ":(RX)")
+        if self.program == "codex":
+            if not self.consent:
+                raise ContainerError("Codex czeka na Twoją zgodę.")
+            # Codex na Windows nie rusza w pudelku z wlasnym CODEX_HOME (GetFinalPathNameByHandle pyta MountPointManager,
+            # ktory nie wpuszcza AppContainer). Musi wiec zobaczyc ~/.codex. Bez dziedziczenia: nic innego, takze
+            # przyszlego, nie staje sie dostepne. Na folderze uzytkownika samo prawo sprawdzenia, ze istnieje.
+            self.codex.mkdir(exist_ok=True)
+            ident = self.codex / "installation_id"
+            if not ident.exists():
+                ident.write_text(str(uuid.uuid4()), encoding="ascii")
+            _icacls(self.program, Path.home(), "/grant", ":(X,RA)")
+            _icacls(self.program, self.codex, "/grant", ":(RX,WD,AD)")
+            for n in self.CODEX_FILES:
+                if (self.codex / n).exists():
+                    _icacls(self.program, self.codex / n, "/grant", ":(R,W)")
 
     def private(self):
-        return [self.codex / n for n in self.CODEX_PRIVATE + self.CODEX_PRIVATE_FILES if (self.codex / n).exists()]
+        """Wszystko w ~/.codex, czego pudelko nie moze przeczytac."""
+        if not self.codex.is_dir():
+            return []
+        allowed = self.CODEX_FILES if self.program == "codex" else ()
+        return [p for p in self.codex.iterdir() if p.name not in allowed]
 
     def env(self, base):
         e = dict(base)
         e.pop("CODEX_HOME", None)
         for n in ("USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"):
             e[n] = str(self.home)
-        e.update(HOMEDRIVE=self.home.drive, HOMEPATH=str(self.home)[len(self.home.drive):], CLAUDE_CONFIG_DIR=str(self.claude))
+        e.update(HOMEDRIVE=self.home.drive, HOMEPATH=str(self.home)[len(self.home.drive):],
+                 CLAUDE_CONFIG_DIR=str(self.config), CODEX_SQLITE_HOME=str(self.config))
         return e
 
 
-def run(cmd, text, cwd, timeout, stop, env, job):
+def run(program, cmd, text, cwd, timeout, stop, env, job):
     """(kod, stdout, stderr) albo ('stop'|'czas', '', ''). job: Job Object z proc.py, zamykany przez wolajacego."""
     import msvcrt
     k, a, u = _api()
-    box, _ = sid()
+    box, _ = sid(program)
     net = ctypes.c_void_p()
     a.ConvertStringSidToSidW(INTERNET, ctypes.byref(net))
     caps = (_Attr * 1)(_Attr(net, 4))

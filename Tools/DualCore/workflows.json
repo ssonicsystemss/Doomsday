@@ -15,7 +15,7 @@
   ".github/workflows/build-re4ge.yml": "29a3b6db7527940fc2ecb3a281c933797fee48bf21deeca6d740cd4bff5addfc",
   ".github/workflows/build-throne-of-titans.yml": "609949b6a5369a7561da02a0a5c41c8f301fa5fe0285b89df51d5eeb18931011",
   ".github/workflows/build-windows.yml": "706f7c4954bf9ecfd09445762a180f3068af1a409340f56e05c3c999b02ae05e",
-  ".github/workflows/test-dualcore.yml": "5bf538d630a6042f1571de11c099bbc57fa092dc6875defbdb98f41e54f1e5f9",
-  ".github/workflows/release-dualcore.yml": "04dc95863dd4f70ad5a236745ba38dca8b18459b18d34c34d44b99323f59c8f5"
+  ".github/workflows/test-dualcore.yml": "5561b8c6dfaeb056893b448534f905024e7eb31e0264535be0ae690a5c6e95de",
+  ".github/workflows/release-dualcore.yml": "82765999f496320aa55ed3afba83a9dacceceb5c5f741cfdf8b04db03a7dfbd7"
  }
 }

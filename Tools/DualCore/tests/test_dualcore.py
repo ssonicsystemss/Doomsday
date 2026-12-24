@@ -26,7 +26,7 @@ class Base(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.log, self.gh = str(self.root / "log.txt"), str(self.root / "gh.txt")
         self.store = core.Store(self.root / "data")
-        self.store.settings["timeout"] = 30
+        self.store.settings.update(timeout=30, plan_seen=True)
 
     def fake(self, mode, log=None):
         return [sys.executable, str(HERE / "fake_cli.py"), mode, log or self.log]
@@ -201,6 +201,12 @@ class Plan(Base):
         s._ask = slow
         s.send(chat, "x", "Plan i praca")
         self.assertEqual(self.calls(self.gh), [])
+
+    def test_first_auto_start_needs_the_owner_to_see_the_plan(self):
+        self.store.settings.update(auto=True, plan_seen=False)
+        chat = self.run_mode("Plan i praca", chat=self.chat(repo=True))
+        self.assertEqual(self.calls(self.gh), [])
+        self.assertIn("ZADANIE | CHATGPT", chat["brief"])
 
     def test_auto_discussion_starts_work_too(self):
         self.store.settings["auto"] = True
@@ -523,15 +529,29 @@ class Update(Base):
         self.assertFalse(signing.verify(b"x", b"\1", 3))
 
     def test_enable_keeps_private_key_off_disk(self):
-        sent = {}
+        sent, state = {}, {"branches": [{"id": 1, "name": "*"}], "bypass": False, "people": [7]}
 
         class W:
             def api(self, method, path, body=None, stop=None):
                 sent[method + " " + path.split("/")[-1]] = body
-                return {"id": 7, "branch_policies": [{"id": 1, "name": "*"}]}
+                if method == "DELETE":
+                    state["branches"] = []
+                if method == "POST":
+                    state["branches"].append({"id": 2, **body})
+                if path.endswith("policies"):
+                    return {"branch_policies": state["branches"]}
+                return {"id": 7, "can_admins_bypass": state["bypass"], "deployment_branch_policy": {"custom_branch_policies": True},
+                        "protection_rules": [{"type": "required_reviewers", "reviewers": [{"reviewer": {"id": i}} for i in state["people"]]}]}
 
             def secret(self, repo, env, name, value, stop):
                 sent["secret"] = (env, json.loads(value))
+        for bad in ({"bypass": True}, {"people": []}, {"people": [7, 8]}):
+            good = dict(state)
+            state.update(bad)
+            self.assertRaises(core.CallError, updater.enable, self.root, W())
+            state.update({k: good[k] for k in bad})
+        self.assertNotIn("secret", sent)
+        self.assertIsNone(updater.public_key(self.root))
         updater.enable(self.root, W())
         n = updater.public_key(self.root)
         env, key = sent["secret"]

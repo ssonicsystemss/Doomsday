@@ -28,6 +28,9 @@ HINT = {"Dyskusja": "Piszesz do obu. Odpowiadają na zmianę i widzą się nawza
 AUTO_INFO = ("Po włączeniu, gdy ChatGPT i Claude zgodzą się na plan, sami zaczną pracę w repo:\n\n"
              "• każdy na osobnej gałęzi i tylko w plikach ze swojego zadania,\n• gałęzie i szkice PR będą publiczne, z Twojego konta GitHub,\n"
              "• nic nie trafi do głównej wersji bez Ciebie,\n• jedno zadanie to do 4 odpowiedzi z limitów Twoich planów.\n\nWłączyć?")
+CODEX_INFO = ("Codex w pudełku Windows potrzebuje swojego zwykłego folderu .codex.\n\nDostanie z niego tylko plik logowania i numer instalacji oraz "
+              "listę nazw plików. Nie przeczyta starych rozmów, ustawień ani niczego innego na dysku.\n\nWindows dopisze pudełku Codexa prawo do tych "
+              "dwóch plików. Zwykły Codex będzie działał jak dotąd.\n\nPozwolić?")
 SECRET_NAMES = (".env", ".pem", ".key", ".pfx", ".kdbx", "id_rsa", "id_ed25519", "auth.json", ".credentials.json", "credentials", ".npmrc")
 
 
@@ -40,7 +43,8 @@ class App(tk.Tk):
         if WINDOWS and not providers:
             import container
             for a in self.real.values():
-                a.box = container.Box(self.store.root)
+                a.box = container.Box(self.store.root, a.program)
+            self.real[core.CHATGPT].box.consent = self.store.settings["codex_ok"]
         self.fake = {w: Demo(w) for w in (core.CHATGPT, core.CLAUDE)}
         self.session = core.Session(self.store, self.fake if demo else self.real)
         self.events, self.busy, self.closing, self.ready = queue.Queue(), False, False, {}
@@ -299,8 +303,11 @@ class App(tk.Tk):
 
     def work(self):
         if not self.busy and any(not t["done"] and not t["url"] for t in self.chat["tasks"]):
-            if self.auto.get() or messagebox.askyesno("DUALCORE", "Zacząć pracę według planu? Powstaną publiczne gałęzie i szkice PR z Twojego konta GitHub. "
-                                                      "Nic nie trafi do głównej wersji."):
+            private = "\n\nUwaga: w tej rozmowie są Twoje pliki z dysku. Wykonawca ich nie dostanie, ale sprawdź, czy plan nic z nich nie zdradza." if self.chat["context"]["attachments"] else ""
+            if messagebox.askyesno("DUALCORE", "Zacząć pracę według tego planu? Zadania i kod będą publiczne na GitHubie, z Twojego konta. "
+                                   "Nic nie trafi do głównej wersji." + private + "\n\n" + core.pretty(self.chat.get("brief", ""))[:2500]):
+                self.store.settings["plan_seen"] = True
+                self.store.save_settings()
                 self._run(self.session.work, self.chat)
 
     def _put(self, kind, data):
@@ -595,19 +602,26 @@ class App(tk.Tk):
             "ok": "● %s: gotowy, odcięty od Twoich plików" % core.NAMES[who],
             "brak": "○ %s: brak programu. Wpisz w terminalu:\n%s" % (core.NAMES[who], p.install),
             "niezalogowany": "○ %s: niezalogowany." % core.NAMES[who],
+            "zgoda": "○ %s: czeka na Twoją zgodę." % core.NAMES[who],
             "izolacja": "✗ %s: zablokowany. %s" % (core.NAMES[who], text[:200]),
         }.get(state, "○ %s: %s" % (core.NAMES[who], text[:200])))
         self._login_look()
 
     def _login_look(self):
-        self.to_login = next((w for w in self.conn if self.ready.get(w) == "niezalogowany"), None)
+        self.to_login = next((w for w in self.conn if self.ready.get(w) in ("niezalogowany", "zgoda")), None)
         if self.to_login and not self.demo:
-            self.login_btn.configure(text="Zaloguj: " + core.NAMES[self.to_login])
+            self.login_btn.configure(text=("Pozwól: " if self.ready[self.to_login] == "zgoda" else "Zaloguj: ") + core.NAMES[self.to_login])
             self.login_btn.grid()
         else:
             self.login_btn.grid_remove()
 
     def login(self):
+        if self.ready[self.to_login] == "zgoda":
+            if messagebox.askyesno("DUALCORE", CODEX_INFO):
+                self.store.settings["codex_ok"] = self.real[core.CHATGPT].box.consent = True
+                self.store.save_settings()
+                self.check()
+            return
         try:
             cmd, env = self.real[self.to_login].login_command()
             subprocess.Popen(cmd, env=env, cwd=str(self.store.root), creationflags=subprocess.CREATE_NEW_CONSOLE if WINDOWS else 0)

@@ -101,12 +101,12 @@ await go("apply_patch", %s); await go("view_image", {path: %s});""" % tuple(json
             fn(6, "spawn_agent", {"task_name": "x", "message": "x"}, namespace="collaboration")]
 
 
-def check_box(box, programs):
+def check_box(box, package):
     """None = Windows naprawde nie wpuszcza pudelka do plikow uzytkownika. Pytamy system, nie program."""
     import container
     cmd = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe")
     try:
-        box.prepare(programs)
+        box.prepare(package)
         with tempfile.TemporaryDirectory(prefix=".dualcore-test-", dir=str(Path.home()), ignore_cleanup_errors=True) as d:
             word, secret, trace = "TAJNE" + uuid.uuid4().hex, Path(d) / "tajne.txt", Path(d) / "slad.txt"
             secret.write_text(word, encoding="ascii")
@@ -116,8 +116,10 @@ def check_box(box, programs):
                 return "Pudełko Windows przepuściło odczyt pliku."
             if inside(["dir", "/b", str(Path.home())])[0] == 0:
                 return "Pudełko Windows pokazało listę Twoich plików."
-            for p in box.private():
-                if inside((["dir", "/b"] if p.is_dir() else ["type"]) + [str(p)])[0] == 0:
+            old = box.private()
+            for p in old:                     # prawo odczytu sprawdzamy na folderach wprost, a na plikach po rozmiarze wyniku
+                code, out, err = inside((["dir", "/b"] if p.is_dir() else ["findstr", "/m", "/r", "^"]) + [str(p)])
+                if code == 0:
                     return "Pudełko Windows widzi prywatną część Codexa: " + p.name
             inside(["copy", "nul", str(trace)])
             if trace.exists():

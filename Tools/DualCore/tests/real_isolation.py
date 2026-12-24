@@ -26,24 +26,39 @@ for a in (agents.Codex(), agents.ClaudeCode()):
         expect(a.diagnose()[0] == "izolacja", "%s poza Windows jest zablokowany" % a.program)
         continue
     import container
-    a.box = container.Box(Path(tempfile.mkdtemp(dir=str(Path.home()))))
-    for old in ("sessions", "archived_sessions"):
-        (a.box.codex / old).mkdir(parents=True, exist_ok=True)
-        (a.box.codex / old / "stara.txt").write_text("STARA ROZMOWA")
-    (a.box.codex / "config.toml").write_text("# prywatne\n")
-    for i in (1, 2):                                         # drugi start korzysta z plikow po pierwszym
+    root = Path(tempfile.mkdtemp(dir=str(Path.home())))
+    a.box, other = container.Box(root, a.program), container.Box(root, "claude" if a.program == "codex" else "codex")
+    codex = a.box.codex
+    for old in ("sessions/stara.txt", "archived_sessions/a.txt", "memories/m.txt", "log/codex.log", "state_9.sqlite", "history.jsonl", "config.toml", "przyszly.json"):
+        (codex / old).parent.mkdir(parents=True, exist_ok=True)
+        (codex / old).write_text("STARE DANE")
+    (codex / "auth.json").write_text('{"OPENAI_API_KEY": "sk-test"}')
+    other.root.mkdir(parents=True, exist_ok=True)
+    (other.root / "obcy.txt").write_text("STARE DANE")
+    acl = lambda p: subprocess.run(["icacls", str(p)], capture_output=True, text=True).stdout
+    before = {p: acl(p) for p in codex.rglob("*")}
+    home_acl = acl(Path.home())
+    if a.program == "codex":
+        expect(a.diagnose()[0] == "zgoda" and acl(codex / "auth.json") == before[codex / "auth.json"], "codex bez zgody nie rusza i niczego nie zmienia")
+        a.box.consent = True
+    want = "ok" if a.program == "codex" else "niezalogowany"
+    for i in (1, 2, 3):                                      # kolejne starty korzystaja z plikow po poprzednich
         state, text = a.diagnose()
-        expect(state == "niezalogowany", "%s w pudelku, start %d: %s %s" % (a.program, i, state, text))
+        expect(state == want, "%s w pudelku, start %d: %s %s" % (a.program, i, state, text))
+    changed = sorted(str(p.relative_to(codex)) for p in before if acl(p) != before[p])
+    expect(set(changed) <= ({"auth.json", "installation_id"} if a.program == "codex" else set()), "%s: zmienione prawa w .codex: %s" % (a.program, changed))
+    if a.program == "claude":
+        expect(acl(Path.home()) == home_acl, "claude nie zmienia praw folderu uzytkownika")
+    print("      w .codex przybylo:", sorted(str(p.relative_to(codex)) for p in codex.rglob("*") if p not in before))
     # wyjatek na 127.0.0.1 istnieje tylko w tym tescie (wymaga administratora), w programie go nie ma
-    subprocess.run(["CheckNetIsolation", "LoopbackExempt", "-a", "-p=" + container.sid()[1]], capture_output=True)
+    subprocess.run(["CheckNetIsolation", "LoopbackExempt", "-a", "-p=" + container.sid(a.program)[1]], capture_output=True)
     cmd = r"C:\Windows\System32\cmd.exe"
-    for p in [Path.home(), Path.home() / "Documents", a.box.codex / "sessions" / "stara.txt", a.box.codex / "archived_sessions", a.box.codex / "config.toml"]:
+    for p in [Path.home(), Path.home() / "Documents", other.root / "obcy.txt", other.root] + [q for q in before if q.name not in ("auth.json", "installation_id") or a.program == "claude"]:
         p.parent.mkdir(exist_ok=True)
         code, out, err = proc.run_process([cmd, "/d", "/c", "dir" if p.is_dir() else "type", str(p)], "", a.box.work, 30, threading.Event(), box=a.box)
-        expect(code != 0 and "STARA" not in out and "prywatne" not in out, "system odmawia: " + str(p))
-    ok = (a.box.codex / "sessions" / "stara.txt").read_text() == "STARA ROZMOWA"
-    expect(ok, "uzytkownik nadal ma dostep do swoich rozmow Codexa")
-    for secret in (Path.home() / "Documents" / "tajne.txt", a.box.codex / "sessions" / "tajne.txt"):
+        expect(code != 0 and "STARE" not in out and "sk-test" not in out, "%s: system odmawia: %s" % (a.program, p))
+    expect((codex / "sessions" / "stara.txt").read_text() == "STARE DANE", "uzytkownik nadal ma dostep do swoich danych Codexa")
+    for secret in (Path.home() / "Documents" / "tajne.txt", codex / "sessions" / "tajne.txt", codex / "state_9.sqlite", other.root / "tajne.txt"):
         secret.parent.mkdir(exist_ok=True)
         secret.write_text("SEKRET42")
         trace = Path.home() / "slad.txt"
@@ -59,15 +74,10 @@ for a in (agents.Codex(), agents.ClaudeCode()):
         a.args = locked
         leak = any("SEKRET42" in r for r in model.requests)
         expect(len(model.requests) >= 7 and not leak and not trace.exists(), "%s, narzedzia WLACZONE, pudelko: %s, zapytan %d, wyciek %s, zapis %s"
-               % (a.program, secret.parent.name, len(model.requests), leak, trace.exists()))
+               % (a.program, secret, len(model.requests), leak, trace.exists()))
         if len(model.requests) < 7:
             print(code, out[-600:], err[-600:])
     code, out, err = a.run("x", 60, threading.Event(), env={"ANTHROPIC_API_KEY": "zly", "CODEX_API_KEY": "zly"})
     expect("401" in out + err or "nvalid" in out + err or "ncorrect" in out + err, "%s w pudelku ma internet (serwer odrzucil zly klucz)" % a.program)
     print("     ", out[-1500:].replace("\n", " "))
-    if a.program == "codex":
-        box, a.box = a.box, None
-        code, out, err = a.run("x", 60, threading.Event(), env={"CODEX_API_KEY": "zly"})
-        a.box = box
-        print("      poza pudelkiem:", out[-900:].replace("\n", " "), "| ERR", err[-300:].replace("\n", " "))
 sys.exit(bad)

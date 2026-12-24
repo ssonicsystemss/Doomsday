@@ -64,7 +64,7 @@ class Agent:
 
     def login_command(self):
         """Oficjalne logowanie w osobnym oknie. Poza pudelkiem, bo wraca do niego przegladarka; model tu nie bierze udzialu."""
-        return self.base() + self.login.split()[1:], clean_env({"CLAUDE_CONFIG_DIR": str(self.box.claude)} if self.box and self.who == CLAUDE else {})
+        return self.base() + self.login.split()[1:], clean_env({"CLAUDE_CONFIG_DIR": str(self.box.config)} if self.box and self.who == CLAUDE else {})
 
     def fail(self, detail):
         raise CallError("%s zgłosił błąd: %s" % (NAMES[self.who], (detail or "").strip()[-600:] or "brak opisu"))
@@ -79,9 +79,11 @@ class Agent:
             return "brak", str(e)
         if self.box is None and not self.fixed:
             return "izolacja", isolation.ONLY_WINDOWS
+        if self.box and not self.box.consent:
+            return "zgoda", ""
         try:
             if self.box:
-                problem = isolation.check_box(self.box, [self.package_dir(base[0])])
+                problem = isolation.check_box(self.box, self.package_dir(base[0]))
                 if problem:
                     return "izolacja", problem
             code, out, err = run_process(base + ["--version"], "", None, 60, stop, box=self.box)
@@ -89,6 +91,7 @@ class Agent:
                 return "blad", (err or out).strip()[:200]
             version = (out.strip().splitlines() or ["?"])[0]
             mark = self.fingerprint()
+            self.args(stop)                   # lista funkcji powstaje w pudelku, zanim ruszy test blokady
             problem = isolation.check(self)
             if problem:
                 return "izolacja", problem
@@ -132,7 +135,7 @@ class Codex(Agent):
         """Wylaczamy KAZDA wlaczona funkcje zgloszona przez zainstalowana wersje (poza logowaniem i transportem)."""
         mark = self.fingerprint()
         if self._features is None or self._features[0] != mark:
-            code, out, err = run_process(self.base() + ["features", "list"], "", None, 60, stop)
+            code, out, err = run_process(self.base() + ["features", "list"], "", None, 60, stop, box=self.box)
             on = [l.split()[0] for l in out.splitlines() if re.match(r"^\w+\s.*\btrue\s*$", l) and "removed" not in l]
             if code != 0 or not on:
                 raise CallError("Codex nie podał listy funkcji do wyłączenia. Zaktualizuj: " + self.install)

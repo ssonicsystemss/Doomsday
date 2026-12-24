@@ -26,7 +26,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Read the manifest of this commit (data only)
-        run: gh api "repos/$GITHUB_REPOSITORY/contents/Tools/DualCore/version.json?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > manifest.json
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/Tools/DualCore/version.json?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > manifest.json
       - name: Sign
         env:
           DUALCORE_KEY: ${{ secrets.DUALCORE_KEY }}

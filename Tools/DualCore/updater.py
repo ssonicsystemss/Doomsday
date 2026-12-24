@@ -63,6 +63,24 @@ def verified(blob, n):
     return m
 
 
+def gate_problem(writer, repo, owner, stop):
+    """None, gdy srodowisko naprawde wymaga zatwierdzenia wlasciciela, nie da sie go ominac i dziala tylko dla main."""
+    env = "repos/%s/environments/dualcore-release" % repo
+    d = writer.api("GET", env, stop=stop)
+    people = [r["reviewer"]["id"] for rule in d.get("protection_rules", []) if rule.get("type") == "required_reviewers" for r in rule["reviewers"]]
+    if people != [owner]:
+        return "GitHub nie zapisał wymaganego zatwierdzania przez Ciebie."
+    if (d.get("deployment_branch_policy") or {}).get("custom_branch_policies") is not True:
+        return "GitHub nie ograniczył podpisywania do głównej gałęzi."
+    rules = writer.api("GET", env + "/deployment-branch-policies", stop=stop).get("branch_policies", [])
+    if [(r["name"], r.get("type", "branch")) for r in rules] != [("main", "branch")]:
+        return "GitHub nie ograniczył podpisywania do głównej gałęzi."
+    if d.get("can_admins_bypass") is not False:
+        return ("administrator może ominąć zatwierdzanie. Otwórz github.com/%s/settings/environments, wybierz dualcore-release, odznacz "
+                "„Allow administrators to bypass configured protection rules”, zapisz i kliknij jeszcze raz." % repo)
+    return None
+
+
 def enable(store_root, writer, repo=SOURCE):
     """Jednorazowo, po kliknieciu wlasciciela: nowy klucz, chronione srodowisko na GitHubie, klucz prywatny tylko tam."""
     stop = threading.Event()
@@ -75,6 +93,9 @@ def enable(store_root, writer, repo=SOURCE):
         for r in rules:
             writer.api("DELETE", "%s/deployment-branch-policies/%d" % (env, r["id"]), stop=stop)
         writer.api("POST", env + "/deployment-branch-policies", {"name": "main", "type": "branch"}, stop)
+    problem = gate_problem(writer, repo, me, stop)
+    if problem:                                # nie wierzymy, ze zapis sie udal: czytamy, co GitHub naprawde ma
+        raise CallError("Nie włączam aktualizacji: " + problem)
     n, d = signing.new_key()
     writer.secret(repo, "dualcore-release", "DUALCORE_KEY", json.dumps({"n": "%x" % n, "d": "%x" % d}), stop)
     tmp = Path(store_root) / (KEY_FILE + ".tmp")

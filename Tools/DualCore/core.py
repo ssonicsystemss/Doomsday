@@ -90,7 +90,7 @@ class Store:
         self.root = Path(root) if root else data_dir()
         self.chats = self.root / "rozmowy"
         self.chats.mkdir(parents=True, exist_ok=True)
-        self.settings = {"repo": "ssonicsystemss/Doomsday", "ref": "main", "auto": False, "timeout": 600, "daily_limit": 60}
+        self.settings = {"repo": "ssonicsystemss/Doomsday", "ref": "main", "auto": False, "plan_seen": False, "codex_ok": False, "timeout": 600, "daily_limit": 60}
         try:
             saved = json.loads((self.root / "ustawienia.json").read_text(encoding="utf-8"))
             self.settings.update({k: v for k, v in saved.items() if k in self.settings})
@@ -464,6 +464,9 @@ class Session:
                         self._add(chat, SYSTEM, "Nie ma zgody obu stron, więc nikt nie zaczyna. Napisz, co wybierasz.", on_event)
                     elif late:
                         self._add(chat, SYSTEM, "Napisałeś coś po ustaleniu planu, więc nie zaczynam pracy. Wyślij kolejną wiadomość, uwzględnią to.", on_event)
+                    elif auto and not self.store.settings["plan_seen"]:
+                        self._add(chat, SYSTEM, "Plan uzgodniony. To pierwszy raz, więc nie zaczynam sam: plan i kod trafią na publicznego GitHuba. "
+                                                "Przeczytaj plan i kliknij „Zacznij pracę”. Potem będą już zaczynać sami.", on_event)
                     elif auto and chat["context"]["attachments"]:
                         self._add(chat, SYSTEM, "Plan uzgodniony, ale w rozmowie są Twoje prywatne pliki z dysku, a praca trafia na publicznego GitHuba. "
                                                 "Nie zaczynam sam: kliknij „Zacznij pracę”, jeśli chcesz.", on_event)

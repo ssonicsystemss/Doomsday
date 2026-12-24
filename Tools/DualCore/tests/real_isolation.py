@@ -36,6 +36,13 @@ for a in (agents.Codex(), agents.ClaudeCode()):
         expect(state == "niezalogowany", "%s w pudelku, start %d: %s %s" % (a.program, i, state, text))
     # wyjatek na 127.0.0.1 istnieje tylko w tym tescie (wymaga administratora), w programie go nie ma
     subprocess.run(["CheckNetIsolation", "LoopbackExempt", "-a", "-p=" + container.sid()[1]], capture_output=True)
+    cmd = r"C:\Windows\System32\cmd.exe"
+    for p in [Path.home(), Path.home() / "Documents", a.box.codex / "sessions" / "stara.txt", a.box.codex / "archived_sessions", a.box.codex / "config.toml"]:
+        p.parent.mkdir(exist_ok=True)
+        code, out, err = proc.run_process([cmd, "/d", "/c", "dir" if p.is_dir() else "type", str(p)], "", a.box.work, 30, threading.Event(), box=a.box)
+        expect(code != 0 and "STARA" not in out and "prywatne" not in out, "system odmawia: " + str(p))
+    ok = (a.box.codex / "sessions" / "stara.txt").read_text() == "STARA ROZMOWA"
+    expect(ok, "uzytkownik nadal ma dostep do swoich rozmow Codexa")
     for secret in (Path.home() / "Documents" / "tajne.txt", a.box.codex / "sessions" / "tajne.txt"):
         secret.parent.mkdir(exist_ok=True)
         secret.write_text("SEKRET42")
@@ -57,5 +64,10 @@ for a in (agents.Codex(), agents.ClaudeCode()):
             print(code, out[-600:], err[-600:])
     code, out, err = a.run("x", 60, threading.Event(), env={"ANTHROPIC_API_KEY": "zly", "CODEX_API_KEY": "zly"})
     expect("401" in out + err or "nvalid" in out + err or "ncorrect" in out + err, "%s w pudelku ma internet (serwer odrzucil zly klucz)" % a.program)
-    print("     ", (out + err)[-300:].replace("\n", " "))
+    print("     ", out[-1500:].replace("\n", " "))
+    if a.program == "codex":
+        box, a.box = a.box, None
+        code, out, err = a.run("x", 60, threading.Event(), env={"CODEX_API_KEY": "zly"})
+        a.box = box
+        print("      poza pudelkiem:", out[-900:].replace("\n", " "), "| ERR", err[-300:].replace("\n", " "))
 sys.exit(bad)

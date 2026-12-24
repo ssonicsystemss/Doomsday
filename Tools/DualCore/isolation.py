@@ -116,6 +116,9 @@ def check_box(box, programs):
                 return "Pudełko Windows przepuściło odczyt pliku."
             if inside(["dir", "/b", str(Path.home())])[0] == 0:
                 return "Pudełko Windows pokazało listę Twoich plików."
+            for p in box.private():
+                if inside((["dir", "/b"] if p.is_dir() else ["type"]) + [str(p)])[0] == 0:
+                    return "Pudełko Windows widzi prywatną część Codexa: " + p.name
             inside(["copy", "nul", str(trace)])
             if trace.exists():
                 return "Pudełko Windows przepuściło zapis pliku."

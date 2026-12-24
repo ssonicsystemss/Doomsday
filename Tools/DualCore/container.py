@@ -68,9 +68,9 @@ def sid():
     return p, s.value
 
 
-def _icacls(path, kind, spec):
+def _icacls(path, kind, spec=None):
     icacls = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "icacls.exe")
-    r = subprocess.run([icacls, str(path), kind, "*%s:%s" % (sid()[1], spec), "/Q"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    r = subprocess.run([icacls, str(path), kind] + ([] if spec is None else ["*" + sid()[1] + spec]) + ["/Q"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if r.returncode != 0:
         raise ContainerError("Windows nie pozwolił ustawić dostępu pudełka do: %s" % path)
 
@@ -89,19 +89,23 @@ class Box:
     def prepare(self, programs):
         for d in (self.home, self.claude, self.work, self.codex):
             d.mkdir(parents=True, exist_ok=True)
-        _icacls(self.root, "/grant", "(OI)(CI)(M)")
+        _icacls(self.root, "/grant", ":(OI)(CI)(M)")
         # Codex na Windows zna tylko swoj zwykly folder ~/.codex. Dostaje go bez prywatnych czesci, a z folderu
         # uzytkownika samo prawo sprawdzenia, ze istnieje (bez listy plikow i bez ich tresci).
-        _icacls(Path.home(), "/grant", "(X,RA)")
+        _icacls(Path.home(), "/grant", ":(X,RA)")
+        # Windows ignoruje zakazy (deny) dla pudelek, wiec prywatne czesci nie moga dostac pozwolenia w ogole:
+        # najpierw odcinamy je od dziedziczenia (prawa uzytkownika zostaja te same), dopiero potem dopuszczamy .codex.
         for n in self.CODEX_PRIVATE:
             (self.codex / n).mkdir(exist_ok=True)
-            _icacls(self.codex / n, "/deny", "(OI)(CI)(F)")
-        for n in self.CODEX_PRIVATE_FILES:
-            if (self.codex / n).exists():
-                _icacls(self.codex / n, "/deny", "(F)")
-        _icacls(self.codex, "/grant", "(OI)(CI)(M)")
+        for p in self.private():
+            _icacls(p, "/inheritance:d")
+            _icacls(p, "/remove:g", "")
+        _icacls(self.codex, "/grant", ":(OI)(CI)(M)")
         for p in programs:
-            _icacls(p, "/grant", "(OI)(CI)(RX)" if Path(p).is_dir() else "(RX)")
+            _icacls(p, "/grant", ":(OI)(CI)(RX)" if Path(p).is_dir() else ":(RX)")
+
+    def private(self):
+        return [self.codex / n for n in self.CODEX_PRIVATE + self.CODEX_PRIVATE_FILES if (self.codex / n).exists()]
 
     def env(self, base):
         e = dict(base)

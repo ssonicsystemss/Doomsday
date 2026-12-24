@@ -75,6 +75,6 @@ Bez Twojego zatwierdzenia nic się nie zainstaluje. Gdy nowa wersja nie ruszy, w
 - `workflows.json` = skróty sprawdzonych plików `.github`. Po każdej ich zmianie potrzebne review i nowe wydanie, inaczej praca jest zablokowana.
 - Agenci nie mogą zmieniać `.github`, `CLAUDE.md`, `AGENTS.md` ani `Tools/DualCore`.
 - Prawdziwe rozmowy tylko na Windows. Codex w pudełku musi używać `~/.codex`, bo z `CODEX_HOME` nie rusza (`canonicalize` potrzebuje
-  MountPointManager, niedostępnego w AppContainer). Pudełko ma tam odmowę do `sessions`, `archived_sessions`, `memories`, `history.jsonl`, `config.toml`,
+  MountPointManager, niedostępnego w AppContainer). Pudełko nie ma tam dostępu do `sessions`, `archived_sessions`, `memories`, `history.jsonl`, `config.toml`,
   a na folderze użytkownika samo `X,RA` bez dziedziczenia. Claude ma własny `CLAUDE_CONFIG_DIR` w pudełku.
 - Ograniczenie: pudełko nie filtruje internetu, bo CLI musi łączyć się ze swoim serwerem.

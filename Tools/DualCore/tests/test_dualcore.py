@@ -3,9 +3,10 @@ import hashlib, json, os, sys, tempfile, threading, time, unittest
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-import agents, core, github, proc, release, start, updater
+import agents, core, github, proc, release, signing, start, updater
 from agents import CHATGPT, CLAUDE, SYSTEM, USER
 
+KEY = signing.new_key()
 FILES = {"src/a.txt": "raz\ndwa\ntrzy\n", "src/b.txt": "raz\r\ndwa\r\n", "README.md": "x"}
 
 
@@ -305,6 +306,12 @@ class Safety(Base):
         self.assertEqual(self.who(self.run_mode("Claude", s)), [USER, SYSTEM])
         self.assertEqual(self.calls(), [])
 
+    def test_real_agent_needs_the_box(self):
+        a = agents.ClaudeCode()
+        a.verified = []
+        a.fingerprint = lambda: []
+        self.assertRaises(core.CallError, a.ask, "x", 5, threading.Event())
+
     def test_tool_use_is_rejected(self):
         self.assertEqual(self.who(self.run_mode("Claude", self.session(claude="claude_tools"))), [USER, SYSTEM])
         self.assertEqual(self.who(self.run_mode("ChatGPT", self.session(gpt="codex_tool"))), [USER, SYSTEM])
@@ -459,11 +466,61 @@ class Update(Base):
 
     def server(self, version="1.1.0", text=b"NOWE = 1\n", wrong=False, extra=()):
         files = {n: text for n in ("start.py", "dualcore.py", "updater.py", *extra)}
-        man = {"version": version, "files": {n: hashlib.sha256(b + (b"!" if wrong else b"")).hexdigest() for n, b in files.items()}}
-        return lambda sha, name: json.dumps(man).encode() if name == "version.json" else files[name]
+        data = json.dumps({"commit": "a" * 40, "version": version, "files": {n: hashlib.sha256(b + (b"!" if wrong else b"")).hexdigest() for n, b in files.items()}})
+        blob = json.dumps({"data": data, "signature": signing.sign(data.encode(), *KEY).hex()}).encode()
+        return lambda sha, name: files[name], lambda: blob
 
-    def go(self, root, **kw):
-        return updater.update(root, self.server(**kw), lambda: "abc")
+    def go(self, root, key=None, **kw):
+        fetch, rel = self.server(**kw)
+        return updater.update(key or KEY[0], root, fetch, rel)
+
+    def test_signature_is_required(self):
+        root = self.install()
+        self.assertIsNone(self.go(root, key=signing.new_key()[0]))               # inny klucz
+        fetch, rel = self.server()
+        forged = rel().replace(b'1.1.0', b'9.9.9')
+        self.assertIsNone(updater.update(KEY[0], root, fetch, lambda: forged))
+        self.assertIsNone(updater.update(None, root, fetch, rel))                 # aktualizacje niewlaczone
+        self.assertEqual(self.go(root), "1.1.0")
+
+    def test_verifier_matches_openssl_layout_and_rejects_garbage(self):
+        s = signing.sign(b"x", *KEY)
+        self.assertTrue(signing.verify(b"x", s, KEY[0]))
+        for bad in (b"", s[:-1], b"\0" * len(s), s[:-1] + bytes([s[-1] ^ 1]), KEY[0].to_bytes(len(s), "big")):
+            self.assertFalse(signing.verify(b"x", bad, KEY[0]))
+        self.assertFalse(signing.verify(b"x", b"\1", 3))
+
+    def test_enable_keeps_private_key_off_disk(self):
+        sent = {}
+
+        class W:
+            def api(self, method, path, body=None, stop=None):
+                sent[method + " " + path.split("/")[-1]] = body
+                return {"id": 7, "branch_policies": [{"id": 1, "name": "*"}]}
+
+            def secret(self, repo, env, name, value, stop):
+                sent["secret"] = (env, json.loads(value))
+        updater.enable(self.root, W())
+        n = updater.public_key(self.root)
+        env, key = sent["secret"]
+        self.assertEqual((env, int(key["n"], 16)), ("dualcore-release", n))
+        self.assertEqual(sent["PUT dualcore-release"]["reviewers"], [{"type": "User", "id": 7}])
+        self.assertEqual(sent["POST deployment-branch-policies"]["name"], "main")
+        self.assertIn("DELETE 1", sent)
+        for f in self.root.rglob("*"):
+            if f.is_file():
+                self.assertNotIn(key["d"], f.read_text(errors="replace"))
+        self.assertTrue(signing.verify(b"y", signing.sign(b"y", n, int(key["d"], 16)), n))
+
+    def test_release_workflow_signs_what_the_app_accepts(self):
+        import subprocess, textwrap
+        y = (HERE.parents[2] / ".github/workflows/release-dualcore.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
+        code = textwrap.dedent(y.split("<<'PY'\n")[1].split("          PY\n")[0])
+        (self.root / "manifest.json").write_text((HERE.parent / "version.json").read_text(encoding="utf-8"), encoding="utf-8")
+        env = {**os.environ, "GITHUB_SHA": "b" * 40, "DUALCORE_KEY": json.dumps({"n": "%x" % KEY[0], "d": "%x" % KEY[1]})}
+        subprocess.run([sys.executable, "-I", "-"], input=code.encode(), cwd=self.root, env=env, check=True)
+        m = updater.verified((self.root / "dualcore-release.json").read_bytes(), KEY[0])
+        self.assertEqual((m["commit"], m["files"]), ("b" * 40, release.digests()))
 
     def test_installs_newer_only(self):
         root = self.install()
@@ -505,22 +562,6 @@ class Update(Base):
     def test_only_known_names(self):
         for name in ("x.exe", "../x.py", "a/b.py", ".pomin", "X.PY"):
             self.assertIsNone(self.go(self.install() if not (self.root / "app").exists() else self.root / "app", extra=(name,)), name)
-
-    def test_direct_push_is_not_installed(self):
-        def web(merged):
-            def get(url):
-                if "/pulls" in url:
-                    return json.dumps([{"merged_at": merged, "base": {"ref": "main", "repo": {"full_name": updater.SOURCE}}}]).encode()
-                return b'[{"sha": "x"}]' if "path=" in url else b'{"sha": "h"}'
-            return get
-        old = updater.download
-        try:
-            updater.download = web("2026-12-24")
-            self.assertEqual(updater.latest_sha(), "h")
-            updater.download = web(None)
-            self.assertRaises(core.CallError, updater.latest_sha)
-        finally:
-            updater.download = old
 
     def test_git_checkout_is_left_alone(self):
         root = self.install()

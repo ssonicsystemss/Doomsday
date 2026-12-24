@@ -1,0 +1,50 @@
+name: Release DUALCORE
+
+# Podpisuje version.json z main. Klucz jest tylko w srodowisku dualcore-release, ktore czeka na zatwierdzenie wlasciciela.
+# Zaden kod z repo nie jest tu uruchamiany: jeden plik jest czytany jako dane.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Tools/DualCore/version.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release-dualcore
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: dualcore-release
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Read the manifest of this commit (data only)
+        run: gh api "repos/$GITHUB_REPOSITORY/contents/Tools/DualCore/version.json?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > manifest.json
+      - name: Sign
+        env:
+          DUALCORE_KEY: ${{ secrets.DUALCORE_KEY }}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os
+          m = json.load(open("manifest.json", encoding="utf-8"))
+          data = json.dumps({"commit": os.environ["GITHUB_SHA"], "version": m["version"], "files": m["files"]}, sort_keys=True).encode()
+          key = json.loads(os.environ["DUALCORE_KEY"])
+          n, d = int(key["n"], 16), int(key["d"], 16)
+          size = (n.bit_length() + 7) // 8
+          tail = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(data).digest()
+          block = int.from_bytes(b"\0\1" + b"\xff" * (size - len(tail) - 3) + b"\0" + tail, "big")
+          sig = pow(block, d, n)
+          assert pow(sig, 65537, n) == block
+          json.dump({"data": data.decode(), "signature": sig.to_bytes(size, "big").hex()}, open("dualcore-release.json", "w"))
+          PY
+      - name: Publish
+        run: |
+          gh release view dualcore-latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create dualcore-latest --repo "$GITHUB_REPOSITORY" --title "DUALCORE (aktualizacje)" --notes "Podpisane wydanie dla automatycznych aktualizacji DUALCORE." --prerelease --target "$GITHUB_SHA"
+          gh release upload dualcore-latest dualcore-release.json --repo "$GITHUB_REPOSITORY" --clobber

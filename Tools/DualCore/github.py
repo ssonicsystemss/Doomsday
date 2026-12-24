@@ -13,6 +13,7 @@ from pathlib import Path
 from proc import CallError, Stopped, find_program, run_process
 
 HOSTS = {"api.github.com", "raw.githubusercontent.com"}
+RELEASES = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}      # tylko podpisane wydanie
 REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 BINARY = re.compile(r"\.(png|jpe?g|gif|ico|ttf|otf|wav|mp3|flac|ogg|zip|vst3|exe|dll|pdf|pos|fxp|bin|7z)$", re.I)
 MAX_FILE = 400_000
@@ -21,14 +22,14 @@ MAX_FILE = 400_000
 class _NoStrangers(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         u = urllib.parse.urlparse(newurl)
-        if u.scheme != "https" or u.hostname not in HOSTS:
+        if u.scheme != "https" or u.hostname not in HOSTS | RELEASES:
             raise CallError("GitHub przekierował pod nieznany adres. Przerwano.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def download(url, limit=8_000_000):
     u = urllib.parse.urlparse(url)
-    if u.scheme != "https" or u.hostname not in HOSTS:
+    if u.scheme != "https" or not (u.hostname in HOSTS or u.hostname == "github.com" and "/releases/download/dualcore-latest/" in u.path):
         raise CallError("Niedozwolony adres.")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "DualCore", "Accept": "application/vnd.github+json" if u.hostname == "api.github.com" else "*/*"})
@@ -108,6 +109,11 @@ class Writer:
         if code != 0:
             raise CallError("GitHub: " + (err or out).strip()[-300:])
         return out if raw else (json.loads(out) if out.strip() else {})
+
+    def secret(self, repo, environment, name, value, stop):
+        code, out, err = self._gh(["secret", "set", name, "--env", environment, "--repo", repo], value, stop)
+        if code != 0:
+            raise CallError("GitHub: " + (err or out).strip()[-300:])
 
     def ready(self, repo):
         """None albo powod, dla ktorego nie da sie pracowac."""

@@ -37,13 +37,17 @@ class App(tk.Tk):
         self.store = store or core.Store()
         self.demo = demo
         self.real = providers or {core.CHATGPT: Codex(), core.CLAUDE: ClaudeCode()}
+        if WINDOWS and not providers:
+            import container
+            for a in self.real.values():
+                a.box = container.Box(self.store.root)
         self.fake = {w: Demo(w) for w in (core.CHATGPT, core.CLAUDE)}
         self.session = core.Session(self.store, self.fake if demo else self.real)
         self.events, self.busy, self.closing, self.ready = queue.Queue(), False, False, {}
         self.chat = self.store.new_chat(demo)
         self.title("DUALCORE " + updater.current())
-        self.geometry("1240x800")
-        self.minsize(1060, 720)
+        self.geometry("1240x860")
+        self.minsize(1060, 800)
         self.configure(bg=BG)
         self._style()
         self._build()
@@ -51,7 +55,7 @@ class App(tk.Tk):
         self._show_chat()
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.after(60, self._poll)
-        threading.Thread(target=lambda: self.events.put(("update", updater.update())), daemon=True).start()
+        self._look_for_update()
 
     # -------------------------------------------------------------- wyglad
     def _style(self):
@@ -191,6 +195,11 @@ class App(tk.Tk):
         for w in (core.CHATGPT, core.CLAUDE):
             self.conn[w] = ttk.Label(right, style="Dim.TLabel", wraplength=280, justify="left")
             self.conn[w].grid(sticky="ew", pady=(4, 0))
+        self.login_btn = ttk.Button(right, style="Go.TButton", command=self.login)
+        self.login_btn.grid(sticky="ew", pady=(4, 0))
+        self.login_btn.grid_remove()
+        self.upd_btn = ttk.Button(right, text="Włącz aktualizacje…", command=self.enable_updates)
+        self.upd_btn.grid(sticky="ew", pady=(4, 0))
         two = self._pair(right)
         self.check_btn = ttk.Button(two, text="Sprawdź", command=self.check)
         self.check_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
@@ -338,6 +347,10 @@ class App(tk.Tk):
             elif kind == "update":
                 if data:
                     self._offer_restart(data)
+            elif kind == "enabled":
+                self._set_busy(False)
+                self.status.configure(text=data or "Aktualizacje włączone.")
+                self._look_for_update()
             elif kind == "repo":
                 self._repo_loaded(*data)
             elif kind == "files":
@@ -567,8 +580,9 @@ class App(tk.Tk):
             if self.demo:
                 self.conn[w].configure(text="○ %s: tryb demo" % core.NAMES[w])
             else:
-                self.conn[w].configure(text="… %s: sprawdzam, czy jest odcięty od Twoich plików" % core.NAMES[w])
-                threading.Thread(target=lambda w=w: self.events.put(("conn", (w,) + self.real[w].diagnose())), daemon=True).start()
+                self.conn[w].configure(text="… %s: sprawdzam, czy Windows odcina go od Twoich plików" % core.NAMES[w])
+        if not self.demo:                         # po kolei: obaj korzystaja z tego samego pudelka
+            threading.Thread(target=lambda: [self.events.put(("conn", (w,) + self.real[w].diagnose())) for w in self.conn], daemon=True).start()
 
     def _connection(self, who, state, text):
         if self.demo:
@@ -580,9 +594,49 @@ class App(tk.Tk):
         self.conn[who].configure(text={
             "ok": "● %s: gotowy, odcięty od Twoich plików" % core.NAMES[who],
             "brak": "○ %s: brak programu. Wpisz w terminalu:\n%s" % (core.NAMES[who], p.install),
-            "niezalogowany": "○ %s: niezalogowany. Wpisz w terminalu:\n%s" % (core.NAMES[who], p.login),
+            "niezalogowany": "○ %s: niezalogowany." % core.NAMES[who],
             "izolacja": "✗ %s: zablokowany. %s" % (core.NAMES[who], text[:200]),
         }.get(state, "○ %s: %s" % (core.NAMES[who], text[:200])))
+        self._login_look()
+
+    def _login_look(self):
+        self.to_login = next((w for w in self.conn if self.ready.get(w) == "niezalogowany"), None)
+        if self.to_login and not self.demo:
+            self.login_btn.configure(text="Zaloguj: " + core.NAMES[self.to_login])
+            self.login_btn.grid()
+        else:
+            self.login_btn.grid_remove()
+
+    def login(self):
+        try:
+            cmd, env = self.real[self.to_login].login_command()
+            subprocess.Popen(cmd, env=env, cwd=str(self.store.root), creationflags=subprocess.CREATE_NEW_CONSOLE if WINDOWS else 0)
+            self.status.configure(text="Zaloguj się w nowym oknie, a potem kliknij „Sprawdź”.")
+        except (CallError, OSError) as e:
+            self.status.configure(text=str(e))
+
+    # -------------------------------------------------------------- aktualizacje
+    def _look_for_update(self):
+        key = updater.public_key(self.store.root)
+        if key:
+            self.upd_btn.grid_remove()
+            threading.Thread(target=lambda: self.events.put(("update", updater.update(key))), daemon=True).start()
+
+    def enable_updates(self):
+        if self.busy or not messagebox.askyesno("DUALCORE", "Włączyć automatyczne aktualizacje?\n\nProgram utworzy klucz i chronione miejsce w Twoim repo na GitHubie "
+                                                "(potrzebne GitHub CLI i zalogowanie). Potem każdą nową wersję zatwierdzasz raz na GitHubie, a laptop zainstaluje ją sam."):
+            return
+        self._set_busy(True)
+        self.stop_btn.configure(state="disabled")
+        self.status.configure(text="Tworzę klucz aktualizacji…")
+
+        def body():
+            try:
+                updater.enable(self.store.root, self.session.writer)
+                self.events.put(("enabled", ""))
+            except Exception as e:
+                self.events.put(("enabled", str(e)))
+        threading.Thread(target=body, daemon=True).start()
 
     def _use_demo(self, on):
         self.demo = on

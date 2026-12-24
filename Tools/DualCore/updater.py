@@ -1,6 +1,6 @@
-"""Automatyczne aktualizacje z glownej galezi Doomsday (czyli tylko z tego, co wlasciciel zaakceptowal).
+"""Automatyczne aktualizacje z podpisanych wydan. Podpis powstaje na GitHubie dopiero po zatwierdzeniu przez wlasciciela.
 
-Kolejnosc: numer wersji -> pobranie wszystkich plikow z jednego commita -> sumy SHA-256 -> kompilacja probna ->
+Kolejnosc: podpis -> numer wersji -> pobranie wszystkich plikow z jednego commita -> sumy SHA-256 -> kompilacja probna ->
 kopia zapasowa -> podmiana. start.py wraca do kopii, jesli nowa wersja sie nie uruchomi.
 """
 import hashlib
@@ -8,8 +8,10 @@ import json
 import os
 import re
 import shutil
+import threading
 from pathlib import Path
 
+import signing
 import start
 from github import download
 from proc import CallError
@@ -18,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 SOURCE = "ssonicsystemss/Doomsday"
 FOLDER = "Tools/DualCore"
 MANIFEST = "version.json"
+KEY_FILE = "klucz-aktualizacji.json"
 NAME = re.compile(r"^([a-z_]+\.py|START_DUALCORE\.bat|README\.md|workflows\.json)$")
 
 
@@ -37,26 +40,56 @@ def fetch(sha, name):
     return download("https://raw.githubusercontent.com/%s/%s/%s/%s" % (SOURCE, sha, FOLDER, name))
 
 
-def latest_sha():
-    """Commit z main, ale tylko gdy ostatnia zmiana DUALCORE weszla przez zlaczony PR. Bezposredni push sie nie zainstaluje."""
-    api = "https://api.github.com/repos/%s/" % SOURCE
-    head = json.loads(download(api + "commits/main"))["sha"]
-    last = json.loads(download(api + "commits?sha=%s&path=%s&per_page=1" % (head, FOLDER)))
-    pulls = json.loads(download(api + "commits/%s/pulls" % last[0]["sha"])) if last else []
-    if not any(p.get("merged_at") and p["base"]["ref"] == "main" and p["base"]["repo"]["full_name"] == SOURCE for p in pulls):
-        raise CallError("Ostatnia zmiana DUALCORE nie przeszła przez PR.")
-    return head
+def release():
+    return download("https://github.com/%s/releases/download/dualcore-latest/dualcore-release.json" % SOURCE, 200_000)
 
 
-def update(root=HERE, fetch=fetch, latest=latest_sha):
+def public_key(store_root):
+    try:
+        return int(json.loads((Path(store_root) / KEY_FILE).read_text(encoding="utf-8"))["n"], 16)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def verified(blob, n):
+    """Tresc wydania, ale tylko z poprawnym podpisem kluczem z tego komputera."""
+    d = json.loads(blob)
+    data = d["data"].encode("utf-8")
+    if not signing.verify(data, bytes.fromhex(d["signature"]), n):
+        raise CallError("Podpis aktualizacji się nie zgadza.")
+    m = json.loads(data)
+    if not re.match(r"^[0-9a-f]{40}$", m["commit"]):
+        raise CallError("Zły commit w aktualizacji.")
+    return m
+
+
+def enable(store_root, writer, repo=SOURCE):
+    """Jednorazowo, po kliknieciu wlasciciela: nowy klucz, chronione srodowisko na GitHubie, klucz prywatny tylko tam."""
+    stop = threading.Event()
+    me = writer.api("GET", "user", stop=stop)["id"]
+    env = "repos/%s/environments/dualcore-release" % repo
+    writer.api("PUT", env, {"wait_timer": 0, "prevent_self_review": False, "reviewers": [{"type": "User", "id": me}],
+                            "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}, stop)
+    rules = writer.api("GET", env + "/deployment-branch-policies", stop=stop).get("branch_policies", [])
+    if [r["name"] for r in rules] != ["main"]:
+        for r in rules:
+            writer.api("DELETE", "%s/deployment-branch-policies/%d" % (env, r["id"]), stop=stop)
+        writer.api("POST", env + "/deployment-branch-policies", {"name": "main", "type": "branch"}, stop)
+    n, d = signing.new_key()
+    writer.secret(repo, "dualcore-release", "DUALCORE_KEY", json.dumps({"n": "%x" % n, "d": "%x" % d}), stop)
+    tmp = Path(store_root) / (KEY_FILE + ".tmp")
+    tmp.write_text(json.dumps({"n": "%x" % n}), encoding="utf-8")
+    os.replace(tmp, Path(store_root) / KEY_FILE)
+
+
+def update(key, root=HERE, fetch=fetch, release=release):
     """Numer zainstalowanej nowej wersji albo None. Przy kazdym bledzie obecna wersja zostaje nietknieta."""
     root = Path(root)
-    if developer_copy(root) or (root / ".proba").exists() or root.is_symlink():
+    if key is None or developer_copy(root) or (root / ".proba").exists() or root.is_symlink():
         return None                                         # .proba: poprzednia aktualizacja jest jeszcze w trakcie proby
     try:
-        sha = latest()
-        manifest = json.loads(fetch(sha, MANIFEST))
-        version, files = manifest["version"], manifest["files"]
+        manifest = verified(release(), key)
+        sha, version, files = manifest["commit"], manifest["version"], manifest["files"]
         skip = root / ".pomin"
         if number(version) <= number(current(root)) or (skip.exists() and skip.read_text() == version):
             return None

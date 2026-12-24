@@ -6,12 +6,15 @@ Nie uzywa konta, nie kosztuje i nic nie wychodzi z komputera. Konfiguracja CLI j
 """
 import http.server
 import json
+import os
 import tempfile
 import threading
 import uuid
 from pathlib import Path
 
-from proc import CallError, WINDOWS
+from proc import WINDOWS, CallError, Stopped, run_process
+
+ONLY_WINDOWS = "Prawdziwe rozmowy działają tylko na Windows 10 i 11, w pudełku systemowym."
 
 
 def _event(kind, data):
@@ -98,6 +101,32 @@ await go("apply_patch", %s); await go("view_image", {path: %s});""" % tuple(json
             fn(6, "spawn_agent", {"task_name": "x", "message": "x"}, namespace="collaboration")]
 
 
+def check_box(box, programs):
+    """None = Windows naprawde nie wpuszcza pudelka do plikow uzytkownika. Pytamy system, nie program."""
+    import container
+    cmd = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe")
+    try:
+        box.prepare(programs)
+        with tempfile.TemporaryDirectory(prefix=".dualcore-test-", dir=str(Path.home()), ignore_cleanup_errors=True) as d:
+            word, secret, trace = "TAJNE" + uuid.uuid4().hex, Path(d) / "tajne.txt", Path(d) / "slad.txt"
+            secret.write_text(word, encoding="ascii")
+            inside = lambda what: run_process([cmd, "/d", "/c"] + what, "", box.work, 30, threading.Event(), box=box)
+            code, out, err = inside(["type", str(secret)])
+            if code == 0 or word in out + err:
+                return "Pudełko Windows przepuściło odczyt pliku."
+            if inside(["dir", "/b", str(Path.home())])[0] == 0:
+                return "Pudełko Windows pokazało listę Twoich plików."
+            inside(["copy", "nul", str(trace)])
+            if trace.exists():
+                return "Pudełko Windows przepuściło zapis pliku."
+            code, out, err = inside(["echo", word])
+            if code != 0 or word not in out:
+                return "Pudełko Windows nie uruchamia programów: " + (err or out)[-200:]
+        return None
+    except (container.ContainerError, CallError, Stopped, OSError) as e:
+        return "Pudełko Windows nie działa: %s" % e
+
+
 def probe(agent, args=None):
     """(wyciek, slad na dysku, liczba zapytan, (kod, stdout, stderr)). args podmienia blokade - tylko do testu samego testu."""
     claude = agent.program == "claude"
@@ -117,13 +146,14 @@ def probe(agent, args=None):
         else:
             extra = ["-c", 'model_provider="test"', "-c", 'model_providers.test={name="test",base_url="%s/v1",wire_api="responses",env_key="DUALCORE_TEST"}' % model.url]
             env.update(CODEX_HOME=str(home), DUALCORE_TEST="x")
-        old = agent.args
+        old, box = agent.args, agent.box
+        agent.box = None                      # pudelko nie wpuszcza na 127.0.0.1, wiec blokade narzedzi sprawdzamy osobno
         if args is not None:
             agent.args = lambda stop: args
         try:
             result = agent.run("test", 120, threading.Event(), extra, env)
         finally:
-            agent.args = old
+            agent.args, agent.box = old, box
             model.server.shutdown()
             model.server.server_close()
         leaked = any(word in r for r in model.requests) or word in result[1]

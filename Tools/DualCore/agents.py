@@ -1,16 +1,18 @@
 """ChatGPT (Codex CLI) i Claude (Claude Code) jako czysty czat: bez narzedzi, plikow, sieci, MCP i hookow.
 
-Dwie warstwy: przelaczniki CLI odbieraja narzedzia, a isolation.py przy kazdym starcie programu sprawdza
-na lokalnej atrapie modelu, ze proby odczytu, zapisu i polecen naprawde sie nie udaja. Bez zaliczonego
-testu ask() odmawia pracy. Kazda prawdziwa odpowiedz jest dodatkowo sprawdzana pod katem uzycia narzedzi.
+Trzy warstwy: pudelko Windows (container.py), w ktorym system nie wpuszcza programu do plikow uzytkownika,
+przelaczniki CLI odbierajace narzedzia i test przy kazdym starcie (isolation.py). Bez pudelka i zaliczonych
+testow ask() odmawia pracy. Kazda prawdziwa odpowiedz jest dodatkowo sprawdzana pod katem uzycia narzedzi.
 """
 import json
 import os
 import re
 import tempfile
 import threading
+from pathlib import Path
 
-from proc import WINDOWS, CallError, Stopped, find_program, run_process
+import isolation
+from proc import WINDOWS, CallError, Stopped, clean_env, find_program, run_process
 
 CHATGPT, CLAUDE, USER, SYSTEM = "CHATGPT", "CLAUDE", "USER", "SYSTEM"
 NAMES = {CHATGPT: "ChatGPT", CLAUDE: "Claude", USER: "Ty", SYSTEM: "DUALCORE"}
@@ -22,6 +24,7 @@ class Agent:
 
     def __init__(self, exe=None):
         self.fixed = exe                      # testy podstawiaja atrape (lista argumentow)
+        self.box = None                       # pudelko Windows; ustawia je okno przy starcie
         self.verified = None                  # odcisk programu, ktory zaliczyl test izolacji
 
     def base(self):
@@ -41,28 +44,47 @@ class Agent:
         return out
 
     def run(self, prompt, timeout, stop, extra_args=(), env=None):
-        with tempfile.TemporaryDirectory(prefix="dualcore-", ignore_cleanup_errors=True) as empty:
-            return run_process(self.base() + self.args(stop) + list(extra_args) + self.tail, prompt, empty, timeout, stop, env)
+        with tempfile.TemporaryDirectory(prefix="dualcore-", dir=str(self.box.work) if self.box else None, ignore_cleanup_errors=True) as empty:
+            return run_process(self.base() + self.args(stop) + list(extra_args) + self.tail, prompt, empty, timeout, stop, env, self.box)
 
     def ask(self, prompt, timeout, stop):
+        if self.box is None and not self.fixed:
+            raise CallError(isolation.ONLY_WINDOWS)
         if self.verified is None or self.verified != self.fingerprint():
             raise CallError("%s jest zablokowany, dopóki test izolacji nie przejdzie. Kliknij „Sprawdź”." % NAMES[self.who])
         return self.parse(*self.run(prompt, timeout, stop))
+
+    def package_dir(self, exe):
+        """Folder samej paczki programu, tylko do odczytu dla pudelka."""
+        parts = self.package.replace("/", os.sep)
+        for p in Path(exe).parents:
+            if str(p).endswith(parts) or p.name.startswith(self.program + "-win32"):
+                return p
+        return Path(exe)
+
+    def login_command(self):
+        """Oficjalne logowanie w osobnym oknie. Poza pudelkiem, bo wraca do niego przegladarka; model tu nie bierze udzialu."""
+        return self.base() + self.login.split()[1:], clean_env({"CLAUDE_CONFIG_DIR": str(self.box.claude)} if self.box and self.who == CLAUDE else {})
 
     def fail(self, detail):
         raise CallError("%s zgłosił błąd: %s" % (NAMES[self.who], (detail or "").strip()[-600:] or "brak opisu"))
 
     def diagnose(self):
         """(stan, opis): brak / niezalogowany / izolacja / blad / ok. Nie wysyla nic do prawdziwego modelu."""
-        import isolation
         self.verified = None
         stop = threading.Event()
         try:
             base = self.base()
         except CallError as e:
             return "brak", str(e)
+        if self.box is None and not self.fixed:
+            return "izolacja", isolation.ONLY_WINDOWS
         try:
-            code, out, err = run_process(base + ["--version"], "", None, 60, stop)
+            if self.box:
+                problem = isolation.check_box(self.box, [self.package_dir(base[0])])
+                if problem:
+                    return "izolacja", problem
+            code, out, err = run_process(base + ["--version"], "", None, 60, stop, box=self.box)
             if code != 0:
                 return "blad", (err or out).strip()[:200]
             version = (out.strip().splitlines() or ["?"])[0]
@@ -70,7 +92,7 @@ class Agent:
             problem = isolation.check(self)
             if problem:
                 return "izolacja", problem
-            code, out, err = run_process(base + self.status_args, "", None, 60, stop)
+            code, out, err = run_process(base + self.status_args, "", None, 60, stop, box=self.box)
             if not self.logged_in(code, out + err):
                 return "niezalogowany", version
             self.verified = mark

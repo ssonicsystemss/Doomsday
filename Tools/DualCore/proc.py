@@ -72,6 +72,10 @@ def find_program(name, package=None):
         return None
     if target.suffix.lower() == ".exe":
         return [str(target)]
+    # npm Codexa to tylko starter w node: prawdziwy program lezy w paczce dla Windows
+    native = [p for base in (root, root.parent) for p in base.glob("**/%s-win32-*/vendor/*/bin/%s.exe" % (name, name))]
+    if native:
+        return [str(native[0].resolve())]
     node = _search(["node.exe"])
     return [str(node), str(target)] if node else None
 
@@ -129,11 +133,23 @@ def _kill_group(proc, job):
             pass
 
 
-def run_process(cmd, text, cwd, timeout, stop, env=None):
+def run_process(cmd, text, cwd, timeout, stop, env=None, box=None):
     """(kod, stdout, stderr). Po powrocie z tej funkcji nie zyje zaden proces z grupy."""
     if stop.is_set():
         raise Stopped()
     job = _Job() if WINDOWS else None
+    if box is not None:
+        import container
+        try:
+            code, out, err = container.run(cmd, text, cwd or box.work, timeout, stop, {**box.env(clean_env()), **(env or {})}, job)
+        except container.ContainerError as e:
+            job.close()
+            raise CallError(str(e))
+        if code == "stop":
+            raise Stopped()
+        if code == "czas":
+            raise CallError("Brak odpowiedzi w ciągu %d s – przerwano. Nie ponawiam automatycznie." % timeout)
+        return code, out, err
     opts = {"creationflags": subprocess.CREATE_NO_WINDOW | 0x4} if WINDOWS else {"start_new_session": True}
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

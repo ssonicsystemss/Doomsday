@@ -8,8 +8,14 @@ HERE = Path(__file__).resolve().parent
 FILES = sorted(p.name for p in HERE.iterdir() if p.suffix in (".py", ".bat", ".md") and p.name != "release.py")
 
 
+def content(name):
+    """Bajty takie jak na GitHubie: git na Windows zamienia konce linii we wszystkim poza .bat."""
+    data = (HERE / name).read_bytes()
+    return data if name.endswith(".bat") else data.replace(b"\r\n", b"\n")
+
+
 def digests():
-    return {n: hashlib.sha256((HERE / n).read_bytes()).hexdigest() for n in FILES}
+    return {n: hashlib.sha256(content(n)).hexdigest() for n in FILES}
 
 
 if __name__ == "__main__":

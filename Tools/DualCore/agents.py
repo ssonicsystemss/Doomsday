@@ -10,7 +10,7 @@ import re
 import tempfile
 import threading
 
-from proc import CallError, Stopped, find_program, run_process
+from proc import WINDOWS, CallError, Stopped, find_program, run_process
 
 CHATGPT, CLAUDE, USER, SYSTEM = "CHATGPT", "CLAUDE", "USER", "SYSTEM"
 NAMES = {CHATGPT: "ChatGPT", CLAUDE: "Claude", USER: "Ty", SYSTEM: "DUALCORE"}
@@ -93,9 +93,12 @@ class Codex(Agent):
     who, program, package = CHATGPT, "codex", "@openai/codex"
     install, login, status_args = "npm install -g @openai/codex", "codex login", ["login", "status"]
     tail = ["-"]
-    # profil uprawnien: zero odczytu dysku poza minimum systemu, zero zapisu, zero sieci narzedzi.
-    # Nie laczyc z --sandbox, bo to wylacza profil.
-    LOCK = ["-c", 'default_permissions="dualcore"', "-c", 'permissions.dualcore.filesystem={":root"="deny",":minimal"="read"}',
+    # Glowna blokada na kazdym systemie: wszystkie narzedzia wylaczone (features) + test izolacji.
+    # Poza Windows druga warstwa: profil bez odczytu dysku, zapisu i sieci. Nie laczyc z --sandbox, bo to wylacza profil.
+    # Windows bez uprawnien administratora nie umie egzekwowac takiego profilu i Codex odmawia startu
+    # (sprawdzone w CI, codex-cli 0.180.0), wiec tam zostaje --sandbox read-only: zero zapisu i sieci.
+    LOCK = ["--sandbox", "read-only", "-c", 'approval_policy="never"', "--web-search", "disabled"] if WINDOWS else [
+            "-c", 'default_permissions="dualcore"', "-c", 'permissions.dualcore.filesystem={":root"="deny",":minimal"="read"}',
             "-c", "permissions.dualcore.network.enabled=false", "-c", 'approval_policy="never"', "--web-search", "disabled"]
     KEEP = re.compile(r"auth|account|retry|model_discovery|compression|output_truncation")
 

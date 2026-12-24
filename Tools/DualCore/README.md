@@ -68,5 +68,7 @@ Przy starcie program sam sprawdza główną gałąź Doomsday, pobiera nową wer
 - **Wydanie:** po zmianie dowolnego pliku `python release.py <numer>`, inaczej test `test_manifest_is_current` nie przejdzie.
 - Kod z repo nigdy nie jest uruchamiany na komputerze właściciela, tylko w GitHub Actions.
 - Agenci nie mogą zmieniać `.github`, `CLAUDE.md`, `AGENTS.md` ani `Tools/DualCore`.
+- Codex poza Windows ma drugą warstwę (profil bez odczytu dysku). Na Windows bez uprawnień administratora Codex jej nie obsługuje,
+  więc ochroną jest tam odebranie wszystkich narzędzi, tak samo jak u Claude, potwierdzane testem przy każdym starcie.
 - Ograniczenie: test izolacji używa udawanego dostawcy modelu. Po zalogowaniu CLI może dostać inny model z innym zestawem narzędzi,
   dlatego każda prawdziwa odpowiedź jest jeszcze sprawdzana i odrzucana, jeśli pojawi się w niej użycie narzędzia.

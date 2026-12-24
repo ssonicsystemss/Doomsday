@@ -198,8 +198,11 @@ class Safety(Base):
         self.assertEqual(claude["args"][claude["args"].index("--tools") + 1], "")
         for x in ("--restricted", "--safe-mode", "--strict-mcp-config"):
             self.assertIn(x, claude["args"])
-        self.assertIn('permissions.dualcore.filesystem={":root"="deny",":minimal"="read"}', gpt["args"])
-        self.assertNotIn("--sandbox", gpt["args"])
+        if proc.WINDOWS:
+            self.assertEqual(gpt["args"][gpt["args"].index("--sandbox") + 1], "read-only")
+        else:
+            self.assertIn('permissions.dualcore.filesystem={":root"="deny",":minimal"="read"}', gpt["args"])
+            self.assertNotIn("--sandbox", gpt["args"])
         off = [b for a, b in zip(gpt["args"], gpt["args"][1:]) if a == "--disable"]
         self.assertEqual(off, ["shell_tool", "apps"])
         for c in (gpt, claude):

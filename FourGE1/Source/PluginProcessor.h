@@ -6,6 +6,7 @@
 #include "Core/Params.h"
 #include "DSP/Engine.h"
 #include "Presets/Patch.h"
+#include "Presets/FactoryPresets.h"
 #include "Presets/KickPreview.h"
 #include "Presets/PresetFiles.h"
 #include "Presets/SampleBank.h"
@@ -46,7 +47,7 @@ public:
         if (k >= 0) samples.clear (k);                                      // (a fresh lane never inherits an old sample of its slot)
         return k;
     }
-    void laneRemove (int slot)                       { step ("Delete lane"); g4::mods::removeSlot (apvts, slot, &undo); g4::macros::removeSlot (apvts, slot, &undo); g4::controls::removeSlot (apvts, slot, &undo); g4::curves::removeSlot (apvts, slot, &undo); g4::patch::remove (apvts, slot, &undo); }   // (the sample stays: undo brings it back)
+    void laneRemove (int slot)                       { step ("Delete lane"); samples.cancelPendingLoad (slot); g4::mods::removeSlot (apvts, slot, &undo); g4::macros::removeSlot (apvts, slot, &undo); g4::controls::removeSlot (apvts, slot, &undo); g4::curves::removeSlot (apvts, slot, &undo); g4::patch::remove (apvts, slot, &undo); }   // (the sample stays: undo brings it back)
     int laneDuplicate (int slot)
     {
         step ("Duplicate lane");
@@ -59,14 +60,27 @@ public:
     void laneMove (int slot, int pos)                { step ("Move lane"); g4::patch::move (apvts, slot, pos, &undo); }
     void laneSetColour (int slot, uint32_t argb)     { step ("Lane colour"); g4::patch::setColour (apvts, slot, argb, &undo); }
     void lanesClear()                                { step ("Clear lanes"); g4::mods::clearAll (apvts, &undo); for (int k = 0; k < g4::lane::numSlots; ++k) g4::macros::removeSlot (apvts, k, &undo); g4::controls::clearAll (apvts, &undo); g4::curves::clearAll (apvts, &undo); g4::patch::clear (apvts, &undo); samples.clearAll(); }
-    void newKick()
+    void loadFactory (g4::factory::Style style)
     {
-        step ("New kick"); g4::mods::clearAll (apvts, &undo); g4::macros::clearAll (apvts, &undo); g4::controls::clearAll (apvts, &undo); g4::curves::clearAll (apvts, &undo);
-        if (auto vt = g4::versions::tree (apvts, &undo, false); vt.isValid()) { vt.removeAllChildren (&undo); vt.setProperty ("current", -1, &undo); }   // (a new kick = no versions)
-        g4::patch::setParam (apvts, g4::P::vsMorphOn, 0.f, &undo);
-        g4::patch::newKick (apvts, &undo); g4::macros::newKickDefaults (apvts, g4::patch::ordered (apvts), &undo);
-        samples.clearAll(); presetName = "NEW KICK";
+        step ("Load " + juce::String (g4::factory::name (style)));
+        g4::mods::clearAll (apvts, &undo); g4::macros::clearAll (apvts, &undo); g4::controls::clearAll (apvts, &undo); g4::curves::clearAll (apvts, &undo);
+        if (auto vt = g4::versions::tree (apvts, &undo, false); vt.isValid()) { vt.removeAllChildren (&undo); vt.setProperty ("current", -1, &undo); }
+        g4::factory::build (apvts, style, &undo);
+        g4::samples::clearUndoable (samples, undo);
+        struct Selection : juce::UndoableAction
+        {
+            G4Processor& owner;
+            juce::String previous, next;
+            int previousIndex, nextIndex;
+            Selection (G4Processor& p, g4::factory::Style st)
+                : owner (p), previous (p.presetName), next (g4::factory::name (st)),
+                  previousIndex (p.factoryIndex), nextIndex ((int) st) {}
+            bool perform() override { owner.presetName = next; owner.factoryIndex = nextIndex; return true; }
+            bool undo() override { owner.presetName = previous; owner.factoryIndex = previousIndex; return true; }
+        };
+        undo.perform (new Selection (*this, style));
     }
+    void newKick() { loadFactory (g4::factory::Style::NewKick); }
     // LFO MODULATION (owner spec FourGE/LFO_MODULATION.md): the assignments live in the state child MODS (Presets/Mods.h), every
     // change is an undo step; the audio thread reads the published set
     g4::mods::Publisher mods;
@@ -113,6 +127,7 @@ public:
     bool savePreset (const juce::File& f);
     bool loadPreset (const juce::File& f);
     juce::String presetName { "INIT" };
+    int factoryIndex = -1; // menu/navigation identity; a saved user preset can have the same name
     void setP (const juce::String& id, float realValue)
     {
         if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (realValue));

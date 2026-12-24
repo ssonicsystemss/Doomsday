@@ -122,7 +122,7 @@ namespace g4::macros
     inline void clearAll (APVTS& s, juce::UndoManager* um)
     {
         auto t = tree (s, um, false); if (t.isValid()) t.removeAllChildren (um);
-        for (int m = 0; m < count; ++m) if (auto* p = s.getParameter (def (macro::param (m)).id)) p->setValueNotifyingHost (0.f);
+        for (int m = 0; m < count; ++m) patch::setParam (s, macro::param (m), 0.f, um);
     }
 
     // lane slots: assignments on "l<n>_..." knobs go with the lane (delete / duplicate)

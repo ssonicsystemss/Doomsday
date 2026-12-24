@@ -181,6 +181,61 @@ static void stabilityChecks()
                "RMS " + String (rms (disabled, 20, 100), 5) + ", difference " + String (diffDb (disabled, muted), 1) + " dB");
     }
     {
+        auto pp = std::make_unique<G4Processor>(); auto& p = *pp;
+        const int original = p.laneAdd (lane::Audio, lane::Sample, "Imported");
+        auto data = std::make_shared<samples::Data>();
+        data->x = { 0.f, 0.5f, -0.5f, 0.f }; data->rate = 44100.0; data->name = "fixture";
+        p.samples.set (original, data);
+        p.setP ("tempo_local", 173.f); p.setP ("master_gain", -19.f);
+        p.setP ("kp_eq_on", 1.f); p.setP ("kp_eq_gain", 8.f);
+        p.setP ("macro_4", 0.8f); p.keyShift = 12;
+        p.loadFactory (factory::Style::Raw2016);
+        const auto rows = patch::ordered (p.apvts);
+        const auto val = [&] (int id) { return patch::getParam (p.apvts, id); };
+        bool raw = rows.size() == 6 && p.presetName == "RAW 2016" && p.factoryIndex == 1;
+        if (raw)
+        {
+            const int punch = rows[1], sub = rows[3], crack = rows[4], air = rows[5];
+            raw &= patch::name (p.apvts, crack) == "CRACK" && patch::name (p.apvts, air) == "AIR"
+                   && val (lane::param (crack, lane::Source)) == lane::Saw
+                   && val (lane::param (air, lane::Source)) == lane::Noise
+                   && val (lane::param (crack, lane::Sync)) == lane::LaneSync
+                   && val (lane::param (crack, lane::SyncLane)) == punch
+                   && val (dist::stage (crack, 2, dist::SOn)) > 0.5f
+                   && val (lane::proc (sub, lane::D1On)) < 0.5f
+                   && val (lane::sp (sub, lane::Send)) < 0.0001f;
+        }
+        raw &= val (P::kpEqOn) < 0.5f && std::abs (val (P::macro4)) < 0.0001f
+               && std::abs (val (P::tempoLocal) - 173.f) < 0.001f
+               && p.keyShift.load() == 12 && p.samples.get (original) == nullptr;
+        check (raw, "FACTORY: RAW has tonal linked CRACK, independent AIR and clean SUB; no inherited FX");
+        const bool undone = p.undo.undo();
+        const auto back = patch::ordered (p.apvts);
+        const auto recovered = p.samples.get (original);
+        check (undone && back.size() == 1 && recovered == data && p.presetName == "INIT"
+               && val (lane::param (original, lane::Source)) == lane::Sample
+               && std::abs (val (P::masterGain) + 19.f) < 0.001f
+               && std::abs (val (P::macro4) - 0.8f) < 0.001f,
+               "FACTORY: undo restores previous sample, macro, master and preset selection");
+        const bool redone = p.undo.redo();
+        check (redone && p.presetName == "RAW 2016" && patch::ordered (p.apvts).size() == 6
+               && p.samples.get (original) == nullptr, "FACTORY: redo returns to RAW without old sample");
+        p.loadFactory (factory::Style::Euphoric2012);
+        const auto euphoric = patch::ordered (p.apvts);
+        bool clean = euphoric.size() == 5 && p.presetName == "EUPHORIC 2012";
+        if (clean)
+        {
+            const int ck = euphoric[4];
+            clean &= val (lane::param (ck, lane::Source)) == lane::Noise
+                     && val (dist::stage (ck, 2, dist::SOn)) < 0.5f
+                     && val (lane::param (ck, lane::Sync)) == lane::Free;
+        }
+        p.newKick();
+        check (clean && p.factoryIndex == 0 && val (P::kpSatOn) < 0.5f && val (P::kpClOn) < 0.5f
+               && std::abs (val (P::masterGain) - def (P::masterGain).def) < 0.001f,
+               "FACTORY: EUPHORIC and NEW KICK replace RAW settings cleanly");
+    }
+    {
         AudioReaders readers;
         bool guarded = readers.idle();
         {

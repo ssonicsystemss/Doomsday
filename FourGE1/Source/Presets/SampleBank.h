@@ -8,6 +8,8 @@
 #include "../Core/AudioReaders.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
+#include <juce_data_structures/juce_data_structures.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -89,6 +91,7 @@ namespace g4::samples
         void set (int slot, std::shared_ptr<Data> d)
         {
             const juce::ScopedLock sl (lock);
+            ++loadEpoch[(size_t) slot]; // any replacement supersedes an unfinished import
             auto& o = owned[(size_t) slot];
             if (o != nullptr) { grave.push_back (o); startTimer (500); }
             o = std::move (d);
@@ -96,7 +99,13 @@ namespace g4::samples
             ++serial;
         }
         void clear (int slot) { set (slot, nullptr); }
-        void clearAll() { for (int k = 0; k < lane::numSlots; ++k) if (get (k) != nullptr) clear (k); }
+        void cancelPendingLoad (int slot) { const juce::ScopedLock sl (lock); ++loadEpoch[(size_t) slot]; }
+        void cancelPendingLoads() { const juce::ScopedLock sl (lock); for (auto& e : loadEpoch) ++e; }
+        void clearAll()
+        {
+            cancelPendingLoads();
+            for (int k = 0; k < lane::numSlots; ++k) if (get (k) != nullptr) clear (k);
+        }
         std::shared_ptr<const Data> get (int slot) const { const juce::ScopedLock sl (lock); return owned[(size_t) slot]; }
         std::array<std::shared_ptr<const Data>, lane::numSlots> all() const
         {
@@ -110,14 +119,24 @@ namespace g4::samples
         // decode on a background thread, then install on the message thread; done (ok, error) on the message thread
         void loadAsync (int slot, const juce::File& f, std::function<void (bool, juce::String)> done)
         {
+            uint64_t epoch;
+            { const juce::ScopedLock sl (lock); epoch = ++loadEpoch[(size_t) slot]; }
             juce::WeakReference<Bank> weak (this);
-            juce::Thread::launch ([weak, slot, f, done]
+            juce::Thread::launch ([weak, slot, f, done, epoch]
             {
                 juce::String err;
                 auto d = decode (f, err);
-                juce::MessageManager::callAsync ([weak, slot, d, err, done]
+                juce::MessageManager::callAsync ([weak, slot, d, err, done, epoch]
                 {
-                    if (auto* b = weak.get()) { if (d != nullptr) b->set (slot, d); if (done) done (d != nullptr, err); }
+                    if (auto* b = weak.get())
+                    {
+                        {
+                            const juce::ScopedLock sl (b->lock);
+                            if (b->loadEpoch[(size_t) slot] != epoch) return;
+                            if (d != nullptr) b->set (slot, d); // CriticalSection is recursive
+                        }
+                        if (done) done (d != nullptr, err);
+                    }
                 });
             });
         }
@@ -137,6 +156,7 @@ namespace g4::samples
         }
         void fromTree (const juce::ValueTree& t)
         {
+            cancelPendingLoads();
             std::array<bool, lane::numSlots> got {};
             for (auto s : t)
             {
@@ -157,10 +177,43 @@ namespace g4::samples
         }
         juce::CriticalSection lock;
         std::array<std::shared_ptr<Data>, lane::numSlots> owned;
+        std::array<uint64_t, lane::numSlots> loadEpoch {}; // protected by lock
         std::array<std::atomic<const Data*>, lane::numSlots> live;
         AudioReaders readers;
         std::vector<std::shared_ptr<Data>> grave;
         std::atomic<int> serial { 0 };
         JUCE_DECLARE_WEAK_REFERENCEABLE (Bank)
     };
+    // Replacing a whole patch via a factory preset must be undoable even if
+    // the previous project used imported samples. Keep shared references,
+    // not copies of the PCM buffers; report the retained size to UndoManager.
+    inline void clearUndoable (Bank& bank, juce::UndoManager& um)
+    {
+        using Snapshot = std::array<std::shared_ptr<const Data>, lane::numSlots>;
+        bank.cancelPendingLoads();
+        auto old = bank.all();
+        if (std::none_of (old.begin(), old.end(), [] (const auto& d) { return d != nullptr; })) return;
+        struct Action : juce::UndoableAction
+        {
+            Bank& bank;
+            Snapshot before;
+            Action (Bank& b, Snapshot data) : bank (b), before (std::move (data)) {}
+            bool perform() override { bank.clearAll(); return true; }
+            bool undo() override
+            {
+                for (int k = 0; k < lane::numSlots; ++k)
+                    if (bank.get (k) != before[(size_t) k])
+                        bank.set (k, std::const_pointer_cast<Data> (before[(size_t) k]));
+                return true;
+            }
+            int getSizeInUnits() override
+            {
+                size_t bytes = 0;
+                for (const auto& d : before) if (d != nullptr) bytes += d->x.size() * sizeof (float);
+                return 1 + (int) (bytes / 1024);
+            }
+        };
+        um.perform (new Action (bank, std::move (old)));
+    }
+
 }

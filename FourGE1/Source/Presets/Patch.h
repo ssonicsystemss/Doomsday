@@ -147,7 +147,7 @@ namespace g4::patch
     {
         clear (s, um);
         static const LaneInit init[] {
-            { "TOK",   0xffa0a5ad, lane::Triangle, -16.f, 0.f,  18.f, 84.f, 60.f,   4.f,   8.f, 0.0f,  6.f,  0.f, g4::dist::Soft,   0.f },
+            { "TOK",   0xffa0a5ad, lane::Triangle, -16.f, 0.f,  18.f, 84.f, 48.f,   4.f,   8.f, 0.0f,  6.f,  0.f, g4::dist::Soft,   0.f },
             { "PUNCH", 0xffe33135, lane::Sine,      -5.f, 0.f,  70.f, 60.f, 24.f,  22.f,  60.f, 0.0f, 20.f,  0.f, g4::dist::Soft,   0.f },
             { "TAIL",  0xff9b70d5, lane::Triangle, -13.f, 0.f, 420.f, 24.f,  0.f,  80.f, 360.f, 0.6f, 60.f, 10.f, g4::dist::Soft,   0.f },
             { "SUB",   0xff36a9d6, lane::Sine,     -14.f, 0.f, 460.f,  0.f,  0.f,  40.f, 500.f, 0.8f, 60.f,  0.f, g4::dist::Soft,   0.f },

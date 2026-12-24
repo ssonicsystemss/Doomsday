@@ -160,6 +160,7 @@ void G4Processor::restoreState (const ValueTree& in)
     apvts.replaceState (t);
     rebuildMods(); rebuildCurves(); rebuildVersions();
     undo.clearUndoHistory();
+    factoryIndex = -1;
 }
 
 bool G4Processor::savePreset (const File& f)
@@ -168,6 +169,7 @@ bool G4Processor::savePreset (const File& f)
     st.removeProperty ("keyShift", nullptr); st.removeProperty ("presetName", nullptr);
     if (! presets::save (st, f)) return false;
     presetName = f.getFileNameWithoutExtension();
+    factoryIndex = -1;
     return true;
 }
 bool G4Processor::loadPreset (const File& f)
@@ -177,6 +179,7 @@ bool G4Processor::loadPreset (const File& f)
     t.removeProperty ("keyShift", nullptr);                               // the keyboard is a user setting, never part of a preset
     restoreState (t);
     presetName = f.getFileNameWithoutExtension();
+    factoryIndex = -1;
     return true;
 }
 

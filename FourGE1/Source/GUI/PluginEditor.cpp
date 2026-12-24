@@ -192,11 +192,19 @@ void Canvas::mouseDown (const MouseEvent& e)
 void Canvas::stepPreset (int dir)
 {
     const auto all = presets::list();
-    if (all.isEmpty()) return;
-    int cur = -1;
-    for (int i = 0; i < all.size(); ++i) if (all[i].getFileNameWithoutExtension() == proc.presetName) cur = i;
-    const int n = cur < 0 ? (dir > 0 ? 0 : all.size() - 1) : (cur + dir + all.size()) % all.size();
-    if (proc.loadPreset (all[n])) structureChanged();
+    const int count = (int) factory::styles.size(), total = count + all.size();
+    int cur = proc.factoryIndex;
+    if (cur < 0)
+        for (int i = 0; i < all.size(); ++i)
+            if (all[i].getFileNameWithoutExtension() == proc.presetName) { cur = count + i; break; }
+    const int next = cur < 0 ? (dir > 0 ? 0 : total - 1) : (cur + dir + total) % total;
+    if (next < count)
+    {
+        proc.loadFactory (factory::styles[(size_t) next]);
+        structureChanged();
+        if (! view.rows.empty()) view.select (view.rows.front());
+    }
+    else if (proc.loadPreset (all[next - count])) structureChanged();
 }
 
 // + ADD LANE: a new lane with one of the basic generators, or one of the user's lane presets
@@ -226,16 +234,26 @@ void Canvas::addLaneMenu()
 
 void Canvas::presetMenu()
 {
-    PopupMenu m;
+    PopupMenu m, builtIn;
+    for (int i = 0; i < (int) factory::styles.size(); ++i)
+        builtIn.addItem (10 + i, factory::name (factory::styles[(size_t) i]), true, proc.factoryIndex == i);
+    m.addSubMenu ("Factory", builtIn);
+    m.addSeparator();
     const auto all = presets::list();
-    for (int i = 0; i < all.size(); ++i) m.addItem (100 + i, all[i].getFileNameWithoutExtension(), true, all[i].getFileNameWithoutExtension() == proc.presetName);
-    if (all.isEmpty()) m.addItem (-1, "(no presets yet - SAVE one)", false);
+    for (int i = 0; i < all.size(); ++i) m.addItem (100 + i, all[i].getFileNameWithoutExtension(), true, proc.factoryIndex < 0 && all[i].getFileNameWithoutExtension() == proc.presetName);
+    if (all.isEmpty()) m.addItem (-1, "(no user presets yet - SAVE one)", false);
     m.addSeparator();
     m.addItem (1, "Load from file...");
     m.addItem (2, "Open the preset folder");
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (presetBox())), [this, all] (int r)
     {
         if (r >= 100 && r - 100 < all.size()) { if (proc.loadPreset (all[r - 100])) structureChanged(); }
+        else if (r >= 10 && r - 10 < (int) factory::styles.size())
+        {
+            proc.loadFactory (factory::styles[(size_t) (r - 10)]);
+            structureChanged();
+            if (! view.rows.empty()) view.select (view.rows.front());
+        }
         else if (r == 2) presets::folder().startAsProcess();
         else if (r == 1)
         {

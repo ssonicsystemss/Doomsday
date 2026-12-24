@@ -19,13 +19,24 @@ def recover(root=HERE):
     return restore(root)
 
 
+def put_back(root):
+    """Dokladnie poprzedni stan: stare pliki wracaja, a pliki dodane przez aktualizacje znikaja."""
+    added = root / ".dodane"
+    if added.exists():
+        for name in added.read_text(encoding="utf-8").split("\n"):
+            if name and "/" not in name and "\\" not in name:
+                (root / name).unlink(missing_ok=True)
+        added.unlink()
+    for f in (root / ".poprzednia").iterdir():
+        shutil.copy2(f, root / f.name)
+
+
 def restore(root):
     trial = root / ".proba"
     if not trial.exists() or not (root / ".poprzednia").is_dir():
         return False
     (root / ".pomin").write_text(trial.read_text())
-    for f in (root / ".poprzednia").iterdir():
-        shutil.copy2(f, root / f.name)
+    put_back(root)
     trial.unlink(missing_ok=True)
     (root / ".proba-start").unlink(missing_ok=True)
     return True

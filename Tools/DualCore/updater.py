@@ -6,16 +6,19 @@ kopia zapasowa -> podmiana. start.py wraca do kopii, jesli nowa wersja sie nie u
 import hashlib
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
-from github import clean_path, download
+import start
+from github import download
 from proc import CallError
 
 HERE = Path(__file__).resolve().parent
 SOURCE = "ssonicsystemss/Doomsday"
 FOLDER = "Tools/DualCore"
 MANIFEST = "version.json"
+NAME = re.compile(r"^([a-z_]+\.py|START_DUALCORE\.bat|README\.md)$")
 
 
 def number(v):
@@ -41,8 +44,8 @@ def latest_sha():
 def update(root=HERE, fetch=fetch, latest=latest_sha):
     """Numer zainstalowanej nowej wersji albo None. Przy kazdym bledzie obecna wersja zostaje nietknieta."""
     root = Path(root)
-    if developer_copy(root):
-        return None
+    if developer_copy(root) or (root / ".proba").exists() or root.is_symlink():
+        return None                                         # .proba: poprzednia aktualizacja jest jeszcze w trakcie proby
     try:
         sha = latest()
         manifest = json.loads(fetch(sha, MANIFEST))
@@ -52,7 +55,7 @@ def update(root=HERE, fetch=fetch, latest=latest_sha):
             return None
         data = {}
         for name, digest in files.items():
-            if clean_path(name) != name or "/" in name:
+            if not NAME.match(name) or (root / name).is_symlink():
                 raise CallError("Zła nazwa pliku w aktualizacji.")
             data[name] = fetch(sha, name)
             if hashlib.sha256(data[name]).hexdigest() != digest:
@@ -71,12 +74,14 @@ def update(root=HERE, fetch=fetch, latest=latest_sha):
             (part / name).write_bytes(blob)
             if (root / name).exists():
                 shutil.copy2(root / name, backup / name)
+        (root / ".dodane").write_text("\n".join(n for n in data if not (root / n).exists()), encoding="utf-8")
         (root / ".proba").write_text(version)               # start.py: ta wersja jest jeszcze niesprawdzona
         try:
             for name in data:
                 os.replace(part / name, root / name)
         except OSError:
-            rollback(root)
+            start.put_back(root)
+            (root / ".proba").unlink(missing_ok=True)
             raise
         shutil.rmtree(part, ignore_errors=True)
         return version
@@ -84,12 +89,7 @@ def update(root=HERE, fetch=fetch, latest=latest_sha):
         return None
 
 
-def rollback(root=HERE):
-    root = Path(root)
-    for f in (root / ".poprzednia").glob("*"):
-        shutil.copy2(f, root / f.name)
-
-
 def confirm(root=HERE):
     """Okno dziala: nowa wersja jest dobra."""
-    (Path(root) / ".proba").unlink(missing_ok=True)
+    for n in (".proba", ".proba-start", ".dodane"):
+        (Path(root) / n).unlink(missing_ok=True)

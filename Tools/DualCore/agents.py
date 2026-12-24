@@ -122,7 +122,7 @@ class Codex(Agent):
         return ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules",
                 "--color", "never"] + self.LOCK + off
 
-    # zablokowane proby (sprawdzone testem izolacji) nie przekreslaja odpowiedzi; wszystko inne tak
+    # kazde uzycie narzedzia, nawet nieudane, odrzuca odpowiedz
     HARMLESS = {"agent_message", "reasoning", "error", "todo_list"}
 
     def parse(self, code, out, err):
@@ -132,8 +132,6 @@ class Codex(Agent):
             kind = item.get("type")
             if kind == "agent_message":
                 text = str(item.get("text") or "")
-            elif kind == "tool_call" and item.get("tool") in ("exec", "exec_command", "wait"):
-                pass
             elif kind and kind not in self.HARMLESS:
                 raise CallError("ChatGPT próbował użyć narzędzia (%s). Odpowiedź odrzucona." % kind)
             if d.get("type") in ("error", "turn.failed"):

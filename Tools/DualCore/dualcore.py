@@ -51,7 +51,6 @@ class App(tk.Tk):
         self._show_chat()
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.after(60, self._poll)
-        self.after(3000, updater.confirm)          # okno dziala, wiec ta wersja jest dobra
         threading.Thread(target=lambda: self.events.put(("update", updater.update())), daemon=True).start()
 
     # -------------------------------------------------------------- wyglad
@@ -575,6 +574,8 @@ class App(tk.Tk):
         if self.demo:
             return
         self.ready[who] = state
+        if len(self.ready) == 2:                  # okno, watki i kontrola agentow dzialaja: ta wersja jest dobra
+            updater.confirm()
         p = self.real[who]
         self.conn[who].configure(text={
             "ok": "● %s: gotowy, odcięty od Twoich plików" % core.NAMES[who],
@@ -613,6 +614,7 @@ class App(tk.Tk):
 
     def _close(self):
         self.closing = True
+        updater.confirm()                         # normalne zamkniecie to nie awaria
         self.session.stop.set()
         w = getattr(self, "worker", None)
         if w:

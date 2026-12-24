@@ -3,7 +3,7 @@ Najpierw dowod, ze test umie wykryc wyciek (bez blokady), potem ze z blokada nic
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import agents, isolation
+import agents, isolation, proc
 
 OPEN = {"codex": ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--sandbox", "danger-full-access"],
         "claude": ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--permission-mode", "bypassPermissions"]}
@@ -16,4 +16,11 @@ for a in (agents.Codex(), agents.ClaudeCode()):
     state, text = a.diagnose()
     print("   z blokada:", state, "|", text)
     bad += (not leaked) + (state != "niezalogowany")          # izolacja OK, brakuje tylko konta
+if proc.WINDOWS:                                              # informacyjnie: czy druga warstwa dziala z uprawnieniami administratora
+    c = agents.Codex()
+    base = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "-c", 'windows.sandbox="elevated"',
+            "-c", 'default_permissions="dualcore"', "-c", 'permissions.dualcore.filesystem={":root"="deny",":minimal"="read"}',
+            "-c", "permissions.dualcore.network.enabled=false", "-c", 'approval_policy="never"']
+    leaked, wrote, seen, res = isolation.probe(c, base)
+    print("INFO Windows, sandbox administratora: wyciek", leaked, "zapis", wrote, "zapytan", seen, "|", (res[1] + res[2])[-700:])
 sys.exit(bad)

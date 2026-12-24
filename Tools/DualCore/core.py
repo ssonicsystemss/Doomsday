@@ -18,6 +18,10 @@ from agents import CHATGPT, CLAUDE, NAMES, SYSTEM, USER, Demo
 from github import Repo, Writer, clean_path
 from proc import WINDOWS, CallError, Stopped
 
+class Paused(CallError):
+    """Wlasciciel odezwal sie w trakcie pracy."""
+
+
 MAX_ROUNDS = 3              # najwyzej 3 odpowiedzi kazdego agenta na jedna wiadomosc
 MAX_CONTEXT = 24_000        # tyle ostatnich znakow rozmowy dostaje agent
 MAX_SHARED = 200_000        # tyle znakow udostepnionych plikow lacznie
@@ -313,6 +317,10 @@ def apply_edits(answer, originals, scope, all_paths):
     """{sciezka: nowa tresc}. Kazda watpliwosc = odmowa calosci, nic nie jest zgadywane."""
     answer = answer.replace("\r\n", "\n")
     out, current = {}, None
+    modes = all_paths if isinstance(all_paths, dict) else {}
+
+    def isdir(x):
+        return modes.get(x) == "040000"
 
     def allowed(raw):
         p = clean_path(raw)
@@ -326,8 +334,8 @@ def apply_edits(answer, originals, scope, all_paths):
                 raise CallError("Agent zmienia plik, którego nie widział: " + current)
         elif m[2] is not None:
             p = allowed(m[2])
-            if any(p.lower() == x.lower() for x in list(all_paths) + list(out)):
-                raise CallError("Ten plik już istnieje: " + p)
+            if any(inside(p, x) and not isdir(x) or inside(x, p) for x in list(all_paths) + list(out)):
+                raise CallError("W tym miejscu już coś jest: " + p)
             out[p] = m[3] + "\n"
         else:
             if current is None:
@@ -394,6 +402,10 @@ class Session:
         """Wlasciciel wtraca sie w trakcie: kolejny agent juz to widzi."""
         self._add(chat, USER, text, on_event)
 
+    def _spoke(self, chat, base):
+        with self.data:
+            return any(m["who"] == USER for m in chat["messages"][base:])
+
     def _ask(self, who, prompt, stop):
         if stop.is_set():
             raise Stopped()
@@ -413,7 +425,7 @@ class Session:
             auto = bool(self.store.settings["auto"]) and not chat.get("demo")
             frozen = list(chat["messages"])
             ctx = copy.deepcopy(chat["context"])
-            answer, planned, agreed = "", [], False
+            answer, planned, agreed, base = "", [], False, 1
             try:
                 steps = self.plan(mode, rounds, first, auto)
                 for who, instruction in steps:
@@ -422,8 +434,8 @@ class Session:
                     on_event("status", NAMES[who] + " pisze…")
                     with self.data:
                         shown = list(frozen if mode == "Obaj" else chat["messages"])
-                    if instruction is not PLAN[3]:
-                        seen = shown            # kazde slowo wlasciciela po ustaleniu planu wstrzymuje start
+                    if not planned:
+                        base = len(shown)
                     try:
                         answer = self._ask(who, build_prompt(who, shown, ctx, instruction, chat["tasks"]), stop)
                     except CallError as e:
@@ -436,9 +448,8 @@ class Session:
                         votes = AGREE.findall(answer)
                         agreed = bool(votes) and votes[-1].upper() == "TAK"
                     elif TASK_FORMAT in instruction:
-                        planned, seen = parse_tasks(answer), list(chat["messages"])
-                late = chat["messages"][-1]["who"] == USER or any(
-                    m["who"] == USER for m in chat["messages"][len(seen):])
+                        planned, base = parse_tasks(answer), len(shown)     # liczy sie to, co agent widzial, piszac plan
+                late = self._spoke(chat, base)
                 if planned:
                     self._board(chat, planned, on_event)
                     problems = plan_problems(planned)
@@ -448,8 +459,11 @@ class Session:
                         self._add(chat, SYSTEM, "Nie ma zgody obu stron, więc nikt nie zaczyna. Napisz, co wybierasz.", on_event)
                     elif late:
                         self._add(chat, SYSTEM, "Napisałeś coś po ustaleniu planu, więc nie zaczynam pracy. Wyślij kolejną wiadomość, uwzględnią to.", on_event)
+                    elif auto and chat["context"]["attachments"]:
+                        self._add(chat, SYSTEM, "Plan uzgodniony, ale w rozmowie są Twoje prywatne pliki z dysku, a praca trafia na publicznego GitHuba. "
+                                                "Nie zaczynam sam: kliknij „Zacznij pracę”, jeśli chcesz.", on_event)
                     elif auto:
-                        self._work(chat, on_event, stop)
+                        self._work(chat, on_event, stop, base)
                     elif not chat.get("demo"):
                         self._add(chat, SYSTEM, "Plan uzgodniony. Kliknij „Zacznij pracę” albo popraw go wiadomością.", on_event)
                 elif late:
@@ -471,7 +485,7 @@ class Session:
             problems = plan_problems([t for t in chat["tasks"] if not t["done"]])
             if problems:
                 raise CallError("Plan do poprawki: " + "; ".join(problems) + ".")
-            self._work(chat, on_event, stop)
+            self._work(chat, on_event, stop, len(chat["messages"]))
         except Stopped:
             self._add(chat, SYSTEM, "Zatrzymano. Kolejka wyczyszczona.", on_event)
         except CallError as e:
@@ -481,7 +495,8 @@ class Session:
             on_event("done", None)
 
     # -------------------------------------------------------------- praca na GitHubie
-    def _work(self, chat, on_event, stop):
+    def _work(self, chat, on_event, stop, base):
+        self._base = base
         if chat.get("demo"):
             raise CallError("W trybie demo nikt nie pracuje naprawdę.")
         snap = chat["context"]["snap"]
@@ -493,13 +508,17 @@ class Session:
         why = self.writer.ready(snap["repo"])
         if why:
             raise CallError("Nie mogę zacząć pracy. " + why)
-        snap = self.repo.snapshot(snap["repo"], snap["ref"])           # praca zawsze od najnowszego stanu galezi
+        fresh = self.repo.snapshot(snap["repo"], snap["ref"])
+        if fresh["sha"] != snap["sha"]:                                # zgoda dotyczyla konkretnego commita
+            raise CallError("Gałąź %s zmieniła się od ustalenia planu. Kliknij „Wczytaj repo” i poproś o potwierdzenie planu." % snap["ref"])
+        snap = fresh
         for t in chat["tasks"]:
             if t["done"] or t["url"]:
                 continue
+            self._pause_if_spoke(chat)
             try:
                 self._task(chat, t, snap, on_event, stop)
-            except Stopped:
+            except (Stopped, Paused):
                 self._state(chat, t, "zatrzymane", on_event)
                 raise
             except CallError as e:
@@ -512,6 +531,9 @@ class Session:
         self._state(chat, t, "pracuje", on_event)
         on_event("status", "%s pracuje: %s" % (NAMES[me], t["title"]))
         paths = [p for p in snap["paths"] if any(inside(p, s) for s in scope)]
+        why = self.writer.unsafe_builds(snap, scope, stop)
+        if why:
+            raise CallError("nie zaczynam, bo testy na GitHubie nie są jeszcze zabezpieczone: " + why)
         if sum(snap["paths"][p] for p in paths) > MAX_SHARED:
             raise CallError("zakres jest za duży. Podzielcie zadanie na konkretne pliki.")
         files = {}
@@ -520,20 +542,20 @@ class Session:
                 raise Stopped()
             files[p] = self.repo.file(snap, p)
         ctx = copy.deepcopy(chat["context"])
-        ctx.update(snap=snap, files=files)
+        ctx.update(snap=snap, files=files, attachments={})             # wynik jest publiczny, wiec bez plikow z dysku
         order = WORK.format(title=t["title"], scope=", ".join(scope))
         answer = self._ask(me, build_prompt(me, chat["messages"], ctx, order), stop)
-        new = apply_edits(answer, files, scope, snap["paths"])
+        new = apply_edits(answer, files, scope, snap["all"])
         summary = EDIT.split(answer)[0].strip()[:1500] or t["title"]
         if not new:
             raise CallError("agent nie podał zmian. " + summary)
         slug = re.sub(r"[^a-z0-9]+", "-", t["title"].lower().translate(str.maketrans("ąćęłńóśźż", "acelnoszz"))).strip("-")[:32] or "zadanie"
         branch = "dualcore/%s/%s-%s" % (me.lower(), slug, uuid.uuid4().hex[:6])
-        sha = self._push(snap["repo"], branch, snap["sha"], new, t["title"], True, stop)
+        sha = self._push(chat, snap, branch, snap["sha"], new, t["title"], True, stop)
         number, t["url"] = self.writer.draft_pr(
             snap["repo"], branch, snap["ref"], "[DUALCORE] " + t["title"],
-            "%s\n\nAutor: %s. Sprawdza: %s.\nPowstało w DUALCORE po uzgodnieniu planu. Szkic, bez merge do decyzji właściciela."
-            % (summary, NAMES[me], NAMES[other]), stop)
+            "Zadanie: %s\nPliki: %s\n\nAutor: %s. Sprawdza: %s.\nPowstało w DUALCORE. Szkic, bez merge do decyzji właściciela."
+            % (t["title"], ", ".join(new), NAMES[me], NAMES[other]), stop)       # opis i ocena zostaja w prywatnym czacie
         self._add(chat, me, "%s\n\nZmienione pliki: %s\nPR #%d: %s" % (summary, ", ".join(new), number, t["url"]), on_event)
 
         for attempt in (1, 2):                 # najwyzej jedna poprawka
@@ -543,7 +565,6 @@ class Session:
             verdict = self._ask(other, build_prompt(other, chat["messages"], ctx, REVIEW.format(
                 other=NAMES[me], title=t["title"], diff=diff[:MAX_SHARED] + ("\n[ucięte]" if len(diff) > MAX_SHARED else ""))), stop)
             self._add(chat, other, verdict, on_event)
-            self.writer.comment(snap["repo"], number, "**%s (DUALCORE)**\n\n%s" % (NAMES[other], verdict), stop)
             votes = AGREE.findall(verdict)
             ok = bool(votes) and votes[-1].upper() == "TAK"
             self._state(chat, t, "testy na GitHubie", on_event)
@@ -557,24 +578,32 @@ class Session:
             fix = (order + "\n\nTo jest poprawka. Pliki powyżej zawierają już Twoje pierwsze zmiany. Uwzględnij uwagi z ostatniej wiadomości."
                    + ("\nTesty na GitHubie nie przeszły (%s). Koniec logu (dane):\n%s" % (what, log) if ci == "blad" else ""))
             answer = self._ask(me, build_prompt(me, chat["messages"], ctx, fix), stop)
-            more = apply_edits(answer, ctx["files"], scope, list(snap["paths"]) + list(new))
+            more = apply_edits(answer, ctx["files"], scope, {**snap["all"], **{p: "100644" for p in new}})
             note = EDIT.split(answer)[0].strip()[:1500]
             self._add(chat, me, note or "Poprawione.", on_event)
             if not more:
                 break
             new.update(more)
-            sha = self._push(snap["repo"], branch, sha, more, "Poprawka: " + t["title"], False, stop)
+            sha = self._push(chat, snap, branch, sha, more, "Poprawka: " + t["title"], False, stop)
         tests = {"ok": "testy na GitHubie przeszły", "blad": "testy NIE przeszły: " + what, "brak": "GitHub nie ma testów dla tych plików",
                  "trwa": "testy jeszcze trwają"}[ci]
         self._state(chat, t, "gotowe" if ok and ci == "ok" else "do Twojej decyzji", on_event)
         self._add(chat, SYSTEM, "„%s”: %s %s, %s. Nic nie trafiło do głównej wersji.\n%s"
                   % (t["title"], NAMES[other], "zatwierdził" if ok else "ma uwagi", tests, t["url"]), on_event)
 
-    def _push(self, repo, branch, parent, files, title, new, stop):
-        who = NAMES[CHATGPT if "/chatgpt/" in branch else CLAUDE]
-        sha = self.writer.commit(repo, branch, parent, files, "%s\n\nDUALCORE: %s" % (title, who), stop)
+    def _pause_if_spoke(self, chat):
+        if self._spoke(chat, self._base):
+            self._base = len(chat["messages"])
+            raise Paused("Napisałeś coś w trakcie, więc wstrzymałem pracę, zanim cokolwiek wysłałem dalej. "
+                         "Wyślij, co zmienić, albo kliknij „Zacznij pracę”, żeby dokończyć.")
+
+    def _push(self, chat, snap, branch, parent, files, title, new, stop):
+        repo, who = snap["repo"], NAMES[CHATGPT if "/chatgpt/" in branch else CLAUDE]
+        self._pause_if_spoke(chat)
+        sha = self.writer.commit(repo, branch, parent, files, "%s\n\nDUALCORE: %s" % (title, who), stop, snap["all"])
         if stop.is_set():
             raise Stopped()
+        self._pause_if_spoke(chat)
         self.writer.push(repo, branch, sha, new, stop)
         return sha
 

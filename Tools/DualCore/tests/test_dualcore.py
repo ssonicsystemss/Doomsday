@@ -11,7 +11,8 @@ FILES = {"src/a.txt": "raz\ndwa\ntrzy\n", "src/b.txt": "raz\r\ndwa\r\n", "README
 
 class FakeRepo:
     def snapshot(self, name, ref):
-        return {"repo": "a/b", "ref": ref, "sha": "c0", "tree": "t0", "paths": {p: len(t) for p, t in FILES.items()}}
+        return {"repo": "a/b", "ref": ref, "sha": "c0", "tree": "t0", "paths": {p: len(t) for p, t in FILES.items()},
+                "all": {"src": "040000", "src/a.txt": "100755", "src/b.txt": "100644", "README.md": "100644", "src/x.png": "100644", "src/link": "120000"}}
 
     def file(self, snap, path):
         return FILES[path]
@@ -36,6 +37,7 @@ class Base(unittest.TestCase):
             x.verified = x.fingerprint()
         s = core.Session(self.store, a, FakeRepo(), github.Writer(self.fake("gh", self.gh)))
         s.CI_START, s.CI_STEP = 0, 0.01
+        s.writer.unsafe_builds = lambda *a: None
         return s
 
     def calls(self, log=None):
@@ -111,6 +113,77 @@ class Plan(Base):
         self.assertFalse([c for c in gh if "merge" in c["path"] or c["method"] == "DELETE"])
         trees = [[f["path"] for f in c["body"]["tree"]] for c in gh if c["path"].endswith("/git/trees")]
         self.assertEqual(trees, [["src/a.txt"], ["src/b.txt"]])
+        self.assertEqual([c["body"]["tree"][0]["mode"] for c in gh if c["path"].endswith("/git/trees")], ["100755", "100644"])
+
+    def test_nothing_private_is_published(self):
+        self.store.settings["auto"] = True
+        chat = self.chat(repo=True)
+        self.run_mode("Plan i praca", chat=chat, text="PRYWATNE SŁOWA")
+        gh = json.dumps(self.calls(self.gh), ensure_ascii=False)
+        self.assertNotIn("PRYWATNE", gh)
+        self.assertNotIn("odpowiedź", gh)                       # opis i ocena agentow zostaja w czacie
+
+    def test_attachments_need_a_click_and_never_reach_the_author(self):
+        self.store.settings["auto"] = True
+        s, chat = self.session(), self.chat(repo=True)
+        chat["context"]["attachments"]["n.txt"] = "TAJNY ZAŁĄCZNIK"
+        s.send(chat, "x", "Plan i praca")
+        self.assertEqual(self.calls(self.gh), [])
+        n = len(self.calls())
+        s.work(chat)
+        later = self.calls()[n:]
+        self.assertTrue(later and not any("TAJNY" in c["prompt"] for c in later))
+
+    def test_changed_branch_needs_new_approval(self):
+        self.store.settings["auto"] = True
+        chat = self.chat(repo=True)
+        chat["context"]["snap"]["sha"] = "stary"
+        self.run_mode("Plan i praca", chat=chat)
+        self.assertIn("zmieniła się", chat["messages"][-1]["text"])
+        self.assertEqual(len(self.calls(self.gh)), 1)
+
+    def test_owner_message_pauses_before_push(self):
+        self.store.settings["auto"] = True
+        s, chat = self.session(), self.chat(repo=True)
+
+        def on_event(kind, data):
+            if kind == "status" and "pracuje" in data:
+                s.interject(chat, "czekajcie", lambda *a: None)
+        s.send(chat, "x", "Plan i praca", on_event=on_event)
+        self.assertFalse([c for c in self.calls(self.gh) if c["method"] != "GET"])
+
+    def test_unsafe_workflows_block_work(self):
+        safe = ("on:\n  push:\n    paths:\n      - 'src/**'\n\npermissions:\n  contents: read\n\njobs:\n  b:\n    steps:\n"
+                "      - uses: actions/checkout@v5\n        with:\n          persist-credentials: false\n")
+        w = github.workflow_problem
+        self.assertIsNone(w(safe, ["src/a.txt"]))
+        self.assertIsNone(w(safe.replace("read", "write"), ["other"]))
+        for bad in (safe.replace("read", "write"), safe.replace("permissions:\n  contents: read\n", ""),
+                    safe.replace("persist-credentials: false", "x: y"), safe + "      - run: ${{ secrets.X }}\n",
+                    safe.replace("permissions:", "permissions: write-all #"), safe.replace("  b:\n", "  b:\n    permissions:\n      packages: write\n")):
+            self.assertTrue(w(bad, ["src/a.txt"]), bad)
+        self.assertTrue(w(safe.replace("read", "write"), ["src"]))
+        self.assertTrue(w(safe.replace("read", "write").replace("paths:", "paths-ignore:"), ["src"]))
+
+    def test_new_file_cannot_hit_hidden_paths(self):
+        all_paths = FakeRepo().snapshot("a/b", "main")["all"]
+        for p in ("src/x.png", "src/X.PNG", "src/link", "src/link/n.txt", "src", "src/a.txt/n.txt"):
+            with self.assertRaises(core.CallError, msg=p):
+                core.apply_edits("NOWY PLIK: %s\n<<<<<<< TREŚĆ\na\n>>>>>>> KONIEC" % p, FILES, ["src"], all_paths)
+        self.assertEqual(core.apply_edits("NOWY PLIK: src/n.txt\n<<<<<<< TREŚĆ\na\n>>>>>>> KONIEC", FILES, ["src"], all_paths), {"src/n.txt": "a\n"})
+
+    def test_interjection_while_final_plan_is_written(self):
+        self.store.settings["auto"] = True
+        s, chat = self.session(), self.chat(repo=True)
+        ask = s._ask
+
+        def slow(who, prompt, stop):
+            if len(self.calls()) == 2:                          # agent dostal prompt, wlasciciel pisze w tym czasie
+                s.interject(chat, "zmieniłem zdanie", lambda *a: None)
+            return ask(who, prompt, stop)
+        s._ask = slow
+        s.send(chat, "x", "Plan i praca")
+        self.assertEqual(self.calls(self.gh), [])
 
     def test_auto_discussion_starts_work_too(self):
         self.store.settings["auto"] = True
@@ -219,6 +292,10 @@ class Safety(Base):
     def test_tool_use_is_rejected(self):
         self.assertEqual(self.who(self.run_mode("Claude", self.session(claude="claude_tools"))), [USER, SYSTEM])
         self.assertEqual(self.who(self.run_mode("ChatGPT", self.session(gpt="codex_tool"))), [USER, SYSTEM])
+        line = lambda i: json.dumps({"type": "item.completed", "item": i})
+        for tool in ("exec", "exec_command", "wait"):
+            with self.assertRaises(core.CallError):
+                agents.Codex().parse(0, line({"type": "tool_call", "tool": tool}) + "\n" + line({"type": "agent_message", "text": "x"}), "")
 
     def test_errors_are_not_retried(self):
         chat = self.run_mode("Dyskusja", self.session(gpt="limit"), rounds=3)
@@ -364,8 +441,8 @@ class Update(Base):
         (root / "version.json").write_text(json.dumps({"version": version, "files": {}}))
         return root
 
-    def server(self, version="1.1.0", text=b"NOWE = 1\n", wrong=False):
-        files = {n: text for n in ("start.py", "dualcore.py", "updater.py")}
+    def server(self, version="1.1.0", text=b"NOWE = 1\n", wrong=False, extra=()):
+        files = {n: text for n in ("start.py", "dualcore.py", "updater.py", *extra)}
         man = {"version": version, "files": {n: hashlib.sha256(b + (b"!" if wrong else b"")).hexdigest() for n, b in files.items()}}
         return lambda sha, name: json.dumps(man).encode() if name == "version.json" else files[name]
 
@@ -399,6 +476,19 @@ class Update(Base):
         self.assertEqual(updater.current(root), "1.0.0")
         self.assertIsNone(self.go(root))
         self.assertEqual(self.go(root, version="1.2.0"), "1.2.0")
+
+    def test_rollback_removes_added_files(self):
+        root = self.install()
+        self.go(root, extra=("nowy.py",))
+        self.assertTrue((root / "nowy.py").exists())
+        self.assertIsNone(self.go(root, version="1.3.0"))           # w trakcie proby nie ma kolejnej aktualizacji
+        start.recover(root)
+        self.assertTrue(start.recover(root))
+        self.assertFalse((root / "nowy.py").exists())
+
+    def test_only_known_names(self):
+        for name in ("x.exe", "../x.py", "a/b.py", ".pomin", "X.PY"):
+            self.assertIsNone(self.go(self.install() if not (self.root / "app").exists() else self.root / "app", extra=(name,)), name)
 
     def test_git_checkout_is_left_alone(self):
         root = self.install()

@@ -68,7 +68,9 @@ class Repo:
             raise CallError("To repo jest za duże dla DUALCORE.")
         paths = {t["path"]: t["size"] for t in tree["tree"] if t["type"] == "blob" and t["mode"] in ("100644", "100755")
                  and not BINARY.search(t["path"]) and t.get("size", 0) <= MAX_FILE}
-        return {"repo": name, "ref": ref.strip() or "HEAD", "sha": c["sha"], "tree": c["commit"]["tree"]["sha"], "paths": paths}
+        # "all" ma tez pliki binarne, duze, dowiazania i foldery: agent nie moze ich nadpisac jako "nowe"
+        return {"repo": name, "ref": ref.strip() or "HEAD", "sha": c["sha"], "tree": c["commit"]["tree"]["sha"], "paths": paths,
+                "all": {t["path"]: t["mode"] for t in tree["tree"]}}
 
     def file(self, snap, path):
         if path not in snap["paths"]:
@@ -84,6 +86,30 @@ def decode(data, name):
         return data.decode("utf-8")
     except ValueError:
         raise CallError("To nie jest plik tekstowy: " + name)
+
+
+def workflow_problem(text, scope):
+    lines = [l.split(" #")[0].rstrip() for l in text.replace("\r\n", "\n").split("\n") if not l.lstrip().startswith("#")]
+    body = "\n".join(lines)
+    head = body.split("\njobs:")[0]
+    if not re.search(r"\b(push|pull_request|pull_request_target|workflow_run|create|issue_comment)\b", head):
+        return None
+    if re.search(r"pull_request|workflow_run|issue_comment|\bcreate\b", head) is None and "paths-ignore:" not in head:
+        m = re.search(r"^( *)paths:\n((?:\1 +- .*\n?|\1- .*\n?)+)", head + "\n", re.M)
+        if m:
+            globs = [re.sub(r"/?\*.*$", "", g.strip().strip("'\"")).lower() for g in re.findall(r"- (.*)", m[2])]
+            s = [x.lower() for x in scope]
+            if not any(g == "" or a == g or a.startswith(g + "/") or g.startswith(a + "/") for g in globs for a in s):
+                return None                                # ten workflow nie ruszy dla tych plikow
+    if re.search(r"permissions:\s*write-all|^\s+[a-z-]+:\s*write\s*$", body, re.M):
+        return "daje budowaniu prawo zapisu"
+    if not re.search(r"^permissions:\n +contents: read$", body, re.M):
+        return "nie deklaruje tokenu tylko do odczytu"
+    if body.count("actions/checkout@") != len(re.findall(r"persist-credentials:\s*false", body)):
+        return "zostawia token GitHuba w plikach budowania"
+    if "secrets." in body:
+        return "używa sekretów"
+    return None
 
 
 class Writer:
@@ -113,7 +139,7 @@ class Writer:
         except (CallError, ValueError) as e:
             return str(e)
 
-    def commit(self, repo, branch, parent, files, message, stop):
+    def commit(self, repo, branch, parent, files, message, stop, modes=None):
         """files: {sciezka: tekst}. Nowy commit na galezi dualcore/...; zwraca sha."""
         if not re.match(r"^dualcore/(chatgpt|claude)/[a-z0-9-]+$", branch):
             raise CallError("Niedozwolona nazwa gałęzi.")
@@ -122,7 +148,7 @@ class Writer:
         for path, text in files.items():
             blob = self.api("POST", "repos/%s/git/blobs" % repo,
                             {"content": base64.b64encode(text.encode("utf-8")).decode("ascii"), "encoding": "base64"}, stop)
-            tree.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+            tree.append({"path": path, "mode": (modes or {}).get(path, "100644"), "type": "blob", "sha": blob["sha"]})
         t = self.api("POST", "repos/%s/git/trees" % repo, {"base_tree": base["tree"]["sha"], "tree": tree}, stop)
         return self.api("POST", "repos/%s/git/commits" % repo, {"message": message, "tree": t["sha"], "parents": [parent]}, stop)["sha"]
 
@@ -132,12 +158,21 @@ class Writer:
         else:
             self.api("PATCH", "repos/%s/git/refs/heads/%s" % (repo, branch), {"sha": sha, "force": False}, stop)
 
+    def unsafe_builds(self, snap, scope, stop):
+        """Powod, dla ktorego testy na galezi bylyby niebezpieczne, albo None.
+
+        Budowanie uruchamia kod napisany przez agenta. Kazdy workflow, ktory ruszy dla tych plikow, musi wiec sam
+        zadeklarowac token tylko do odczytu i nie zostawiac go w checkout. Watpliwosc = blokada."""
+        for path in sorted(p for p in snap["all"] if re.match(r"^\.github/workflows/[^/]+\.ya?ml$", p)):
+            text = decode(download("https://raw.githubusercontent.com/%s/%s/%s" % (snap["repo"], snap["sha"], path)), path)
+            problem = workflow_problem(text, scope)
+            if problem:
+                return "%s %s" % (path, problem)
+        return None
+
     def draft_pr(self, repo, branch, base, title, body, stop):
         d = self.api("POST", "repos/%s/pulls" % repo, {"title": title, "head": branch, "base": base, "body": body, "draft": True}, stop)
         return d["number"], d["html_url"]
-
-    def comment(self, repo, number, body, stop):
-        self.api("POST", "repos/%s/issues/%d/comments" % (repo, number), {"body": body}, stop)
 
     def checks(self, repo, sha, stop):
         """('brak' | 'trwa' | 'ok' | 'blad', opis, id nieudanego zadania)."""

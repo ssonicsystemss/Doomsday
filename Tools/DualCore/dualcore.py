@@ -1,7 +1,9 @@
-"""DUALCORE - okno komunikatora (Tkinter). Uruchom: START_DUALCORE.bat albo python dualcore.py [--demo]"""
+"""DUALCORE - okno czatu grupowego (Tkinter). Uruchom: START_DUALCORE.bat albo python start.py [--demo]"""
 import queue
+import subprocess
 import sys
 import threading
+from pathlib import Path
 
 try:
     import tkinter as tk
@@ -10,15 +12,23 @@ except ImportError:
     sys.exit("Brakuje Tkinter. Na Windows zainstaluj Pythona z python.org (opcja tcl/tk zaznaczona).")
 
 import core
+import updater
+from agents import ClaudeCode, Codex, Demo
+from github import MAX_FILE, decode
+from proc import WINDOWS, CallError
 
 BG, PANEL, FIELD, LINE = "#101114", "#17191d", "#1f2227", "#2c3037"
 TEXT, DIM, RED = "#e8e9ec", "#8d939e", "#e5484d"
 COLOR = {core.USER: "#e8e9ec", core.CHATGPT: "#4cc38a", core.CLAUDE: "#f0a35e", core.SYSTEM: "#8d939e"}
-FONT = "Segoe UI" if core.WINDOWS else "DejaVu Sans"
-HINT = {"Podział pracy": "Napisz, co chcesz zrobić we wtyczce. Agenci ustalą, kto co robi.",
-        "Dyskusja": "Agenci odpowiadają sobie na zmianę.",
-        "Obaj": "Każdy odpowiada osobno i nie widzi odpowiedzi drugiego.",
-        "ChatGPT": "Odpowiada tylko ChatGPT / Codex.", "Claude": "Odpowiada tylko Claude."}
+FONT = "Segoe UI" if WINDOWS else "DejaVu Sans"
+HINT = {"Dyskusja": "Piszesz do obu. Odpowiadają na zmianę i widzą się nawzajem. Możesz się wtrącić w trakcie.",
+        "Plan i praca": "Ustalają, kto co robi. Po zgodzie obu mogą zacząć pracę na GitHubie.",
+        "Obaj": "Każdy odpowiada niezależnie, na tych samych danych.",
+        "ChatGPT": "Odpowiada tylko ChatGPT.", "Claude": "Odpowiada tylko Claude."}
+AUTO_INFO = ("Po włączeniu, gdy ChatGPT i Claude zgodzą się na plan, sami zaczną pracę w repo:\n\n"
+             "• każdy na osobnej gałęzi i tylko w plikach ze swojego zadania,\n• szkice PR i komentarze będą publiczne, z Twojego konta GitHub,\n"
+             "• nic nie trafi do głównej wersji bez Ciebie,\n• jedno zadanie to do 4 odpowiedzi z limitów Twoich planów.\n\nWłączyć?")
+SECRET_NAMES = (".env", ".pem", ".key", ".pfx", ".kdbx", "id_rsa", "id_ed25519", "auth.json", ".credentials.json", "credentials", ".npmrc")
 
 
 class App(tk.Tk):
@@ -26,14 +36,14 @@ class App(tk.Tk):
         super().__init__()
         self.store = store or core.Store()
         self.demo = demo
-        self.real = providers or {core.CHATGPT: core.Codex(), core.CLAUDE: core.ClaudeCode()}
-        self.fake = {w: core.Demo(w) for w in (core.CHATGPT, core.CLAUDE)}
+        self.real = providers or {core.CHATGPT: Codex(), core.CLAUDE: ClaudeCode()}
+        self.fake = {w: Demo(w) for w in (core.CHATGPT, core.CLAUDE)}
         self.session = core.Session(self.store, self.fake if demo else self.real)
-        self.events, self.busy, self.closing = queue.Queue(), False, False
+        self.events, self.busy, self.closing, self.ready = queue.Queue(), False, False, {}
         self.chat = self.store.new_chat(demo)
-        self.title("DUALCORE")
-        self.geometry("1180x740")
-        self.minsize(960, 600)
+        self.title("DUALCORE " + updater.current())
+        self.geometry("1240x800")
+        self.minsize(1060, 720)
         self.configure(bg=BG)
         self._style()
         self._build()
@@ -41,7 +51,8 @@ class App(tk.Tk):
         self._show_chat()
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.after(60, self._poll)
-        self.after(200, self.check)
+        self.after(3000, updater.confirm)          # okno dziala, wiec ta wersja jest dobra
+        threading.Thread(target=lambda: self.events.put(("update", updater.update())), daemon=True).start()
 
     # -------------------------------------------------------------- wyglad
     def _style(self):
@@ -54,7 +65,7 @@ class App(tk.Tk):
         s.map("Go.TButton", background=[("disabled", FIELD), ("active", "#c93c41")])
         s.configure("Dim.TLabel", foreground=DIM, font=(FONT, 9))
         s.configure("Head.TLabel", font=(FONT, 10, "bold"))
-        for w in ("TCombobox", "TSpinbox"):
+        for w in ("TCombobox", "TSpinbox", "TEntry"):
             s.configure(w, fieldbackground=FIELD, background=FIELD, foreground=TEXT, arrowcolor=TEXT, padding=4)
             s.map(w, fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)])
         s.configure("TCheckbutton", background=PANEL)
@@ -126,49 +137,74 @@ class App(tk.Tk):
         self.stop_btn = ttk.Button(row, text="STOP", command=self.stop, state="disabled")
         self.stop_btn.grid(row=1, column=1, sticky="ew", pady=(6, 0))
 
-        # prawy panel: zadania + polaczenia
-        right = ttk.Frame(self, padding=12, width=300)
+        # prawy panel: plan, wspolny kontekst, polaczenia
+        right = ttk.Frame(self, padding=12, width=310)
         right.grid(row=0, column=2, sticky="ns")
         right.grid_propagate(False)
         right.columnconfigure(0, weight=1)
         right.rowconfigure(1, weight=1)
         ttk.Label(right, text="Kto co robi", style="Head.TLabel").grid(sticky="w")
-        self.task_list = self._listbox(right)
-        self.task_list.grid(row=1, sticky="nsew", pady=6)
+        self.task_list = self._listbox(right, height=4)
+        self.task_list.grid(row=1, sticky="nsew", pady=4)
         self.task_list.bind("<<ListboxSelect>>", lambda e: self._task_info())
-        self.task_info = ttk.Label(right, style="Dim.TLabel", wraplength=270, justify="left")
+        self.task_info = ttk.Label(right, style="Dim.TLabel", wraplength=280, justify="left")
         self.task_info.grid(sticky="ew")
-        ttk.Button(right, text="Kopiuj zlecenie", command=self.copy_task).grid(sticky="ew", pady=(6, 4))
-        ttk.Button(right, text="Zrobione / cofnij", command=self.toggle_task).grid(sticky="ew")
-        ttk.Separator(right).grid(sticky="ew", pady=12)
-        ttk.Label(right, text="Projekt", style="Head.TLabel").grid(sticky="w")
-        self.project = ttk.Label(right, style="Dim.TLabel", wraplength=270)
-        self.project.grid(sticky="ew", pady=(2, 4))
-        self.pick_btn = ttk.Button(right, text="Wybierz folder…", command=self.pick)
-        self.pick_btn.grid(sticky="ew")
-        self.read = tk.BooleanVar(value=self.store.settings["read_project"])
-        self.read_box = ttk.Checkbutton(right, text="Agenci mogą czytać pliki", variable=self.read, command=self._settings)
-        self.read_box.grid(sticky="w", pady=(6, 0))
+        two = self._pair(right)
+        self.work_btn = ttk.Button(two, text="Zacznij pracę", command=self.work)
+        self.work_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        ttk.Button(two, text="Zrobione / cofnij", command=self.toggle_task).grid(row=0, column=1, sticky="ew")
+        self.auto = tk.BooleanVar(value=self.store.settings["auto"])
+        self.auto_box = ttk.Checkbutton(right, text="Zaczynajcie sami, gdy się zgodzicie", variable=self.auto, command=self._auto)
+        self.auto_box.grid(sticky="w", pady=(6, 0))
+        ttk.Separator(right).grid(sticky="ew", pady=10)
+        ttk.Label(right, text="Co widzą obaj", style="Head.TLabel").grid(sticky="w")
+        line = ttk.Frame(right)
+        line.grid(sticky="ew", pady=(4, 4))
+        line.columnconfigure(0, weight=1)
+        self.repo_name, self.ref = tk.StringVar(value=self.store.settings["repo"]), tk.StringVar(value=self.store.settings["ref"])
+        ttk.Entry(line, textvariable=self.repo_name).grid(row=0, column=0, sticky="ew")
+        ttk.Entry(line, textvariable=self.ref, width=8).grid(row=0, column=1, padx=(4, 0))
+        two = self._pair(right)
+        self.repo_btn = ttk.Button(two, text="Wczytaj repo", command=self.load_repo)
+        self.repo_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.files_btn = ttk.Button(two, text="Pliki z repo…", command=self.pick_files)
+        self.files_btn.grid(row=0, column=1, sticky="ew")
+        two = self._pair(right)
+        self.attach_btn = ttk.Button(two, text="Z dysku…", command=self.attach)
+        self.attach_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.remove_btn = ttk.Button(two, text="Usuń z listy", command=self.remove_shared)
+        self.remove_btn.grid(row=0, column=1, sticky="ew")
+        self.shared = self._listbox(right, height=4)
+        self.shared.grid(sticky="ew", pady=4)
+        self.project = ttk.Label(right, style="Dim.TLabel", wraplength=280, justify="left")
+        self.project.grid(sticky="ew")
+        self.want_btn = ttk.Button(right, style="Go.TButton", command=self.share_wanted)
+        self.want_btn.grid(sticky="ew", pady=(4, 0))
+        ttk.Separator(right).grid(sticky="ew", pady=10)
         lim = ttk.Frame(right)
-        lim.grid(sticky="ew", pady=(8, 0))
+        lim.grid(sticky="ew")
         ttk.Label(lim, text="Limit odpowiedzi na dzień", style="Dim.TLabel").pack(side="left")
         self.limit = tk.StringVar(value=str(self.store.settings["daily_limit"]))
         self.limit_box = ttk.Spinbox(lim, from_=1, to=500, width=5, textvariable=self.limit, command=self._settings)
         self.limit_box.pack(side="right")
         self.limit_box.bind("<FocusOut>", lambda e: self._settings())
-        ttk.Separator(right).grid(sticky="ew", pady=12)
-        ttk.Label(right, text="Połączenia", style="Head.TLabel").grid(sticky="w")
         self.conn = {}
         for w in (core.CHATGPT, core.CLAUDE):
-            self.conn[w] = ttk.Label(right, style="Dim.TLabel", wraplength=270, justify="left")
-            self.conn[w].grid(sticky="ew", pady=(3, 0))
-        ttk.Button(right, text="Sprawdź ponownie", command=self.check).grid(sticky="ew", pady=(8, 4))
-        self.demo_btn = ttk.Button(right, command=self.toggle_demo)
-        self.demo_btn.grid(sticky="ew")
-        ttk.Label(right, style="Dim.TLabel", wraplength=270, justify="left",
-                  text="To osobne sesje Codex CLI i Claude Code. Nie widzą Twoich czatów w ChatGPT i claude.ai.").grid(sticky="ew", pady=(10, 0))
+            self.conn[w] = ttk.Label(right, style="Dim.TLabel", wraplength=280, justify="left")
+            self.conn[w].grid(sticky="ew", pady=(4, 0))
+        two = self._pair(right)
+        self.check_btn = ttk.Button(two, text="Sprawdź", command=self.check)
+        self.check_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.demo_btn = ttk.Button(two, command=self.toggle_demo)
+        self.demo_btn.grid(row=0, column=1, sticky="ew")
         self._mode()
-        self._project_label()
+
+    @staticmethod
+    def _pair(parent):
+        f = ttk.Frame(parent)
+        f.grid(sticky="ew", pady=(4, 0))
+        f.columnconfigure((0, 1), weight=1, uniform="p")
+        return f
 
     # -------------------------------------------------------------- rozmowy
     def _refresh_list(self):
@@ -207,6 +243,7 @@ class App(tk.Tk):
         for m in self.chat["messages"]:
             self._append(m)
         self._show_tasks()
+        self._show_shared()
         self._demo_look()
 
     def _append(self, m):
@@ -223,7 +260,7 @@ class App(tk.Tk):
         m = self.mode.get()
         self.first_box.pack_forget()
         self.rounds_box.pack_forget()
-        if m in ("Podział pracy", "Dyskusja"):
+        if m in ("Plan i praca", "Dyskusja"):
             self.first_box.pack(side="left", padx=(6, 0))
         if m == "Dyskusja":
             self.rounds_box.pack(side="left", padx=(6, 0))
@@ -237,20 +274,41 @@ class App(tk.Tk):
 
     def send(self):
         text = self.entry.get("1.0", "end").strip()
-        if not text or self.busy:
+        if not text:
+            return
+        if self.busy:                         # wtracenie sie w trakcie rozmowy
+            self.entry.delete("1.0", "end")
+            self.session.interject(self.chat, text, self._put)
+            return
+        need = {"ChatGPT": [core.CHATGPT], "Claude": [core.CLAUDE]}.get(self.mode.get(), [core.CHATGPT, core.CLAUDE])
+        missing = [core.NAMES[w] for w in need if not self.demo and self.ready.get(w) != "ok"]
+        if missing:
+            self.status.configure(text="Najpierw podłącz: %s (stan jest po prawej, na dole)." % " i ".join(missing))
             return
         self._settings()
         self.entry.delete("1.0", "end")
-        self._set_busy(True)
-        args = (self.chat, text, self.mode.get(), int(self.rounds.get()[0]),
-                core.CLAUDE if self.first.get().endswith("Claude") else core.CHATGPT)
+        self._run(self.session.send, self.chat, text, self.mode.get(), int(self.rounds.get()[0]),
+                  core.CLAUDE if self.first.get().endswith("Claude") else core.CHATGPT)
 
-        def work():
+    def work(self):
+        if not self.busy and any(not t["done"] and not t["url"] for t in self.chat["tasks"]):
+            if self.auto.get() or messagebox.askyesno("DUALCORE", "Zacząć pracę według planu? Powstaną publiczne gałęzie i szkice PR z Twojego konta GitHub. "
+                                                      "Nic nie trafi do głównej wersji."):
+                self._run(self.session.work, self.chat)
+
+    def _put(self, kind, data):
+        self.events.put((kind, data))
+
+    def _run(self, job, *args):
+        stop = self.session.begin()           # tutaj, nie w watku: STOP dziala od pierwszej chwili
+        self._set_busy(True)
+
+        def body():
             try:
-                self.session.send(*args, on_event=lambda k, d: self.events.put((k, d)))
+                job(*args, on_event=self._put, stop=stop)
             except Exception as e:            # okno nie moze zostac zablokowane w stanie "pisze"
                 self.events.put(("crash", "%s: %s" % (type(e).__name__, e)))
-        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker = threading.Thread(target=body, daemon=True)
         self.worker.start()
 
     def stop(self):
@@ -259,8 +317,9 @@ class App(tk.Tk):
 
     def _set_busy(self, on):
         self.busy = on
-        for w in (self.send_btn, self.new_btn, self.demo_btn, self.pick_btn, self.read_box):
+        for w in (self.new_btn, self.demo_btn, self.check_btn, self.work_btn, self.auto_box, self.repo_btn, self.files_btn, self.attach_btn, self.remove_btn, self.want_btn):
             w.configure(state="disabled" if on else "normal")
+        self.send_btn.configure(text="Wtrąć się" if on else "Wyślij")
         self.stop_btn.configure(state="normal" if on else "disabled")
         if not on:
             self.status.configure(text="Dzisiaj: %d z %s odpowiedzi" % (self.store.used_today(), self.store.settings["daily_limit"]))
@@ -274,7 +333,16 @@ class App(tk.Tk):
             if kind == "message":
                 self._append(data)
             elif kind == "status":
-                self.status.configure(text=core.NAMES[data] + " pisze…")
+                self.status.configure(text=data)
+            elif kind == "tasks":
+                self._show_tasks()
+            elif kind == "update":
+                if data:
+                    self._offer_restart(data)
+            elif kind == "repo":
+                self._repo_loaded(*data)
+            elif kind == "files":
+                self._files_loaded(*data)
             elif kind == "conn":
                 self._connection(*data)
             elif kind == "crash":
@@ -284,15 +352,19 @@ class App(tk.Tk):
                 self._set_busy(False)
                 self._refresh_list()
                 self._show_tasks()
+                self._show_shared()
         if not self.closing:
             self.after(60, self._poll)
 
     # -------------------------------------------------------------- zadania
     def _show_tasks(self):
+        keep = self.task_list.curselection()
         self.task_list.delete(0, "end")
         for i, t in enumerate(self.chat["tasks"]):
-            self.task_list.insert("end", ("✓ " if t["done"] else "• ") + t["title"])
+            self.task_list.insert("end", ("✓ " if t["done"] else "• ") + t["title"] + ("  – " + t["state"] if t.get("state") else ""))
             self.task_list.itemconfigure(i, foreground=DIM if t["done"] else COLOR[t["who"]])
+        if keep and keep[0] < len(self.chat["tasks"]):
+            self.task_list.selection_set(keep[0])
         self._task_info()
 
     def _task(self):
@@ -302,18 +374,10 @@ class App(tk.Tk):
     def _task_info(self):
         t = self._task()
         if t:
-            self.task_info.configure(text="%s\n%s\nPliki: %s" % (core.NAMES[t["who"]], t["title"], t["files"] or "-"))
+            self.task_info.configure(text="%s: %s\nPliki: %s%s" % (core.NAMES[t["who"]], t["title"], t["files"] or "-", "\n" + t["url"] if t.get("url") else ""))
         else:
             self.task_info.configure(text="Kliknij zadanie, żeby zobaczyć szczegóły." if self.chat["tasks"]
-                                     else "Lista pojawi się po „Podziale pracy”.")
-
-    def copy_task(self):
-        t = self._task()
-        if t:
-            topic = next((m["text"] for m in reversed(self.chat["messages"]) if m["who"] == core.USER), "")
-            self.clipboard_clear()
-            self.clipboard_append(core.task_order(t, topic))
-            self.task_info.configure(text="Skopiowano. Wklej w: " + ("Claude Code" if t["who"] == core.CLAUDE else "Codex"))
+                                     else "Lista pojawi się, gdy ustalą plan.")
 
     def toggle_task(self):
         t = self._task()
@@ -325,50 +389,199 @@ class App(tk.Tk):
             self.task_list.selection_set(i)
             self._task_info()
 
+    # -------------------------------------------------------------- wspolny kontekst
+    def _show_shared(self):
+        ctx = self.chat["context"]
+        self.shared.delete(0, "end")
+        self.shared_keys = [("files", n) for n in ctx["files"]] + [("attachments", n) for n in ctx["attachments"]]
+        for kind, n in self.shared_keys:
+            self.shared.insert("end", ("Z dysku: " if kind == "attachments" else "") + n)
+        snap = ctx["snap"]
+        self.project.configure(text=("Repo wczytane (commit %s). " % snap["sha"][:7] if snap else "Repo niewczytane. ")
+                               + "Udostępnione: %d z %d tys. znaków." % (core.shared_size(ctx) // 1000, core.MAX_SHARED // 1000))
+        self.wanted = core.wanted_files(self.chat)
+        if self.wanted and not self.busy:
+            self.want_btn.configure(text="Pokaż im pliki, o które proszą (%d)" % len(self.wanted))
+            self.want_btn.grid()
+        else:
+            self.want_btn.grid_remove()
+
+    def load_repo(self):
+        if self.busy:
+            return
+        chat, name, ref = self.chat, self.repo_name.get(), self.ref.get()
+        self._set_busy(True)
+        self.stop_btn.configure(state="disabled")
+        self.status.configure(text="Wczytuję repo…")
+
+        def body():
+            try:
+                self.events.put(("repo", (chat, self.session.repo.snapshot(name, ref), "")))
+            except Exception as e:
+                self.events.put(("repo", (chat, None, str(e))))
+        threading.Thread(target=body, daemon=True).start()
+
+    def _repo_loaded(self, chat, snap, error):
+        self._set_busy(False)
+        if error:
+            self.status.configure(text=error)
+            return
+        old = chat["context"]["snap"]
+        if not old or old["sha"] != snap["sha"]:
+            chat["context"]["files"] = {}             # pliki zawsze z tego samego commita co lista
+        chat["context"]["snap"] = snap
+        self.store.settings.update(repo=snap["repo"], ref=snap["ref"])
+        self.store.save_settings()
+        self._show_shared()
+        self.status.configure(text="Repo wczytane: %d plików. Agenci widzą nazwy, treść dopiero po udostępnieniu." % len(snap["paths"]))
+
+    def _load_files(self, paths):
+        chat, snap = self.chat, self.chat["context"]["snap"]
+        if core.shared_size(chat["context"]) + sum(snap["paths"][p] for p in paths) > core.MAX_SHARED:
+            self.status.configure(text="Za dużo naraz. Wybierz mniej plików albo usuń coś z listy.")
+            return
+        self._set_busy(True)
+        self.stop_btn.configure(state="disabled")
+        self.status.configure(text="Pobieram pliki z GitHuba…")
+
+        def body():
+            got, error = {}, ""
+            try:
+                for p in paths:
+                    got[p] = self.session.repo.file(snap, p)
+            except Exception as e:
+                error = str(e)
+            self.events.put(("files", (chat, got, error)))
+        threading.Thread(target=body, daemon=True).start()
+
+    def _files_loaded(self, chat, got, error):
+        self._set_busy(False)
+        chat["context"]["files"].update(got)
+        if chat["messages"]:
+            self.store.save(chat)
+        self._show_shared()
+        if error:
+            self.status.configure(text=error)
+
+    def share_wanted(self):
+        if self.wanted and not self.busy:
+            self._load_files(self.wanted)
+
+    def pick_files(self):
+        snap = self.chat["context"]["snap"]
+        if self.busy or not snap:
+            self.status.configure(text="Najpierw kliknij „Wczytaj repo”.")
+            return
+        win = tk.Toplevel(self, bg=PANEL, padx=12, pady=12)
+        win.title("Pliki z repo")
+        win.geometry("620x520")
+        win.transient(self)
+        ttk.Label(win, text="Wpisz fragment nazwy, zaznacz pliki (Ctrl lub Shift = kilka)").pack(anchor="w")
+        query = tk.StringVar()
+        box = ttk.Entry(win, textvariable=query)
+        box.pack(fill="x", pady=6)
+        lst = tk.Listbox(win, bg=FIELD, fg=TEXT, selectbackground=RED, selectmode="extended", relief="flat", highlightthickness=0, font=(FONT, 10))
+        shown = []
+
+        def fill(*_):
+            shown[:] = [p for p in sorted(snap["paths"]) if query.get().lower() in p.lower()]
+            lst.delete(0, "end")
+            lst.insert("end", *shown)
+
+        def take():
+            chosen = [shown[i] for i in lst.curselection()]
+            win.destroy()
+            if chosen:
+                self._load_files(chosen)
+        query.trace_add("write", fill)
+        ttk.Button(win, text="Udostępnij zaznaczone obu agentom", style="Go.TButton", command=take).pack(side="bottom", fill="x", pady=(8, 0))
+        lst.pack(fill="both", expand=True)
+        fill()
+        box.focus_set()
+        win.grab_set()
+
+    def attach(self):
+        if self.busy:
+            return
+        names = filedialog.askopenfilenames(title="Pliki tekstowe do pokazania ChatGPT i Claude")
+        got = {}
+        for f in names:
+            p = Path(f)
+            try:
+                if p.name.lower().endswith(SECRET_NAMES):
+                    raise CallError("Ten plik wygląda na hasła lub klucze, więc go nie dołączam: " + p.name)
+                if p.stat().st_size > MAX_FILE:
+                    raise CallError("Plik jest za duży: " + p.name)
+                text = decode(p.read_bytes(), p.name)
+                if "PRIVATE KEY-----" in text:
+                    raise CallError("W pliku jest klucz prywatny, więc go nie dołączam: " + p.name)
+                got[p.name] = text
+            except (CallError, OSError) as e:
+                messagebox.showwarning("DUALCORE", str(e))
+        if got and core.shared_size(self.chat["context"]) + sum(map(len, got.values())) > core.MAX_SHARED:
+            messagebox.showwarning("DUALCORE", "Za dużo naraz. Wybierz mniejsze pliki.")
+        elif got and messagebox.askyesno("DUALCORE", "Pokazać ChatGPT (OpenAI) i Claude (Anthropic) treść tych plików?\n\n" + "\n".join(got)):
+            self.chat["context"]["attachments"].update(got)
+            if self.chat["messages"]:
+                self.store.save(self.chat)
+            self._show_shared()
+
+    def remove_shared(self):
+        sel = self.shared.curselection()
+        if sel and not self.busy:
+            kind, name = self.shared_keys[sel[0]]
+            self.chat["context"][kind].pop(name, None)
+            if self.chat["messages"]:
+                self.store.save(self.chat)
+            self._show_shared()
+
     # -------------------------------------------------------------- ustawienia
+    def _auto(self):
+        if self.auto.get() and not messagebox.askyesno("DUALCORE", AUTO_INFO):
+            self.auto.set(False)
+        self._settings()
+
     def _settings(self):
         s = self.store.settings
-        s["read_project"] = bool(self.read.get() and s["project"])
-        self.read.set(s["read_project"])
+        s["auto"] = bool(self.auto.get())
         try:
             s["daily_limit"] = max(1, min(500, int(self.limit.get())))
         except ValueError:
             pass
         self.limit.set(str(s["daily_limit"]))
         self.store.save_settings()
-        self._project_label()
 
-    def _project_label(self):
-        self.project.configure(text=self.store.settings["project"] or "Nie wybrano folderu.")
+    def _offer_restart(self, version):
+        self.new_btn.master.children.get("upd") or ttk.Button(self.new_btn.master, name="upd", style="Go.TButton", text="Jest wersja %s – uruchom ponownie" % version,
+                                                              command=self.restart).grid(sticky="ew", pady=(8, 0))
 
-    def pick(self):
-        d = filedialog.askdirectory(title="Folder projektu, np. Doomsday")
-        if d:
-            self.store.settings["project"] = d
-            self._settings()
+    def restart(self):
+        if self.busy:
+            self.status.configure(text="Najpierw poczekaj na koniec albo kliknij STOP.")
+            return
+        self.restarting = True
+        self._close()
 
     def check(self):
-        if self.demo:
-            for w in self.conn:
-                self.conn[w].configure(text="○ %s: tryb demo" % core.NAMES[w])
-            return
+        self.ready = {}
         for w in self.conn:
-            self.conn[w].configure(text="… %s: sprawdzam" % core.NAMES[w])
-            threading.Thread(target=lambda w=w: self.events.put(("conn", (w,) + self.real[w].diagnose())), daemon=True).start()
+            if self.demo:
+                self.conn[w].configure(text="○ %s: tryb demo" % core.NAMES[w])
+            else:
+                self.conn[w].configure(text="… %s: sprawdzam, czy jest odcięty od Twoich plików" % core.NAMES[w])
+                threading.Thread(target=lambda w=w: self.events.put(("conn", (w,) + self.real[w].diagnose())), daemon=True).start()
 
-    def _connection(self, who, ok, text):
+    def _connection(self, who, state, text):
         if self.demo:
             return
+        self.ready[who] = state
         p = self.real[who]
-        if ok:
-            line = "● %s: gotowe (%s)" % (core.NAMES[who], text)
-        elif text.startswith("Nie znaleziono"):
-            line = "○ %s: brak programu.\nWpisz w terminalu: %s" % (core.NAMES[who], p.install)
-        elif text[:1].isdigit() or text.startswith(p.exe_name):
-            line = "○ %s: niezalogowany.\nWpisz w terminalu: %s" % (core.NAMES[who], p.login)
-        else:
-            line = "○ %s: %s" % (core.NAMES[who], text)
-        self.conn[who].configure(text=line)
+        self.conn[who].configure(text={
+            "ok": "● %s: gotowy, odcięty od Twoich plików" % core.NAMES[who],
+            "brak": "○ %s: brak programu. Wpisz w terminalu:\n%s" % (core.NAMES[who], p.install),
+            "niezalogowany": "○ %s: niezalogowany. Wpisz w terminalu:\n%s" % (core.NAMES[who], p.login),
+            "izolacja": "✗ %s: zablokowany. %s" % (core.NAMES[who], text[:200]),
+        }.get(state, "○ %s: %s" % (core.NAMES[who], text[:200])))
 
     def _use_demo(self, on):
         self.demo = on
@@ -379,7 +592,7 @@ class App(tk.Tk):
             self.banner.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         else:
             self.banner.grid_forget()
-        self.demo_btn.configure(text="Wyłącz tryb demo" if self.demo else "Tryb demo")
+        self.demo_btn.configure(text="Zamknij demo" if self.demo else "Tryb demo")
         self.check()
 
     def toggle_demo(self):
@@ -407,5 +620,20 @@ class App(tk.Tk):
         self.destroy()
 
 
+def main():
+    store = core.Store()
+    lock = core.FileLock(store.root / "okno.lock")
+    if not lock.acquire(3):
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo("DUALCORE", "DUALCORE jest już otwarty.")
+        return
+    app = App(store, demo="--demo" in sys.argv)
+    app.mainloop()
+    lock.release()
+    if getattr(app, "restarting", False):
+        subprocess.Popen([sys.executable, str(Path(__file__).with_name("start.py"))] + sys.argv[1:])
+
+
 if __name__ == "__main__":
-    App(demo="--demo" in sys.argv).mainloop()
+    main()

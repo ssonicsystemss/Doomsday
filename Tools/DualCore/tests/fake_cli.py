@@ -1,21 +1,70 @@
-"""Atrapa Codex CLI / Claude Code do testow. Nie laczy sie z niczym."""
-import json, os, subprocess, sys, time
-mode, log = sys.argv[1], sys.argv[2]
+"""Atrapa Codex CLI / Claude Code / gh. Nie laczy sie z niczym. Argumenty: tryb, plik logu, reszta jak w prawdziwym CLI."""
+import base64, json, os, subprocess, sys, time
+mode, log, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 prompt = sys.stdin.buffer.read().decode("utf-8")
+
+
+def say(text):
+    if "claude" in mode:
+        print(json.dumps({"type": "system", "subtype": "init", "tools": ["Read"] if mode == "claude_tools" else [], "mcp_servers": []}))
+        print(json.dumps({"type": "result", "is_error": mode == "claude_err", "result": text}))
+    else:
+        if mode == "codex_tool":
+            print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "cat x"}}))
+        print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": text}}))
+
+
+if args[:2] == ["features", "list"]:
+    print("shell_tool   stable   true\napps   stable   true\nold   removed   true\nauth_x   stable   true\nnope   stable   false")
+    sys.exit()
+if mode == "gh":
+    path, method = args[1], args[args.index("--method") + 1]
+    body = json.loads(prompt) if prompt else None
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"path": path, "method": method, "body": body}) + "\n")
+    n = sum(1 for _ in open(log, encoding="utf-8"))
+    red = os.path.exists(log + ".red")
+    if path.endswith("/logs"):
+        print("LOG: assertion failed")
+    elif "check-runs" in path:
+        if red:
+            os.remove(log + ".red")
+        print(json.dumps({"check_runs": [{"name": "Build", "status": "completed", "conclusion": "failure" if red else "success", "id": 7}]}))
+    elif path.endswith("/pulls"):
+        print(json.dumps({"number": 5, "html_url": "https://github.com/a/b/pull/5"}))
+    elif "/git/commits/" in path:
+        print(json.dumps({"tree": {"sha": "basetree"}}))
+    elif path.count("/") == 2:
+        print(json.dumps({"permissions": {"push": not os.path.exists(log + ".ro")}}))
+    else:
+        print(json.dumps({"sha": "sha%d" % n}))
+    sys.exit()
+
 with open(log, "a", encoding="utf-8") as f:
-    f.write(json.dumps({"mode": mode, "args": sys.argv[3:], "cwd": os.getcwd(), "env": sorted(os.environ), "prompt": prompt}) + "\n")
-if mode == "hang":
+    f.write(json.dumps({"mode": mode, "args": args, "cwd": os.getcwd(), "files": os.listdir("."), "env": sorted(os.environ), "prompt": prompt}) + "\n")
+if mode in ("hang", "orphan"):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    open(log + ".pid", "w").write(str(child.pid))
+    with open(log + ".pid", "w") as f:
+        f.write(str(child.pid))
+    if mode == "orphan":
+        os._exit(0)                 # rodzic konczy sie pierwszy, dziecko trzyma otwarte wyjscie
     time.sleep(60)
 if mode == "limit":
     sys.stderr.write("usage limit reached\n"); sys.exit(1)
 n = sum(1 for _ in open(log, encoding="utf-8"))
 text = "zażółć odpowiedź %d" % n
-if "ZADANIE |" in prompt:
-    text += "\nZADANIE | CHATGPT | silnik | FourGE1/Source/DSP/Engine.h\n- **ZADANIE | CLAUDE | testy | FourGE1/Tests**"
-if mode == "claude":
-    text = json.dumps({"type": "result", "is_error": False, "result": text})
-if mode == "claude_err":
-    text = json.dumps({"type": "result", "is_error": True, "result": "Not logged in"})
-sys.stdout.buffer.write(text.encode("utf-8"))
+if "ZGODA | TAK jeśli zmiany" in prompt:
+    text += "\nZGODA | " + ("NIE" if "+ZLE" in prompt else "TAK")
+elif "Wykonaj teraz swoje zadanie" in prompt:
+    f = "src/a.txt" if "src/a.txt" in prompt.split("Możesz zmieniać tylko:")[1].split("\n")[0] else "src/b.txt"
+    old = "ZLE" if "To jest poprawka" in prompt else "dwa"
+    new = "dobrze" if old == "ZLE" or mode != "codex_bad" else "ZLE"
+    if mode == "codex_escape":
+        f = ".github/workflows/x.yml"
+    text = "Zmieniłem linię.\n\nPLIK: %s\n<<<<<<< SZUKAJ\n%s\n=======\n%s\n>>>>>>> KONIEC" % (f, old, new)
+elif "ZGODA | TAK" in prompt:
+    text += "\nZGODA | " + ("NIE" if mode == "claude_no" else "TAK")
+elif "ZADANIE |" in prompt:
+    text += "\nZADANIE | CHATGPT | zmiana a | src/a.txt\n- **ZADANIE | CLAUDE | zmiana b | src/b.txt**"
+sys.stdout.reconfigure(encoding="utf-8")
+say(text)

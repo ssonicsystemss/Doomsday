@@ -1,0 +1,41 @@
+name: DUALCORE tests
+
+on:
+  push:
+    paths:
+      - 'Tools/DualCore/**'
+      - '.github/workflows/test-dualcore.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Unit tests (fakes only)
+        working-directory: Tools/DualCore
+        run: python -m unittest discover -v -s tests
+      - name: Window opens
+        if: runner.os == 'Windows'
+        working-directory: Tools/DualCore
+        run: python -c "import dualcore, core; a = dualcore.App(demo=True); a.after(5000, a._close); a.mainloop(); print('OK')"
+      - name: Install the real CLIs (no account)
+        run: npm install -g @openai/codex @anthropic-ai/claude-code
+      - name: Isolation of the real CLIs against a fake local model
+        working-directory: Tools/DualCore
+        run: python tests/real_isolation.py

@@ -1,52 +1,72 @@
-# DUALCORE – komunikator: Ty, ChatGPT/Codex i Claude w jednym oknie
+# DUALCORE – czat grupowy: Ty, ChatGPT i Claude
 
-Służy do dzielenia się pracą nad wtyczkami. Piszesz, co chcesz zrobić, agenci ustalają, kto co robi,
-a po prawej powstaje lista zadań. Gdy obaj dostaną te same pliki, program ostrzega.
+Jedno okno do pracy nad wtyczkami. Piszesz do obu, oni widzą tę samą rozmowę i te same pliki z GitHuba,
+ustalają plan, a jeśli im pozwolisz, sami zaczynają pracę po dogadaniu się.
 
 ## Instalacja (Windows, raz)
 
-1. **Python 3.10+** z https://www.python.org/downloads/ – zaznacz „Add python.exe to PATH”.
+1. **Python 3.12** lub nowszy z https://www.python.org/downloads/ – zaznacz „Add python.exe to PATH”.
 2. **Node.js** (LTS) z https://nodejs.org/
-3. Otwórz terminal (Start → wpisz `cmd`) i wklej po kolei:
+3. **GitHub CLI** z https://cli.github.com – potrzebny tylko do pracy nad kodem, nie do rozmowy.
+4. Otwórz terminal (Start → wpisz `cmd`) i wklej po kolei:
    ```
-   npm install -g @openai/codex
-   npm install -g @anthropic-ai/claude-code
+   npm install -g @openai/codex @anthropic-ai/claude-code
    codex login
    claude auth login
+   gh auth login
    ```
-   Logujesz się zwykłymi kontami, w oficjalnych oknach. DUALCORE nie widzi haseł.
-4. Kliknij dwa razy **START_DUALCORE.bat**. Po prawej, w „Połączenia”, oba mają mieć „gotowe”.
+   Logujesz się w oficjalnych oknach. DUALCORE nie widzi haseł.
+5. Kliknij dwa razy **START_DUALCORE.bat**. Na dole po prawej obaj mają mieć „gotowy, odcięty od Twoich plików”.
 
-Bez instalowania CLI możesz kliknąć **Tryb demo**: pokazuje okno, odpowiedzi są zmyślone i oznaczone.
+**Tryb demo** pokazuje okno bez kont. Odpowiedzi są zmyślone i oznaczone.
 
 ## Jak używać
 
-| Tryb | Co się dzieje | Ile odpowiedzi |
+| Tryb | Co się dzieje | Odpowiedzi |
 |---|---|---|
-| Podział pracy | jeden proponuje podział, drugi poprawia, pierwszy zamyka listę | 3 |
-| Dyskusja | odpowiadają sobie na zmianę | 2–6 (maks. 3 na agenta) |
-| Obaj | każdy odpowiada osobno | 2 |
+| Dyskusja | odpowiadają na zmianę i widzą się nawzajem | 2–6 |
+| Plan i praca | ustalają, kto co robi, drugi musi się zgodzić | 4 + praca |
+| Obaj | niezależne odpowiedzi na identycznych danych | 2 |
 | ChatGPT / Claude | odpowiada jeden | 1 |
 
-- **Wybierz folder** Doomsday i zaznacz „Agenci mogą czytać pliki”, żeby podział opierał się na kodzie.
-- **Kopiuj zlecenie** daje gotowy tekst zadania. Wklej go w Claude Code albo Codex: tam agent zmienia kod.
-- **STOP** przerywa odpowiedź i resztę kolejki. Enter wysyła, Shift+Enter robi nową linię.
+- **Wtrąć się** działa w trakcie rozmowy. **STOP** przerywa odpowiedź i resztę kolejki.
+- **Wczytaj repo**: widzą nazwy plików. Treść dopiero, gdy ją udostępnisz przez „Pliki z repo…”
+  albo czerwony przycisk „Pokaż im pliki, o które proszą”.
+- **Z dysku…** pokazuje im tylko wybrany przez Ciebie plik tekstowy.
 
-## Co warto wiedzieć
+## Praca po uzgodnieniu planu
 
-- To osobne sesje Codex CLI i Claude Code. Nie widzą czatów z ChatGPT i claude.ai.
-- Odpowiedzi zużywają limity Twoich planów. Program nie ponawia błędów i ma dzienny limit odpowiedzi,
-  ale nie steruje dopłatami: jeśli ich nie chcesz, wyłącz dodatkowe płatne użycie na obu kontach.
-- W tym oknie agenci tylko rozmawiają i czytają. Nie zmieniają plików, nie robią commitów ani merge.
-- Historia zostaje na komputerze: `%LOCALAPPDATA%\DualCore`. Nic nie jest publikowane na GitHubie.
-  Treść rozmowy i czytane pliki trafiają do OpenAI i Anthropic, jak przy zwykłym używaniu ich programów.
+Zaznacz **„Zaczynajcie sami, gdy się zgodzicie”** albo klikaj „Zacznij pracę” ręcznie. Dla każdego zadania:
+autor pisze zmianę → program sprawdza, czy mieści się w jego plikach → nowa gałąź i szkic PR na GitHubie →
+drugi agent sprawdza → GitHub uruchamia testy → najwyżej jedna poprawka → wynik w czacie.
+
+- Jedno zadanie to do 4 odpowiedzi. Zadania idą po kolei.
+- **Nic nie trafia do głównej wersji bez Ciebie.** Program nie umie robić merge.
+- Gałęzie, szkice PR i komentarze są publiczne, z Twojego konta GitHub.
+- Napisanie czegokolwiek po ustaleniu planu wstrzymuje automatyczny start.
+- Podczas pracy agent dostaje treść plików ze swojego zadania, także bez osobnego klikania.
+
+## Bezpieczeństwo
+
+- ChatGPT i Claude nie mają tu żadnych narzędzi: nie czytają dysku, nie uruchamiają poleceń, nie wchodzą do sieci.
+  Przy każdym starcie program sprawdza to udawanym modelem, który próbuje się włamać. Kto nie zaliczy, jest zablokowany.
+- Treść rozmowy i udostępnione pliki trafiają do OpenAI i Anthropic, jak przy zwykłym używaniu ich programów.
+- Historia zostaje na komputerze: `%LOCALAPPDATA%\DualCore`.
+- Program ma dzienny limit odpowiedzi, ale nie steruje dopłatami. Jeśli ich nie chcesz, wyłącz dodatkowe płatne użycie na obu kontach.
+- To osobne sesje. Nie widzą Twoich czatów w ChatGPT i claude.ai.
+
+## Aktualizacje
+
+Przy starcie program sam sprawdza główną gałąź Doomsday, pobiera nową wersję, sprawdza sumy plików i pokazuje przycisk
+„uruchom ponownie”. Gdy nowa wersja nie ruszy, wraca poprzednia. Działa dla wersji, które trafiły do `main`.
 
 ## Dla agentów (technicznie)
 
-- `core.py` = silnik bez GUI, `dualcore.py` = okno Tkinter. Tylko biblioteka standardowa.
-- Testy z atrapami CLI: `python -m unittest discover -s tests` (nie wykonują prawdziwych wywołań).
-- Claude: `--restricted --safe-mode --strict-mcp-config --tools Read,Grep,Glob` – pliki tylko z wybranego folderu.
-- Codex: `--sandbox read-only --ignore-user-config --ignore-rules --ephemeral`.
-- **Ograniczenie:** `read-only` w Codex blokuje zapis, ale nie gwarantuje, że odczyt ogranicza się do folderu projektu.
-  Dotyczy to też trybu bez folderu. Do sprawdzenia przy review.
-- Klucze i tokeny są usuwane ze środowiska procesów; pliki logowania innych programów na dysku zostają tam, gdzie były.
+- `proc.py` procesy i STOP (Windows Job Object / grupa POSIX), `agents.py` CLI i blokady, `isolation.py` test startowy,
+  `github.py` odczyt bez logowania i zapis przez `gh`, `core.py` rozmowa, plan i praca, `updater.py` + `start.py` aktualizacje, `dualcore.py` okno.
+- Tylko biblioteka standardowa. Testy: `python -m unittest discover -s tests`, prawdziwe CLI bez kont: `python tests/real_isolation.py`.
+- **Wydanie:** po zmianie dowolnego pliku `python release.py <numer>`, inaczej test `test_manifest_is_current` nie przejdzie.
+- Kod z repo nigdy nie jest uruchamiany na komputerze właściciela, tylko w GitHub Actions.
+- Agenci nie mogą zmieniać `.github`, `CLAUDE.md`, `AGENTS.md` ani `Tools/DualCore`.
+- Ograniczenie: test izolacji używa udawanego dostawcy modelu. Po zalogowaniu CLI może dostać inny model z innym zestawem narzędzi,
+  dlatego każda prawdziwa odpowiedź jest jeszcze sprawdzana i odrzucana, jeśli pojawi się w niej użycie narzędzia.

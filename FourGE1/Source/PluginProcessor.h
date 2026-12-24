@@ -131,6 +131,8 @@ private:
     g4::dsp::Engine engine;
     g4::dsp::mod::Runner runner;
     float morphT = 0.f; bool morphInit = false;          // the smoothed MORPH position (per block, ~20 ms)
+    // Only the most recent (monophonic) hit may release the engine and its CONTROL lanes.
+    int activeMidiNote = -1, activeMidiChannel = 0, activeEngineNote = -1;
     void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override
     {
         if (t.hasType (g4::mods::tLfo) || t.hasType (g4::mods::tMods) || t.hasType (g4::macros::tMacros) || t.hasType (g4::macros::tMacro) || t.hasType (g4::macros::tAssign) || t.hasType (g4::controls::tCtrls)) rebuildMods();

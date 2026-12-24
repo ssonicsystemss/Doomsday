@@ -335,7 +335,16 @@ namespace g4::dsp::dist
     {
         switch (m.os)
         {
-            case Os8: { float a, b; s.up8.run (x, a, b); return s.down8.run (runStages (m, s, a), runStages (m, s, b)); }
+            case Os8:
+            {
+                float a, b;
+                s.up8.run (x, a, b);
+                // Stateful filters, smoothing, DC and sample/hold must advance in chronological order.
+                // C++ does not specify which function argument is evaluated first.
+                const float ya = runStages (m, s, a);
+                const float yb = runStages (m, s, b);
+                return s.down8.run (ya, yb);
+            }
             case Os2: return halfRate (s.dA, s.uA, s.phA, s.qA, x, s.prevA, [&] (float lo) { return runStages (m, s, lo); });
             case OsOff:
                 return halfRate (s.dA, s.uA, s.phA, s.qA, x, s.prevA, [&] (float lo)

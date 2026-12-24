@@ -3,9 +3,10 @@
 //  4GE v1.0 - the LFO assignments in the state (owner spec FourGE/LFO_MODULATION.md). Message thread only; no DSP, no GUI.
 //  State child MODS { LFO { target = "<param id>", amount, sync, rate, div, phase (0..1), delay (ms), retrig, points } ... }
 //  points = "x y curve|x y curve|..." (Lfo.h). Every change goes through the UndoManager (the caller starts the undo step).
-//  Publisher: MODS -> an immutable dsp::mod::ModSet for the audio thread (an atomic pointer; a replaced set lives 2 s more).
+//  Publisher: MODS -> immutable dsp::mod::ModSet; retired data lives until no audio reader can hold it.
 // =====================================================================
 #include "Patch.h"
+#include "../Core/AudioReaders.h"
 #include "../DSP/Mod/Lfo.h"
 #include "Macros.h"
 #include "Controls.h"
@@ -134,20 +135,23 @@ namespace g4::mods
         return set;
     }
 
-    // an immutable object for the audio thread (an atomic pointer; a replaced one lives 2 s more) - the LFO set, the drawn curves
+    // Immutable audio snapshots (LFO set, curves, versions); retire only after the audio reader leaves.
     template <typename T>
     class PublisherOf : private juce::Timer
     {
     public:
         ~PublisherOf() override { stopTimer(); live.store (nullptr); }
-        const T* audio() const { return live.load (std::memory_order_acquire); }
+        [[nodiscard]] auto readScope() noexcept { return readers.enter(); }
+        // Audio callers must hold readScope() for the entire use of this pointer.
+        // Message-thread callers may instead use shared() to keep a snapshot alive.
+        const T* audio() const { return live.load(); }
         std::shared_ptr<const T> shared() const { const juce::ScopedLock sl (lock); return owned; }
         void publish (std::shared_ptr<T> s)
         {
             const juce::ScopedLock sl (lock);
-            if (owned != nullptr) { grave.push_back ({ juce::Time::getMillisecondCounterHiRes(), owned }); startTimer (500); }
+            if (owned != nullptr) { grave.push_back (owned); startTimer (500); }
             owned = std::move (s);
-            live.store (owned.get(), std::memory_order_release);
+            live.store (owned.get());
             ++version;
         }
         std::atomic<int> version { 0 };
@@ -155,14 +159,16 @@ namespace g4::mods
         void timerCallback() override
         {
             const juce::ScopedLock sl (lock);
-            const double now = juce::Time::getMillisecondCounterHiRes();
-            grave.erase (std::remove_if (grave.begin(), grave.end(), [now] (auto& g) { return now - g.first > 2000.0; }), grave.end());
+            // The writer lock serializes publication and collection; the reader count
+            // proves nobody can still be dereferencing an older pointer.
+            if (readers.idle()) grave.clear();
             if (grave.empty()) stopTimer();
         }
         juce::CriticalSection lock;
         std::shared_ptr<const T> owned;
         std::atomic<const T*> live { nullptr };
-        std::vector<std::pair<double, std::shared_ptr<const T>>> grave;
+        AudioReaders readers;
+        std::vector<std::shared_ptr<const T>> grave;
     };
     using Publisher = PublisherOf<dsp::mod::ModSet>;
 }

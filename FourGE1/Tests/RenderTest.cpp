@@ -62,6 +62,79 @@ static double pitchAt (const AudioBuffer<float>& b, double fromMs, double lenMs)
 static float peak (const AudioBuffer<float>& b) { return std::max (b.getMagnitude (0, 0, b.getNumSamples()), b.getMagnitude (1, 0, b.getNumSamples())); }
 static String lid (int slot, const char* field) { return "l" + String (slot + 1) + "_" + field; }
 
+// Targeted regressions for the first stabilization pass. These are also run by the full suite.
+static void stabilityChecks()
+{
+    {
+        namespace d = g4::dsp::dist;
+        d::ModCook m; m.on = true; m.os = g4::dist::Os8;
+        auto& c = m.st[0]; c.on = true; c.algo = g4::dist::Downsample;
+        c.holdInc = 0.37f; c.preHp = d::svf (352800.0, 170.f, 0.4f, true);
+        c.dc = true; m.dcA = 0.999f;
+        d::ModState actual, reference;
+        float difference = 0.f;
+        for (int i = 0; i < 2048; ++i)
+        {
+            const float x = 0.7f * std::sin (0.13f * i) + 0.15f * std::cos (0.7f * i);
+            float a, b;
+            reference.up8.run (x, a, b);
+            const float ya = d::runStages (m, reference, a);
+            const float yb = d::runStages (m, reference, b);
+            const float expected = reference.down8.run (ya, yb);
+            difference = std::max (difference, std::abs (d::run (m, actual, x) - expected));
+        }
+        check (difference < 1.e-7f, "STABILITY: 8x distortion advances state in chronological order", String (difference, 9));
+    }
+    {
+        G4Processor p;
+        const int sound = p.laneAdd();
+        p.setP (lid (sound, "sync"), (float) lane::Note);
+        p.setP (lid (sound, "release"), 15.f);
+        const int ctl = p.laneAdd (lane::Control);
+        p.setP (lid (ctl, "sync"), (float) lane::Note);
+        p.setP (lid (ctl, "length"), 400.f);
+        p.setP (lid (ctl, "ctl_end"), (float) lane::EndDrop);
+        auto a = p.ctrlAssign (ctl, mods::indexOf (lid (sound, "tune")));
+        a.setProperty ("min", 0.f, nullptr); a.setProperty ("max", 24.f, nullptr);
+        const Events baseline { { 0, MidiMessage::noteOn (1, 57, 1.f) },
+                                { 4096, MidiMessage::noteOn (1, 60, 1.f) },
+                                { 22016, MidiMessage::noteOff (1, 60) } };
+        Events overlaps = baseline;
+        overlaps.insert (overlaps.begin() + 2, { 8192, MidiMessage::noteOff (1, 57) });
+        overlaps.insert (overlaps.begin() + 3, { 12288, MidiMessage::noteOff (2, 60) });
+        const auto expected = render (p, baseline, 0.65);
+        const auto actual = render (p, overlaps, 0.65);
+        check (rms (expected, 320, 100) > 0.1 && rms (actual, 560, 60) < 0.01
+               && diffDb (actual, expected) < -80.0,
+               "STABILITY: old note-off and wrong channel cannot release the current NOTE/RISE hit",
+               String (diffDb (actual, expected), 1) + " dB");
+    }
+    {
+        G4Processor p; const int audible = p.laneAdd(), silent = p.laneAdd();
+        p.setP (lid (audible, "length"), 300.f);
+        p.setP (lid (silent, "solo"), 1.f);
+        p.setP (lid (silent, "enable"), 0.f);
+        const Events note { { 0, MidiMessage::noteOn (1, 57, 1.f) } };
+        const auto disabled = render (p, note, 0.2);
+        p.setP (lid (silent, "enable"), 1.f);
+        p.setP (lid (silent, "mute"), 1.f);
+        const auto muted = render (p, note, 0.2);
+        check (rms (disabled, 20, 100) > 0.1 && diffDb (disabled, muted) < -80.0,
+               "STABILITY: disabled or muted SOLO lane cannot silence other lanes");
+    }
+    {
+        AudioReaders readers;
+        bool guarded = readers.idle();
+        {
+            const auto one = readers.enter();
+            guarded &= ! readers.idle();
+            { const auto two = readers.enter(); guarded &= ! readers.idle(); }
+            guarded &= ! readers.idle();
+        }
+        check (guarded && readers.idle(), "STABILITY: read scopes retain snapshots until the final reader leaves");
+    }
+}
+
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
@@ -200,6 +273,9 @@ int main (int argc, char** argv)
         return 0;
     }
       // 57 - 24 = MIDI 33 = A1 = 55 Hz
+
+    stabilityChecks();
+    if (argc > 2 && String (argv[2]) == "--stability") return failures == 0 ? 0 : 1;
 
     // ---- frozen IDs (APPEND ONLY): every line of Tests/param_ids.txt must still be the parameter at that index
     {

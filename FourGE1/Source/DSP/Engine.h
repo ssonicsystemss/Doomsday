@@ -87,7 +87,9 @@ namespace g4::dsp
             if (S != nullptr) std::fill (S, S + N, 0.f);
             bool anySolo = false;
             for (int k = 0; k < lane::numSlots; ++k)
-                if (f.idx (lane::param (k, lane::FKind)) == lane::Audio && f.on (lane::param (k, lane::Solo))) anySolo = true;
+                if (f.idx (lane::param (k, lane::FKind)) == lane::Audio
+                    && f.on (lane::param (k, lane::Enable)) && ! f.on (lane::param (k, lane::Mute))
+                    && f.on (lane::param (k, lane::Solo))) anySolo = true;
             for (int k = 0; k < lane::numSlots; ++k)
                 if (f.idx (lane::param (k, lane::FKind)) == lane::Audio) cooks[(size_t) k] = proc::cookLane (f, k, fs, curves, &shapeCache[(size_t) (k * dist::numStages)]);
             for (auto& v : voices) if (v.active) renderVoice (f, v, L, R, S, N, anySolo);

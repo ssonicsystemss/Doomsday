@@ -1,10 +1,11 @@
 #pragma once
 // =====================================================================
 //  4GE v1.0 - SAMPLE BANK (file management, never the audio thread): one sample per lane slot. Decoding happens on a background
-//  thread; the audio thread only reads an atomic pointer per slot. A replaced sample is kept alive 2 s before it is freed (the audio
-//  thread or a preview may still read it). Saved inside the project / preset (state child SAMPLES, gzipped floats).
+//  thread; the audio thread reads atomic pointers while holding a read scope. Retired samples are reclaimed only after audio
+//  readers leave; preview workers own shared references. Saved inside the project / preset (state child SAMPLES, gzipped floats).
 // =====================================================================
 #include "../DSP/Sources/Sources.h"
+#include "../Core/AudioReaders.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
 #include <atomic>
@@ -38,16 +39,17 @@ namespace g4::samples
         Bank() { for (auto& p : live) p.store (nullptr); }
         ~Bank() override { stopTimer(); for (auto& p : live) p.store (nullptr); }
 
-        // the audio thread: the slot's sample (or nullptr)
-        const Data* audio (int slot) const { return live[(size_t) slot].load (std::memory_order_acquire); }
+        // The audio thread holds this scope until it has finished reading all slot pointers.
+        [[nodiscard]] auto readScope() noexcept { return readers.enter(); }
+        const Data* audio (int slot) const { return live[(size_t) slot].load(); }
 
         void set (int slot, std::shared_ptr<Data> d)
         {
             const juce::ScopedLock sl (lock);
             auto& o = owned[(size_t) slot];
-            if (o != nullptr) { grave.push_back ({ juce::Time::getMillisecondCounterHiRes(), o }); startTimer (500); }
+            if (o != nullptr) { grave.push_back (o); startTimer (500); }
             o = std::move (d);
-            live[(size_t) slot].store (o.get(), std::memory_order_release);
+            live[(size_t) slot].store (o.get());
             ++serial;
         }
         void clear (int slot) { set (slot, nullptr); }
@@ -114,14 +116,14 @@ namespace g4::samples
         void timerCallback() override
         {
             const juce::ScopedLock sl (lock);
-            const double now = juce::Time::getMillisecondCounterHiRes();
-            grave.erase (std::remove_if (grave.begin(), grave.end(), [now] (auto& g) { return now - g.first > 2000.0; }), grave.end());
+            if (readers.idle()) grave.clear();
             if (grave.empty()) stopTimer();
         }
         juce::CriticalSection lock;
         std::array<std::shared_ptr<Data>, lane::numSlots> owned;
         std::array<std::atomic<const Data*>, lane::numSlots> live;
-        std::vector<std::pair<double, std::shared_ptr<Data>>> grave;
+        AudioReaders readers;
+        std::vector<std::shared_ptr<Data>> grave;
         std::atomic<int> serial { 0 };
         JUCE_DECLARE_WEAK_REFERENCEABLE (Bank)
     };

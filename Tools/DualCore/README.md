@@ -13,9 +13,9 @@ ustalają plan, a jeśli im pozwolisz, sami zaczynają pracę po dogadaniu się.
    npm install -g @openai/codex @anthropic-ai/claude-code
    gh auth login
    ```
-5. Kliknij dwa razy **START_DUALCORE.bat**, potem czerwony przycisk **„Zaloguj”** po prawej (raz dla ChatGPT, raz dla Claude).
-   Otworzy się oficjalne logowanie. DUALCORE nie widzi haseł. Po wszystkim kliknij „Sprawdź”:
-   obaj mają mieć „gotowy, odcięty od Twoich plików”.
+5. Kliknij dwa razy **START_DUALCORE.bat**. Po prawej na dole klikaj czerwony przycisk, aż zniknie: **„Pozwól: ChatGPT”**,
+   **„Zaloguj: ChatGPT”**, **„Zaloguj: Claude”**. Otworzy się oficjalne logowanie, DUALCORE nie widzi haseł.
+   Po każdym logowaniu kliknij „Sprawdź”. Na końcu obaj mają mieć „gotowy, odcięty od Twoich plików”.
 6. Kliknij **„Włącz aktualizacje…”** (potrzebne `gh auth login`).
 
 **Tryb demo** pokazuje okno bez kont. Odpowiedzi są zmyślone i oznaczone.
@@ -45,14 +45,16 @@ drugi agent sprawdza → GitHub uruchamia testy → najwyżej jedna poprawka →
 - Gałęzie i szkice PR są publiczne, z Twojego konta GitHub.
 - Napisanie czegokolwiek po ustaleniu planu wstrzymuje automatyczny start.
 - Podczas pracy agent dostaje treść plików ze swojego zadania, także bez osobnego klikania, ale nie widzi czatu, tylko ostateczny plan.
-- Tytuł zadania i kod są publiczne. Opisy i oceny zostają w czacie.
+- Tytuł zadania i kod są publiczne. Za pierwszym razem program pokaże Ci plan i poczeka na kliknięcie. Opisy i oceny zostają w czacie.
 - Napisałeś coś w trakcie albo dołączyłeś plik z dysku? Automat czeka na Twoje kliknięcie.
 
 ## Bezpieczeństwo
 
 - Codex i Claude działają w **pudełku Windows** (AppContainer): to sam system nie wpuszcza ich do Twoich plików. Do tego nie mają żadnych narzędzi.
   Przy każdym starcie program sprawdza jedno i drugie. Bez zaliczenia agent jest zablokowany.
-- Pudełko widzi tylko swój folder i folder Codexa `.codex` w Twoim profilu, bez starych rozmów i ustawień.
+- Każdy ma osobne pudełko i nie widzi drugiego. Codex, po Twojej zgodzie, widzi ze swojego zwykłego folderu `.codex` tylko plik logowania
+  i numer instalacji (oraz same nazwy plików). Starych rozmów, baz i ustawień nie przeczyta.
+- Pudełko nie ogranicza adresów w internecie. Przed wysłaniem czegoś na zewnątrz chroni to, że modele nie mają narzędzi.
 - Zwykły Codex i Claude Code poza DUALCORE działają jak dotąd.
 - Treść rozmowy i udostępnione pliki trafiają do OpenAI i Anthropic, jak przy zwykłym używaniu ich programów.
 - Historia zostaje na komputerze: `%LOCALAPPDATA%\DualCore`.
@@ -63,7 +65,7 @@ drugi agent sprawdza → GitHub uruchamia testy → najwyżej jedna poprawka →
 
 Po jednorazowym „Włącz aktualizacje…” laptop sam pobiera i instaluje nowe wersje przy starcie. Każda musi mieć podpis,
 a podpis powstaje na GitHubie dopiero, gdy ją tam zatwierdzisz (**Review deployments → Approve**, można z telefonu).
-Bez Twojego zatwierdzenia nic się nie zainstaluje. Gdy nowa wersja nie ruszy, wraca poprzednia.
+Bez Twojego zatwierdzenia nic się nie zainstaluje. Jeśli program poprosi o odznaczenie „Allow administrators to bypass…”, zrób to na podanej stronie. Gdy nowa wersja nie ruszy, wraca poprzednia.
 
 ## Dla agentów (technicznie)
 
@@ -74,7 +76,9 @@ Bez Twojego zatwierdzenia nic się nie zainstaluje. Gdy nowa wersja nie ruszy, w
 - Kod z repo nigdy nie jest uruchamiany na komputerze właściciela, tylko w GitHub Actions.
 - `workflows.json` = skróty sprawdzonych plików `.github`. Po każdej ich zmianie potrzebne review i nowe wydanie, inaczej praca jest zablokowana.
 - Agenci nie mogą zmieniać `.github`, `CLAUDE.md`, `AGENTS.md` ani `Tools/DualCore`.
-- Prawdziwe rozmowy tylko na Windows. Codex w pudełku musi używać `~/.codex`, bo z `CODEX_HOME` nie rusza (`canonicalize` potrzebuje
-  MountPointManager, niedostępnego w AppContainer). Pudełko nie ma tam dostępu do `sessions`, `archived_sessions`, `memories`, `history.jsonl`, `config.toml`,
-  a na folderze użytkownika samo `X,RA` bez dziedziczenia. Claude ma własny `CLAUDE_CONFIG_DIR` w pudełku.
-- Ograniczenie: pudełko nie filtruje internetu, bo CLI musi łączyć się ze swoim serwerem.
+- Prawdziwe rozmowy tylko na Windows. Osobny SID i folder na program. Codex nie rusza w AppContainer z `CODEX_HOME` (`canonicalize` pyta
+  MountPointManager, który wpuszcza tylko Everyone/RESTRICTED), więc po zgodzie właściciela używa `~/.codex`: `(RX,WD,AD)` na samym folderze
+  bez dziedziczenia, `(R,W,D)` na `auth.json` i `installation_id`, `(X,RA)` na profilu. Bazy są w pudełku (`CODEX_SQLITE_HOME`).
+- Logowanie CLI działa poza pudełkiem, bo wraca do niego przeglądarka. Test blokady narzędzi też, bo pudełko nie łączy się z 127.0.0.1;
+  używa pustej konfiguracji i udawanego modelu.
+- Podpis chroni przed zmianą kodu w repo, nie przed przejęciem konta administratora, które może zmienić zasady środowiska.

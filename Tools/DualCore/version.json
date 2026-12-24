@@ -1,7 +1,7 @@
 {
  "version": "2.2.0",
  "files": {
-  "README.md": "823e660298406fe08a8105eacd238e25490f6d3898975ffc2ef01f0ce58998b2",
+  "README.md": "b981566e69972b37f9f994df94f2395121241d47d76f7ec9d531307ccfd60f59",
   "START_DUALCORE.bat": "4fe226d139a6716bbda672460c1f6261e3767066082ca99b1daad06022b6ec44",
   "agents.py": "acee031342f33a5c00fbecb9d6a7c5391e4c1581c7eeb8963b07ba8a1ba76140",
   "container.py": "63b1dbb1a2585deccec88a2c63a88ecf477964d7568c4024a018c315908521d5",

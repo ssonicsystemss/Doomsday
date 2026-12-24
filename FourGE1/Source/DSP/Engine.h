@@ -47,14 +47,14 @@ namespace g4::dsp
             os = std::make_unique<juce::dsp::Oversampling<float>> (2, osFactorLog2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
             os->initProcessing ((size_t) maxBlock);
             for (auto& v : voices) v = Voice {};
-            kickState.reset();
+            kickState.reset(); postSendAlign = {};
             gain.reset (fs, 0.02); gainFresh = true;
             // SPACE: the room, the stereo stage, one width decorrelator per lane, the send bus (made here: nothing allocated while playing)
             reverb.prepare (fs); stereo.reset(); spaceWasOn = false;
             for (auto& d : decor) d.prepare (fs);
             sendBuf.assign ((size_t) std::max (1, maxBlock) * (1u << osFactorLog2) + 64, 0.f);
         }
-        int latency() const { return os != nullptr ? (int) std::lround (os->getLatencyInSamples()) : 0; }
+        int latency() const { return os != nullptr ? (int) std::lround (os->getLatencyInSamples()) + 2 * dist::alignedLatency / (1 << osFactorLog2) : 0; }
         void setTempo (double bpm) { beatMs = (float) (60000.0 / std::clamp (bpm, 20.0, 999.0)); }
 
         void noteOn (int note, float velocity01)
@@ -98,7 +98,12 @@ namespace g4::dsp
             spaceWasOn = sc.on;
             if (sc.on && sc.pre && S != nullptr) reverb.process (sc, S, L, R, N);
             proc::runKick (proc::cookKick (f, fs, curves, &shapeCache[(size_t) (g4::dist::kickModule * dist::numStages)]), kickState, L, R, N);
-            if (sc.on && ! sc.pre && S != nullptr) reverb.process (sc, S, L, R, N);
+            // The POST send bypasses KICK PROCESSING, so match its fixed latency too.
+            if (S != nullptr)
+            {
+                for (int i = 0; i < N; ++i) S[i] = postSendAlign.fixed (S[i]);
+                if (sc.on && ! sc.pre) reverb.process (sc, S, L, R, N);
+            }
             if (sc.on) stereo.process (sc, L, R, N);
             const float gt = f[P::masterGain] <= -59.9f ? 0.f : juce::Decibels::decibelsToGain (f[P::masterGain]);
             if (gainFresh) { gain.setCurrentAndTargetValue (gt); gainFresh = false; } else gain.setTargetValue (gt);   // (no fade-in after prepare)
@@ -111,7 +116,7 @@ namespace g4::dsp
         }
 
     private:
-        struct LaneState { bool restart = true; SourceState src; proc::LaneChainState ch; float envLast = 0.f, relFrom = -1.f; float glLast = 0.f, grLast = 0.f; bool gainSet = false; };
+        struct LaneState { bool restart = true; SourceState src; proc::LaneChainState ch; float envLast = 0.f, relFrom = -1.f; float glLast = 0.f, grLast = 0.f; bool gainSet = false; int drain = 0; };
         struct Voice
         {
             bool active = false, fading = false; int note = 33; float vel = 1.f; int64_t n = 0; float noteOffMs = -1.f; int fadeLeft = 0;
@@ -180,12 +185,20 @@ namespace g4::dsp
                     if (ms < 0.f) continue;
                     if (s.restart) { s.restart = false; s.src.reset (sp.phase, 0x9e3779b9u + 7919u * (uint32_t) k); s.ch.reset(); s.envLast = 0.f; s.relFrom = -1.f; }
                     const float e = env (s, ms, w.endMs - w.startMs, a, h, d, su, relMs);
-                    if (e <= 0.f && ms > w.endMs - w.startMs) continue;
-                    const float st = laneSemis (f, k, ms, pT) + tuneSt;
-                    const double hz = std::clamp ((double) base * std::exp2 (st / 12.0), 5.0, fs * 0.45);
-                    float x = tick (sp, s.src, hz, shiftRatio, fs, ms, smp);
-                    x *= e;
-                    if (ck.any) x = proc::runLane (ck, s.ch, x);
+                    float x = 0.f;
+                    if (e <= 0.f && ms > w.endMs - w.startMs)
+                    {
+                        if (s.drain <= 0) continue;
+                        --s.drain; // flush alignment and resampling filters after the envelope closes
+                    }
+                    else
+                    {
+                        const float st = laneSemis (f, k, ms, pT) + tuneSt;
+                        const double hz = std::clamp ((double) base * std::exp2 (st / 12.0), 5.0, fs * 0.45);
+                        x = tick (sp, s.src, hz, shiftRatio, fs, ms, smp) * e;
+                        s.drain = 2 * dist::alignedLatency;
+                    }
+                    x = proc::runLane (ck, s.ch, x);
                     float fade = 1.f;
                     if (v.fading) fade = std::max (0, v.fadeLeft - i) / (float) fadeLen();
                     const float side = width > 0.0005f ? dec.run (x) * width : 0.f;      // LANE WIDTH (mono-safe: L + R = the lane)
@@ -205,6 +218,7 @@ namespace g4::dsp
         juce::SmoothedValue<float> gain; bool gainFresh = true;
         std::array<proc::LaneCook, lane::numSlots> cooks {};
         proc::KickState kickState;
+        dist::Alignment postSendAlign;
         space::Reverb reverb; space::Stereo stereo; bool spaceWasOn = false;
         std::array<space::Decor, lane::numSlots> decor;
         std::vector<float> sendBuf;

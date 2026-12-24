@@ -86,7 +86,58 @@ static void stabilityChecks()
         check (difference < 1.e-7f, "STABILITY: 8x distortion advances state in chronological order", String (difference, 9));
     }
     {
-        G4Processor p;
+        namespace d = g4::dsp::dist;
+        bool aligned = true;
+        for (int mode : std::array<int, 5> { -1, g4::dist::OsOff, g4::dist::Os2, g4::dist::Os4, g4::dist::Os8 })
+            for (int offset = 0; offset < 4; ++offset)
+            {
+                d::ModCook m; m.on = mode >= 0; m.os = mode;
+                d::ModState state; d::Alignment delay;
+                double sum = 0.0, moment = 0.0; int at = -1; float pk = 0.f;
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float x = i == offset ? 1.f : 0.f;
+                    const float y = delay.run (m, m.on ? d::run (m, state, x) : x);
+                    sum += y; moment += (i - offset) * y;
+                    if (std::abs (y) > pk) { pk = std::abs (y); at = i - offset; }
+                }
+                aligned &= std::abs (sum - 1.0) < 1.e-5
+                           && std::abs (moment / sum - d::alignedLatency) < 1.e-4
+                           && at == d::alignedLatency;
+            }
+        check (aligned, "STABILITY: all distortion oversampling modes and bypass share the same impulse delay");
+    }
+    {
+        auto pp = std::make_unique<G4Processor>(); auto& p = *pp;
+        const int k = p.laneAdd (lane::Audio, lane::Sample, "Sample test");
+        auto data = std::make_shared<samples::Data>();
+        data->rate = 48000.0; data->name = "fixture"; data->x = { 0.f, 0.5f, -0.75f, 0.25f, 0.f };
+        p.samples.set (k, data);
+        const auto saved = lanepresets::capture (p.apvts, k, p.samples.get (k));
+        auto xml = saved.createXml();
+        const auto parsed = juce::ValueTree::fromXml (*xml);
+        auto qq = std::make_unique<G4Processor>(); auto& q = *qq;
+        q.laneAdd();
+        const int inserted = q.laneInsertPreset (parsed);
+        const auto recovered = inserted >= 0 ? q.samples.get (inserted) : nullptr;
+        bool ok = inserted == 1 && recovered != nullptr && recovered->x == data->x
+                  && recovered->rate == data->rate && recovered->name == data->name
+                  && (int) patch::getParam (q.apvts, lane::param (inserted, lane::Source)) == lane::Sample;
+        const auto project = p.samples.toTree();
+        q.samples.fromTree (project);
+        const auto restored = q.samples.get (k);
+        ok &= restored != nullptr && restored->x == data->x && restored->rate == data->rate;
+        auto corrupt = parsed.createCopy();
+        corrupt.getChildWithName ("S").setProperty ("n", 2000000000, nullptr);
+        const auto before = patch::ordered (q.apvts).size();
+        ok &= q.laneInsertPreset (corrupt) < 0 && patch::ordered (q.apvts).size() == before;
+        auto legacy = parsed.createCopy(); legacy.removeChild (legacy.getChildWithName ("S"), nullptr);
+        const int old = q.laneInsertPreset (legacy);
+        ok &= old >= 0 && q.samples.get (old) == nullptr;
+        check (ok, "STABILITY: lane preset embeds sample, project format remains readable, invalid sample is rejected");
+    }
+    {
+        auto pp = std::make_unique<G4Processor>(); auto& p = *pp;
         const int sound = p.laneAdd();
         p.setP (lid (sound, "sync"), (float) lane::Note);
         p.setP (lid (sound, "release"), 15.f);
@@ -110,7 +161,7 @@ static void stabilityChecks()
                String (diffDb (actual, expected), 1) + " dB");
     }
     {
-        G4Processor p; const int audible = p.laneAdd(), silent = p.laneAdd();
+        auto pp = std::make_unique<G4Processor>(); auto& p = *pp; const int audible = p.laneAdd(), silent = p.laneAdd();
         p.setP (lid (audible, "length"), 300.f);
         p.setP (lid (silent, "solo"), 1.f);
         p.setP (lid (silent, "enable"), 0.f);

@@ -17,9 +17,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Configure
-        run: cmake -B build -A x64
+        run: cmake -B build -A x64 -DPROPHECY_BUILD_TESTS=ON
       - name: Build VST3
         run: cmake --build build --config Release --target FourGE1_VST3 --parallel
+      - name: Build regression tests
+        run: cmake --build build --config Release --target RenderTest --parallel
+      - name: Run stability checks
+        shell: pwsh
+        run: |
+          & "build/RenderTest_artefacts/Release/RenderTest.exe" "$env:RUNNER_TEMP/4ge-stability" --stability
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Remove build leftovers
         shell: pwsh
         run: |

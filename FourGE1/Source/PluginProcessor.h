@@ -96,9 +96,13 @@ public:
     // LANE PRESETS (stage 4 part 2): insert one lane / load a factory kick - one undo step each
     int laneInsertPreset (const juce::ValueTree& t)
     {
+        // Decode first: a broken embedded sample must not leave a partially inserted lane.
+        const auto embedded = t.getChildWithName ("S");
+        auto sample = embedded.isValid() ? g4::samples::decodeSample (embedded) : nullptr;
+        if (embedded.isValid() && sample == nullptr) return -1;
         step ("Add lane preset");
         const int k = g4::lanepresets::insert (apvts, t, &undo);
-        if (k >= 0) samples.clear (k);
+        if (k >= 0) samples.set (k, std::move (sample));
         return k;
     }
     // a sample file -> the lane (decoded in the background; the lane's SOURCE becomes SAMPLE when it is in)

@@ -352,6 +352,30 @@ namespace g4::dsp::dist
             default: return runStages (m, s, x);
         }
     }
+    // Constant latency at the engine rate. Impulse-centre delays of the 31-tap halfbands:
+    // OFF = 93, 2x = 31, 4x/bypass = 0, 8x = 14.5 samples. Round the common delay up to
+    // a whole host sample (engine = 4x host). A 4-point symmetric fractional delay handles 8x.
+    inline constexpr int alignedLatency = 96;
+    struct Alignment
+    {
+        Hist<alignedLatency + 1> history;
+        float run (const ModCook& m, float x)
+        {
+            history.push (x);
+            if (! m.on) return history[alignedLatency];
+            switch (m.os)
+            {
+                case OsOff: return history[alignedLatency - 93];
+                case Os2:   return history[alignedLatency - 31];
+                case Os8:   return (-history[80] + 9.f * history[81] + 9.f * history[82] - history[83]) * (1.f / 16.f);
+                default:    return history[alignedLatency];
+            }
+        }
+        float fixed (float x)
+        {
+            history.push (x); return history[alignedLatency];
+        }
+    };
     // the static transfer of one stage (the editor's curve display; no filters, no hold)
     inline float transfer (const StageCook& c, float x)
     {

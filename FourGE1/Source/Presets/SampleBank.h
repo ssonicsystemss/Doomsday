@@ -9,6 +9,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
 #include <atomic>
+#include <cmath>
 #include <memory>
 
 namespace g4::samples
@@ -22,14 +23,56 @@ namespace g4::samples
         juce::AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
         if (r == nullptr) { error = "not an audio file"; return {}; }
+        if (! std::isfinite (r->sampleRate) || r->sampleRate <= 0.0 || r->sampleRate > 768000.0)
+        { error = "unsupported sample rate"; return {}; }
         const auto n = (int) std::min<juce::int64> (r->lengthInSamples, (juce::int64) (r->sampleRate * maxSeconds));
         if (n < 4) { error = "empty"; return {}; }
         juce::AudioBuffer<float> b ((int) std::max (1u, r->numChannels), n);
-        r->read (&b, 0, n, 0, true, true);
+        if (! r->read (&b, 0, n, 0, true, true)) { error = "could not decode sample"; return {}; }
         auto d = std::make_shared<Data>();
         d->rate = r->sampleRate; d->name = f.getFileNameWithoutExtension(); d->x.assign ((size_t) n, 0.f);
         for (int c = 0; c < b.getNumChannels(); ++c)
             for (int i = 0; i < n; ++i) d->x[(size_t) i] += b.getSample (c, i) / (float) b.getNumChannels();
+        return d;
+    }
+
+    // Keep the project and standalone lane-preset formats identical. Validate metadata before allocating.
+    inline juce::ValueTree encodeSample (const Data& d)
+    {
+        juce::MemoryOutputStream mo;
+        { juce::GZIPCompressorOutputStream gz (mo, 6); gz.write (d.x.data(), d.x.size() * sizeof (float)); }
+        juce::ValueTree s ("S");
+        s.setProperty ("name", d.name, nullptr); s.setProperty ("rate", d.rate, nullptr);
+        s.setProperty ("n", (int) d.x.size(), nullptr); s.setProperty ("data", mo.getMemoryBlock().toBase64Encoding(), nullptr);
+        return s;
+    }
+
+    inline std::shared_ptr<Data> decodeSample (const juce::ValueTree& s)
+    {
+        if (! s.hasType ("S")) return {};
+        const double rate = (double) s.getProperty ("rate", 44100.0);
+        const auto count = (juce::int64) s.getProperty ("n", 0);
+        if (! std::isfinite (rate) || rate <= 0.0 || rate > 768000.0 || count < 4 || count > rate * maxSeconds) return {};
+        const int n = (int) count;
+        const auto encoded = s.getProperty ("data").toString();
+        // Reject payloads larger than the maximum plausible encoded float buffer, including gzip overhead.
+        if (encoded.length() > 2 * n * (int) sizeof (float) + 1024) return {};
+        juce::MemoryBlock z; if (! z.fromBase64Encoding (encoded)) return {};
+        juce::MemoryInputStream mi (z, false);
+        juce::GZIPDecompressorInputStream gz (mi);
+        auto d = std::make_shared<Data>();
+        d->x.resize ((size_t) n); d->rate = rate; d->name = s.getProperty ("name").toString();
+        const int bytes = n * (int) sizeof (float);
+        int read = 0;
+        while (read < bytes)
+        {
+            const int got = gz.read (reinterpret_cast<char*> (d->x.data()) + read, bytes - read);
+            if (got <= 0) return {};
+            read += got;
+        }
+        char extra;
+        if (gz.read (&extra, 1) > 0) return {};
+        for (float x : d->x) if (! std::isfinite (x)) return {};
         return d;
     }
 
@@ -86,11 +129,8 @@ namespace g4::samples
             for (int k = 0; k < lane::numSlots; ++k)
                 if (auto d = get (k))
                 {
-                    juce::MemoryOutputStream mo;
-                    { juce::GZIPCompressorOutputStream gz (mo, 6); gz.write (d->x.data(), d->x.size() * sizeof (float)); }
-                    juce::ValueTree s ("S");
-                    s.setProperty ("slot", k, nullptr); s.setProperty ("name", d->name, nullptr); s.setProperty ("rate", d->rate, nullptr);
-                    s.setProperty ("n", (int) d->x.size(), nullptr); s.setProperty ("data", mo.getMemoryBlock().toBase64Encoding(), nullptr);
+                    auto s = encodeSample (*d);
+                    s.setProperty ("slot", k, nullptr);
                     t.appendChild (s, nullptr);
                 }
             return t;
@@ -100,14 +140,10 @@ namespace g4::samples
             std::array<bool, lane::numSlots> got {};
             for (auto s : t)
             {
-                const int k = (int) s.getProperty ("slot", -1), n = (int) s.getProperty ("n", 0);
-                if (k < 0 || k >= lane::numSlots || n < 4) continue;
-                juce::MemoryBlock z; if (! z.fromBase64Encoding (s.getProperty ("data").toString())) continue;
-                juce::MemoryInputStream mi (z, false);
-                juce::GZIPDecompressorInputStream gz (mi);
-                auto d = std::make_shared<Data>();
-                d->x.assign ((size_t) n, 0.f); d->rate = (double) s.getProperty ("rate", 44100.0); d->name = s.getProperty ("name").toString();
-                if (gz.read (d->x.data(), n * (int) sizeof (float)) != n * (int) sizeof (float)) continue;
+                const int k = (int) s.getProperty ("slot", -1);
+                if (k < 0 || k >= lane::numSlots) continue;
+                auto d = decodeSample (s);
+                if (d == nullptr) continue;
                 set (k, d); got[(size_t) k] = true;
             }
             for (int k = 0; k < lane::numSlots; ++k) if (! got[(size_t) k] && get (k) != nullptr) clear (k);

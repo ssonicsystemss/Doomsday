@@ -107,7 +107,7 @@ namespace g4::dsp::proc
 
     // ---- one lane's chain
     struct LaneCook { bool any = false; EqCook pre; dist::ModCook d; ClipCook cl; };
-    struct LaneChainState { EqState pre; dist::ModState d; void reset() { *this = {}; } };
+    struct LaneChainState { EqState pre; dist::ModState d; dist::Alignment align; void reset() { *this = {}; } };
     inline LaneCook cookLane (const Frame& f, int k, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr)
     {
         using namespace lane;
@@ -125,7 +125,7 @@ namespace g4::dsp::proc
         if (c.pre.on)  x = s.pre.run (c.pre, x);
         if (c.d.on)    x = dist::run (c.d, s.d, x);
         if (c.cl.on)   x = runClip (c.cl, x);
-        return x;
+        return s.align.run (c.d, x);
     }
 
     // ---- SATURATION (KICK PROCESSING 3): TAPE / TUBE / TRANSFORMER / SOFT. DRIVE (dB), CHARACTER (per type: TAPE = AGE = head
@@ -221,7 +221,7 @@ namespace g4::dsp::proc
 
     // ---- KICK PROCESSING (stereo): EQ -> DISTORTION -> SATURATION -> CLIPPER
     struct KickCook { bool any = false; EqCook eq; dist::ModCook d; sat::Cook sat; ClipCook cl; };
-    struct KickState { EqState eq[2]; dist::ModState d[2]; sat::State sat[2]; void reset() { *this = {}; } };
+    struct KickState { EqState eq[2]; dist::ModState d[2]; sat::State sat[2]; dist::Alignment align[2]; void reset() { *this = {}; } };
     inline KickCook cookKick (const Frame& f, double fs, const dist::CurveSet* curves = nullptr, dist::ShapeCache* caches = nullptr)
     {
         KickCook c;
@@ -234,7 +234,6 @@ namespace g4::dsp::proc
     }
     inline void runKick (const KickCook& c, KickState& s, float* L, float* R, int n)
     {
-        if (! c.any) return;
         float* ch[2] { L, R };
         for (int k = 0; k < 2; ++k)
         {
@@ -246,7 +245,7 @@ namespace g4::dsp::proc
                 if (c.d.on)  y = dist::run (c.d, s.d[k], y);
                 if (c.sat.on) y = sat::run (c.sat, s.sat[k], y);
                 if (c.cl.on) y = runClip (c.cl, y);
-                x[i] = y;
+                x[i] = s.align[k].run (c.d, y);
             }
         }
     }

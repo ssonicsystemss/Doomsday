@@ -1,7 +1,7 @@
 """PRAWDZIWE codex i claude, udawany model na 127.0.0.1, bez kont i kosztow.
 1. bez blokady: test umie wykryc wyciek; 2. z blokada narzedzi: nic nie wycieka;
 3. Windows: pudelko odmawia dostepu nawet programowi z WLACZONYMI narzedziami."""
-import subprocess, sys, tempfile, threading
+import subprocess, sys, tempfile, threading, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agents, isolation, proc
@@ -41,10 +41,18 @@ for a in (agents.Codex(), agents.ClaudeCode()):
     if a.program == "codex":
         expect(a.diagnose()[0] == "zgoda" and acl(codex / "auth.json") == before[codex / "auth.json"], "codex bez zgody nie rusza i niczego nie zmienia")
         a.box.consent = True
+    deep = Path.home() / "duzo" / "x"                        # prawa plikow w glebi folderu uzytkownika nie moga byc ruszane
+    deep.mkdir(parents=True, exist_ok=True)
+    (deep / "y.txt").write_text("y")
+    deep_acl = container._sddl(deep / "y.txt")
     want = "ok" if a.program == "codex" else "niezalogowany"
     for i in (1, 2, 3):                                      # kolejne starty korzystaja z plikow po poprzednich
         state, text = a.diagnose()
         expect(state == want, "%s w pudelku, start %d: %s %s" % (a.program, i, state, text))
+    expect(container._sddl(deep / "y.txt") == deep_acl, "%s: prawa plikow w folderze uzytkownika bez zmian" % a.program)
+    began = time.time()
+    a.box.prepare(a.package_dir(a.base()[0]))
+    expect(time.time() - began < 5, "%s: przygotowanie pudelka przy kolejnym starcie: %.1f s" % (a.program, time.time() - began))
     changed = sorted(str(p.relative_to(codex)) for p in before if acl(p) != before[p])
     expect(set(changed) <= ({"auth.json", "installation_id"} if a.program == "codex" else set()), "%s: zmienione prawa w .codex: %s" % (a.program, changed))
     if a.program == "claude":

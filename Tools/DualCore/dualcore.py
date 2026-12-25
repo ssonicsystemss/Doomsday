@@ -599,7 +599,14 @@ class App(tk.Tk):
             else:
                 self.conn[w].configure(text="… %s: sprawdzam, czy Windows odcina go od Twoich plików" % core.NAMES[w])
         if not self.demo:                         # po kolei: obaj korzystaja z tego samego pudelka
-            threading.Thread(target=lambda: [self.events.put(("conn", (w,) + self.real[w].diagnose())) for w in self.conn], daemon=True).start()
+            def body():
+                for w in self.conn:
+                    try:
+                        result = self.real[w].diagnose()
+                    except Exception as e:                # okno nie moze wiecznie pokazywac „sprawdzam”
+                        result = ("blad", "%s: %s" % (type(e).__name__, e))
+                    self.events.put(("conn", (w,) + result))
+            threading.Thread(target=body, daemon=True).start()
 
     def _connection(self, who, state, text):
         if self.demo:

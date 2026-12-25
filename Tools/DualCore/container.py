@@ -6,6 +6,7 @@ Dokumentow czy Pulpitu, a pudelko nie, niezaleznie od tego, co zrobi Codex, Clau
 import ctypes
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -77,6 +78,44 @@ def _icacls(program, path, kind, spec=None):
         raise ContainerError("Windows nie pozwolił ustawić dostępu pudełka do: %s" % path)
 
 
+def _sddl(path):
+    a = ctypes.WinDLL("advapi32", use_last_error=True)
+    P = ctypes.c_void_p
+    a.GetFileSecurityW.argtypes = [w.LPCWSTR, w.DWORD, P, w.DWORD, ctypes.POINTER(w.DWORD)]
+    a.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [P, w.DWORD, w.DWORD, ctypes.POINTER(w.LPWSTR), P]
+    n = w.DWORD()
+    a.GetFileSecurityW(str(path), 4, None, 0, ctypes.byref(n))
+    b, s = ctypes.create_string_buffer(max(n.value, 1)), w.LPWSTR()
+    if not a.GetFileSecurityW(str(path), 4, b, n.value, ctypes.byref(n)) or not a.ConvertSecurityDescriptorToStringSecurityDescriptorW(b, 1, 4, ctypes.byref(s), None):
+        raise ContainerError("Nie można odczytać praw: %s" % path)
+    return s.value
+
+
+def with_ace(sddl, ace):
+    """Dopisuje jeden wpis zgody we wlasciwym miejscu: po zakazach, przed wpisami odziedziczonymi. None = nietypowe prawa."""
+    m = re.match(r"^D:([A-Z]*)((?:\([^()]*\))*)$", sddl)
+    if not m or "NO_ACCESS_CONTROL" in sddl:
+        return None
+    aces = re.findall(r"\([^()]*\)", m[2])
+    at = next((i for i, x in enumerate(aces) if "ID" in x.split(";")[1]), len(aces))
+    flags = m[1].replace("AR", "")
+    return "D:" + ("AR" if "AI" in flags else "") + flags + "".join(aces[:at] + [ace] + aces[at:])
+
+
+def grant_here(program, path, mask):
+    """Zgoda na sam folder. icacls przeliczylby przy tym prawa wszystkich plikow w srodku, co na folderze uzytkownika trwa minutami."""
+    text = _sddl(path)
+    who = sid(program)[1]
+    if "(A;;0x%x;;;%s)" % (mask, who) in text:
+        return
+    new = with_ace(text, "(A;;0x%x;;;%s)" % (mask, who))
+    a, sd = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.c_void_p()
+    a.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [w.LPCWSTR, w.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    a.SetFileSecurityW.argtypes = [w.LPCWSTR, w.DWORD, ctypes.c_void_p]
+    if not new or not a.ConvertStringSecurityDescriptorToSecurityDescriptorW(new, 1, ctypes.byref(sd), None) or not a.SetFileSecurityW(str(path), 4, sd):
+        raise ContainerError("Windows nie pozwolił ustawić dostępu pudełka do: %s" % path)
+
+
 class Box:
     """Osobny folder i osobna tozsamosc dla jednego programu. Wpisy dostepu dotycza tylko tej tozsamosci."""
     # Jedyne rzeczy ze zwyklego ~/.codex, ktore widzi Codex w pudelku. Rozmowy, bazy, logi i ustawienia nie.
@@ -92,8 +131,11 @@ class Box:
     def prepare(self, package):
         for d in (self.home, self.config, self.work):
             d.mkdir(parents=True, exist_ok=True)
-        _icacls(self.program, self.root, "/grant", ":(OI)(CI)(M)")
-        _icacls(self.program, package, "/grant", ":(OI)(CI)(RX)" if Path(package).is_dir() else ":(RX)")
+        who = sid(self.program)[1]
+        if who not in _sddl(self.root):
+            _icacls(self.program, self.root, "/grant", ":(OI)(CI)(M)")
+        if who not in _sddl(package):
+            _icacls(self.program, package, "/grant", ":(OI)(CI)(RX)" if Path(package).is_dir() else ":(RX)")
         if self.program == "codex":
             if not self.consent:
                 raise ContainerError("Codex czeka na Twoją zgodę.")
@@ -104,8 +146,8 @@ class Box:
             ident = self.codex / "installation_id"
             if not ident.exists():
                 ident.write_text(str(uuid.uuid4()), encoding="ascii")
-            _icacls(self.program, Path.home(), "/grant", ":(X,RA)")
-            _icacls(self.program, self.codex, "/grant", ":(RX,WD,AD)")
+            grant_here(self.program, Path.home(), 0x1000A0)         # X, RA
+            grant_here(self.program, self.codex, 0x1200AF)          # RX, WD, AD
             self.refresh()
 
     def refresh(self):

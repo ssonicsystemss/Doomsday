@@ -318,6 +318,14 @@ class Safety(Base):
         a.fingerprint = lambda: []
         self.assertRaises(core.CallError, a.ask, "x", 5, threading.Event())
 
+    def test_ace_goes_before_inherited_ones(self):
+        import container
+        f, x = container.with_ace, "(A;;0x1;;;S)"
+        self.assertEqual(f("D:PAI(D;;FA;;;Z)(A;OICI;FA;;;SY)", x), "D:ARPAI(D;;FA;;;Z)(A;OICI;FA;;;SY)" + x)
+        self.assertEqual(f("D:AI(A;;FA;;;BA)(A;OICIID;FA;;;SY)", x), "D:ARAI(A;;FA;;;BA)" + x + "(A;OICIID;FA;;;SY)")
+        self.assertIsNone(f("D:(XA;;FX;;;WD;(@User.x == (1)))", x))
+        self.assertIsNone(f("D:NO_ACCESS_CONTROL", x))
+
     def test_sign_in_state_and_command(self):
         import container
         box = container.Box(self.root, "codex")

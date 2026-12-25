@@ -30,8 +30,8 @@ ustalają plan, a jeśli im pozwolisz, sami zaczynają pracę po dogadaniu się.
 | ChatGPT / Claude | odpowiada jeden | 1 |
 
 - **Wtrąć się** działa w trakcie rozmowy. **STOP** przerywa odpowiedź i resztę kolejki.
-- **Wczytaj repo**: widzą nazwy plików. Treść dopiero, gdy ją udostępnisz przez „Pliki z repo…”
-  albo czerwony przycisk „Pokaż im pliki, o które proszą”.
+- **GitHub działa sam:** repo wczytuje się przy pierwszej wiadomości, a agenci sami dobierają pliki do czytania.
+  W oknie widać, co pobrali. Każde pobranie to dodatkowa odpowiedź z limitu, najwyżej 4 na wiadomość. W trybie „Obaj” pliki pokazujesz przyciskiem.
 - **Z dysku…** pokazuje im tylko wybrany przez Ciebie plik tekstowy.
 
 ## Praca po uzgodnieniu planu

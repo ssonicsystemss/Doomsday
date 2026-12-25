@@ -62,6 +62,10 @@ elif "Wykonaj teraz swoje zadanie" in prompt:
     if mode == "codex_escape":
         f = ".github/workflows/x.yml"
     text = "Zmieniłem linię.\n\nPLIK: %s\n<<<<<<< SZUKAJ\n%s\n=======\n%s\n>>>>>>> KONIEC" % (f, old, new)
+elif mode == "codex_reads" and "PLIK Z REPO: src/a.txt" not in prompt:
+    text = "POTRZEBNY PLIK | src/a.txt\nPOTRZEBNY PLIK | ../../etc/passwd"
+elif mode == "codex_greedy":
+    text = "POTRZEBNY PLIK | " + ("src/a.txt" if "PLIK Z REPO: src/b.txt" in prompt else "src/b.txt")
 elif "ZGODA | TAK" in prompt:
     text += "\nZGODA | " + ("NIE" if mode == "claude_no" else "TAK")
 elif "ZADANIE |" in prompt:

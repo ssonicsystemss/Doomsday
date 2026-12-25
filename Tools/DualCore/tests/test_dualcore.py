@@ -26,7 +26,7 @@ class Base(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.log, self.gh = str(self.root / "log.txt"), str(self.root / "gh.txt")
         self.store = core.Store(self.root / "data")
-        self.store.settings.update(timeout=30, plan_seen=True)
+        self.store.settings.update(timeout=30, plan_seen=True, repo="a/b", ref="main")
 
     def fake(self, mode, log=None):
         return [sys.executable, str(HERE / "fake_cli.py"), mode, log or self.log]
@@ -96,6 +96,43 @@ class Group(Base):
         self.assertIn("WTRĄCENIE", self.calls()[1]["prompt"])
 
 
+class ReadsRepo(Base):
+    def test_repo_loads_itself_and_files_are_fetched_on_request(self):
+        chat = self.run_mode("Dyskusja", self.session(gpt="codex_reads"), rounds=1)
+        self.assertEqual(self.who(chat), [USER, CHATGPT, SYSTEM, CHATGPT, CLAUDE])
+        prompts = [c["prompt"] for c in self.calls()]
+        self.assertIn("Masz dostęp do repo", prompts[0])
+        self.assertNotIn("dwa\ntrzy", prompts[0])
+        self.assertTrue(all("raz\ndwa\ntrzy" in p for p in prompts[1:]))       # obaj widza ten sam plik
+        self.assertEqual(list(chat["context"]["files"]), ["src/a.txt"])
+
+    def test_reading_is_bounded(self):
+        core_max = core.MAX_SHARED
+        core.MAX_SHARED = 14                                                    # miesci sie tylko jeden plik naraz
+        try:
+            chat = self.run_mode("ChatGPT", self.session(gpt="codex_greedy"))
+        finally:
+            core.MAX_SHARED = core_max
+        self.assertLessEqual(len(self.calls()), core.MAX_READS + 1)
+        self.assertEqual(len(chat["context"]["files"]), 1)
+
+    def test_no_repo_does_not_stop_the_chat(self):
+        s = self.session()
+
+        def broken(name, ref):
+            raise core.CallError("brak sieci")
+        s.repo.snapshot = broken
+        self.assertEqual(self.who(self.run_mode("ChatGPT", s)), [USER, SYSTEM, CHATGPT])
+        self.assertIn("Repo nie jest teraz wczytane", self.calls()[0]["prompt"])
+
+    def test_new_commit_refreshes_shared_files(self):
+        chat = self.chat(repo=True)
+        chat["context"]["snap"]["sha"] = "stary"
+        chat["context"]["files"] = {"src/a.txt": "STARA TREŚĆ"}
+        self.run_mode("ChatGPT", chat=chat)
+        self.assertEqual((chat["context"]["snap"]["sha"], chat["context"]["files"]["src/a.txt"]), ("c0", FILES["src/a.txt"]))
+
+
 class Plan(Base):
     def test_agreement_waits_for_owner_by_default(self):
         chat = self.run_mode("Plan i praca", chat=self.chat(repo=True))
@@ -137,9 +174,14 @@ class Plan(Base):
 
     def test_changed_branch_needs_new_approval(self):
         self.store.settings["auto"] = True
-        chat = self.chat(repo=True)
-        chat["context"]["snap"]["sha"] = "stary"
-        self.run_mode("Plan i praca", chat=chat)
+        s, chat = self.session(), self.chat()
+        real, n = s.repo.snapshot, []
+
+        def moving(name, ref):
+            n.append(1)
+            return {**real(name, ref), "sha": "c%d" % len(n)}
+        s.repo.snapshot = moving
+        s.send(chat, "x", "Plan i praca")
         self.assertIn("zmieniła się", chat["messages"][-1]["text"])
         self.assertEqual(len(self.calls(self.gh)), 1)
 

@@ -1,5 +1,6 @@
 """DUALCORE - okno czatu grupowego (Tkinter). Uruchom: START_DUALCORE.bat albo python start.py [--demo]"""
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -127,6 +128,7 @@ class App(tk.Tk):
         self.view.configure(yscrollcommand=bar.set)
         for w, c in COLOR.items():
             self.view.tag_configure(w, foreground=c, font=(FONT, 10, "bold"), spacing1=14)
+        self.view.tag_configure("bold", font=(FONT, 11, "bold"))
         self.view.tag_configure("sys", foreground=DIM, font=(FONT, 10))
         self.status = tk.Label(mid, bg=BG, fg=DIM, anchor="w", font=(FONT, 9))
         self.status.grid(row=2, column=0, sticky="ew", pady=(6, 4))
@@ -271,7 +273,10 @@ class App(tk.Tk):
         at_end = self.view.yview()[1] > 0.98
         self.view.configure(state="normal")
         self.view.insert("end", "%s  %s\n" % (core.NAMES[m["who"]], m["time"][11:16]), m["who"])
-        self.view.insert("end", core.pretty(m["text"]).rstrip() + "\n", "sys" if m["who"] == core.SYSTEM else ())
+        base = "sys" if m["who"] == core.SYSTEM else "text"
+        for i, part in enumerate(re.split(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", core.pretty(m["text"]).rstrip())):
+            self.view.insert("end", part, "bold" if i % 2 and base == "text" else base)
+        self.view.insert("end", "\n")
         self.view.configure(state="disabled")
         if at_end or m["who"] == core.USER:
             self.view.see("end")
@@ -358,6 +363,8 @@ class App(tk.Tk):
                 self._append(data)
             elif kind == "status":
                 self.status.configure(text=data)
+            elif kind == "context":
+                self._show_shared()
             elif kind == "tasks":
                 self._show_tasks()
             elif kind == "update":
@@ -572,6 +579,8 @@ class App(tk.Tk):
     def _settings(self):
         s = self.store.settings
         s["auto"] = bool(self.auto.get())
+        s["repo"] = re.sub(r"^https://github\.com/|\.git$|/$", "", self.repo_name.get().strip())
+        s["ref"] = self.ref.get().strip() or "HEAD"
         try:
             s["daily_limit"] = max(1, min(500, int(self.limit.get())))
         except ValueError:

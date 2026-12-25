@@ -1,0 +1,45 @@
+name: DUALCORE tests
+
+on:
+  push:
+    paths:
+      - 'Tools/DualCore/**'
+      - '.github/workflows/test-dualcore.yml'
+      - '.github/workflows/release-dualcore.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Unit tests (fakes only)
+        working-directory: Tools/DualCore
+        run: python -m unittest discover -v -s tests
+      - name: Workflow files are valid
+        if: runner.os == 'Linux'
+        run: pip install -q actionlint-py==1.7.12.25 && actionlint .github/workflows/test-dualcore.yml .github/workflows/release-dualcore.yml
+      - name: Window opens
+        if: runner.os == 'Windows'
+        working-directory: Tools/DualCore
+        run: python -c "import dualcore, core; a = dualcore.App(demo=True); a.after(5000, a._close); a.mainloop(); print('OK')"
+      - name: Install the real CLIs (no account)
+        run: npm install -g @openai/codex @anthropic-ai/claude-code
+      - name: Isolation of the real CLIs against a fake local model
+        working-directory: Tools/DualCore
+        run: python tests/real_isolation.py

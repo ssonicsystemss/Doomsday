@@ -1,0 +1,81 @@
+<!doctype html><html lang="pl"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>TRACCIÓ / DOOMSDAY • studium GUI</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#212328;color:#fff;font:14px 'Segoe UI',sans-serif}nav,header,footer,.row,h3{display:flex;align-items:center;gap:8px}nav,main{width:1200px;margin:auto}nav{height:56px;--key:#fff;--paper:#222;--line:#777;--pad:#282a30}nav span,footer span{margin-left:auto}button,select,input{font-family:inherit;font-size:14px;font-weight:600;background:var(--pad);color:inherit;border:1px solid var(--line);padding:6px 10px;border-radius:3px;cursor:pointer}button:hover,select:hover,input:hover,:focus-visible{outline:2px solid var(--key);outline-offset:1px}button.on,button:active{background:var(--key);color:var(--paper);border-color:var(--key)}button:disabled{opacity:.55;cursor:default}
+main,dialog{--paper:#f4f4ef;--pad:#fff;--key:#174fc1;--mod:#a13417;--line:#adb3b8;--ink:#17202a;--grid:#dce0df;background:var(--paper);color:var(--ink)}.A{--paper:#d4d7da;--pad:#eff1f2;--key:#a21022;--mod:#144ba0;--ink:#131417;--line:#989fa6;--grid:#c3c9cc}.B{--paper:#191c20;--pad:#24282e;--key:#ffc15c;--mod:#83d6ea;--ink:#f3f5f7;--line:#555d65;--grid:#394047}
+header{height:64px;padding:0 16px;border-bottom:2px solid var(--ink)}strong{font-size:26px;font-weight:900;letter-spacing:-1px;margin-right:10px}strong i{color:var(--key)}small{font-size:13px;font-weight:700;letter-spacing:1px}header select{width:215px;margin-left:auto}article{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:244px 244px 130px;gap:1px;background:var(--line);grid-template-areas:'osc uni fil' 'env lfo mod' 'mac vox fx'}section{background:var(--paper);padding:12px 16px;min-width:0}h3{margin:0 0 8px;font-size:14px;letter-spacing:1.6px;height:30px}h3 b{color:var(--key);font:600 13px Consolas,monospace}h3 button,h3 select{margin-left:auto;padding:4px 10px}.row{justify-content:space-evenly}.dial{text-align:center;min-width:84px;font-weight:600}.dial svg{display:block;width:60px;height:60px;margin:auto;touch-action:none;cursor:ns-resize}.dial input{display:block;width:78px;text-align:center;padding:2px;margin:2px auto;border-color:transparent;font:600 15px Consolas,monospace;color:var(--key)}.graph{display:block;width:100%;height:62px;background:var(--pad);margin-bottom:5px;color:var(--key)}.drop{outline:2px dashed var(--mod);outline-offset:1px}.drop:hover,.over{background:var(--grid)}.source{color:var(--mod);cursor:grab}.routes{height:136px;overflow:auto}.routes div{display:flex;gap:4px;margin:4px 0;align-items:center}.routes input{width:80px;accent-color:var(--mod)}.routes output{width:42px;color:var(--mod)}.routes label{flex:1;font-weight:600}.routes button{padding:3px 8px}.hint{font-size:14px;line-height:1.6}.strip input{width:105px;accent-color:var(--key)}.strip label{display:grid;gap:6px}.strip output{color:var(--key);font-weight:bold}footer{height:42px;padding:0 16px;border-top:2px solid var(--ink)}footer span{color:var(--key);font-weight:bold}
+.A article{grid-template-areas:'osc fil env' 'uni mod lfo' 'vox mac fx'}.A h3{background:var(--ink);color:white;padding-left:9px;font-weight:900;font-style:italic}.A h3 b{color:white;background:var(--key);padding:6px}.A h3 :is(button,select){color:#111}.A h3 button.on{color:white}.A strong{font-style:italic;font-size:32px}.A button,.A input,.A select{border-radius:0}.A .fil{box-shadow:inset 0 -5px var(--key)}
+.B article{grid-template-areas:'env osc uni' 'lfo fil mod' 'fx mac vox';grid-template-columns:372px 432px 394px}.B .graph,.B .dial input{background:#101215}.B h3{border-bottom:1px solid var(--line)}.B .dial svg{width:65px;height:65px}.B strong{font:700 23px Consolas,monospace;letter-spacing:2px}.C h3 b{border-left:4px solid;padding-left:6px}.C .mod,.C .mac{background:#e5e9ef}.C strong{letter-spacing:-1.6px}.C .dial svg{width:62px;height:62px}dialog{border:2px solid;padding:24px}dialog::backdrop{background:#10121599}#wrap{margin:auto;transform-origin:top left;width:1200px}p{max-width:440px}body{overflow-x:auto}
+.strip label{grid-template-columns:1fr auto}.strip input{grid-column:1/3;padding:0}.B .osc,.B .fil{background:#272c32}.B .dial{display:grid;grid-template-columns:76px 84px;align-items:center}.B .dial svg{grid-row:1/3}.B .dial input{align-self:end}.B .graph{height:94px}.B .env .dial{display:block}.B .env .graph{height:62px}.C article{grid-template-columns:360px 356px 482px}.C .fil .dial svg{width:78px;height:73px}.C .mod .routes div{justify-content:space-between}.C .routes input{width:172px}.A .fil .graph{height:62px}.A .fil .dial:first-child svg{width:76px;height:76px}.A h3 select{color:#111}.A .source.on{color:white}.A .source{color:#144ba0}.A .mod h3 small{padding-left:16px}.B .mod .routes input{width:100px}
+</style><div id=wrap><nav><button onclick="theme('A')">A　IBERIA 98</button><button onclick="theme('B')">B　CATALUNYA</button><button onclick="theme('C')">C　NEO MÁKINA</button><span>STUDIUM GUI　/　Wszystkie parametry i presety zastępcze　•　bez audio</span></nav><main></main></div>
+<dialog><form method=dialog><h2>Zapisz kopię lokalnie</h2><input id=nameField maxlength=36 required aria-label="Nazwa presetu"><button value=ok>Zapisz</button><button value=cancel formnovalidate>Anuluj</button><p id=err></p></form></dialog>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],main=$('main'),D=$('dialog'),copy=structuredClone,labels=['Pitch','Shape','Detune','Width','Cutoff','Reso','Attack','Decay','Release','Rate','Phase','Motion','Edge','Mix'],names=['Init','Pitos / Tall','Lead / Volta','Hoover / Vent','Offbeat / Moll'],bank=[
+[50,50,0,0,90,0,0,50,20,25,0,0,0,0],
+[75,34,11,30,62,47,1,24,10,46,15,20,76,12],
+[50,54,38,78,74,14,3,68,31,24,0,28,40,32],
+[50,78,68,89,80,10,5,42,38,16,24,65,56,28],
+[25,46,5,0,30,18,0,23,9,10,0,5,43,4]]
+function preset(i){return {name:names[i],v:bank[i].slice(),wave:[0,1,0,1,0][i],mono:i==4,fx:i>0,r:[[],[['ENV',4,31],['LFO',1,-12]],[['LFO',4,14]],[['ENV',0,-43],['LFO',1,27]],[['ENV',4,45]]][i]}}
+let user=[];try{user=JSON.parse(localStorage.getItem('traccio-study-v1')||'[]')}catch{}
+let mode='C',side=0,p=preset(1),slots=[p,copy(p)],undo=[],redo=[],src='',pick=-1
+function snap(){return copy([slots,side])}
+function save(){undo.push(snap());if(undo.length>80)undo.shift();redo=[];buttons()}
+function back(a,b){if(!a.length)return;b.push(snap());[slots,side]=a.pop();p=slots[side];render()}
+function buttons(){if($('#un')){$('#un').disabled=!undo.length;$('#re').disabled=!redo.length}}
+function change(f){save();f();render()}
+function loadPreset(i){change(()=>slots[side]=p=i<5?preset(i):copy(user[i-5]))}
+function theme(t){mode=t;render()}
+function say(t){$('#msg').textContent=t}
+function route(s,i){if(!s||i>10)return;pick=-1;src='';if(!p.r.some(a=>a[0]==s&&a[1]==i))change(()=>p.r.push([s,i,25]));else render();say(s+' → '+labels[i]+' • ustaw głębokość w ROUTES')}
+function source(s){if(pick>=0)return route(s,pick);src=src==s?'':s;mark()}
+function mark(){all('.dial').forEach((d,i)=>d.classList.toggle('drop',!!src||pick==+d.dataset.i));all('.source').forEach(b=>b.classList.toggle('on',b.textContent.includes(src)&&!!src));say(src?'Wybierz cel dla '+src:pick>=0?'Wybierz ENV lub LFO dla '+labels[pick]:'Przeciągnij pionowo • Shift = precyzja • kliknij liczbę, by ją wpisać')}
+function dial(i){return '<div class=dial data-i='+i+'><svg tabindex="0" role="slider" aria-label="'+labels[i]+'" viewBox="0 0 72 72"></svg><input aria-label="'+labels[i]+' %" inputmode=decimal>'+labels[i]+'</div>'}
+function block(id,n,title,extra,content){return '<section class="'+id+'" style="grid-area:'+id+'"><h3><b>'+n+'</b>'+title+extra+'</h3>'+content+'</section>'}
+function panel(id,n,title,extra,ids){return block(id,n,title,extra,'<svg class=graph aria-label="'+title+' schemat" viewBox="0 0 340 62" preserveAspectRatio="none"></svg><div class=row>'+ids.map(dial).join('')+'</div>')}
+function btn(s){return '<button draggable=true class=source onclick="source(\''+s+'\')">⠿ '+s+'</button>'}
+function strip(i){return '<label>'+labels[i]+' <output>'+p.v[i]+'%</output><input type=range aria-label="'+labels[i]+'" value='+p.v[i]+' onchange="change(()=>p.v['+i+']=+this.value)" oninput="this.previousSibling.textContent=this.value+\'%\'"></label>'}
+function render(){
+src='';pick=-1;main.className=mode;main.innerHTML=`<header><strong>TRACCI<i>Ó</i></strong><small>DOOMSDAY</small><select id=bank aria-label="Presets"></select><button onclick="loadPreset(0)">Init</button><button onclick="D.returnValue='';D.showModal()">Zapisz…</button><button id=un onclick="back(undo,redo)">↶ Cofnij</button><button id=re onclick="back(redo,undo)">↷ Ponów</button><button onclick="change(()=>slots[1-side]=copy(p))">Kopiuj → ${side?'A':'B'}</button><button class=on onclick="side=1-side;p=slots[side];render()">${side?'B ⇄ A':'A ⇄ B'}</button></header><article>`+
+panel('osc','01','OSC','<select aria-label="Wave" onchange="change(()=>p.wave=this.selectedIndex)"><option>Saw</option><option>Pulse</option></select>',[0,1])+
+panel('uni','02','UNISON','',[2,3])+panel('fil','03','FILTER','<small>／ LP</small>',[4,5])+
+panel('env','04','ENVELOPE',btn('ENV'),[6,7,8])+panel('lfo','05','LFO',btn('LFO'),[9,10])+
+block('mod','06','ROUTES','<small>± %</small>','<div class=routes>'+ (p.r.map(([s,i,d],j)=>`<div><label>${s} → ${labels[i]}</label><input aria-label="Depth ${s} ${labels[i]}" type=range min=-100 max=100 value=${d} oninput="this.nextSibling.textContent=this.value" onchange="change(()=>p.r[${j}][2]=+this.value)"><output>${d>0?'+':''}${d}</output><button aria-label="Usuń trasę" onclick="change(()=>p.r.splice(${j},1))">×</button></div>`).join('')||'<p>Brak połączeń. Kliknij ENV lub LFO, potem pokrętło.</p>')+'</div><div class=hint>'+({A:'Chwyć ⠿ i upuść na pokrętło.',B:'Prawy klik na celu → ENV lub LFO.',C:'Kliknij źródło, potem pokrętło.'})[mode]+'</div>')+
+block('mac','07','MACROS','','<div class="row strip">'+strip(11)+strip(12)+'</div>')+
+block('vox','08','VOICE','','<div class=row>'+['Poly','Mono'].map((s,i)=>'<button class="'+(+p.mono==i?'on':'')+'" onclick="change(()=>p.mono='+!!i+')">'+s+'</button>').join('')+'</div>')+
+block('fx','09','FX','','<div class="row strip"><button class="'+(p.fx?'on':'')+'" onclick="change(()=>p.fx=!p.fx)">'+(p.fx?'Delay ON':'Bypass')+'</button>'+strip(13)+'</div>')+
+'</article><footer><div id=msg role=status></div><span>SCHEMATY　/　BAZA %　/　ŁUK = ZAKRES</span></footer>'
+let b=$('#bank');[...names,...user.map(x=>x.name)].forEach((x,i)=>b.add(new Option(x,i,false,x==p.name)));b.onchange=()=>loadPreset(+b.value);$('.osc select').selectedIndex=p.wave
+all('nav button').forEach((b,i)=>b.className='ABC'[i]==mode?'on':'')
+all('.source').forEach(b=>{b.ondragstart=e=>{src=b.textContent.trim().split(' ').pop();e.dataTransfer.setData('text/plain',src);mark()};b.ondragend=()=>{src='';mark()}})
+all('.dial').forEach(d=>{
+let i=+d.dataset.i,k=d.firstChild,t=k.nextSibling
+function set(v){p.v[i]=Math.max(0,Math.min(100,Math.round(v)));paint();say(labels[i]+' • '+p.v[i]+'%  /  wartość zastępcza')}
+d.onclick=e=>{if(src&&e.target==d)route(src,i)};d.ondragover=e=>{if(src){e.preventDefault();d.classList.add('over')}};d.ondragleave=()=>d.classList.remove('over');d.ondrop=e=>{e.preventDefault();route(src,i)}
+d.oncontextmenu=e=>{e.preventDefault();pick=i;src='';mark()}
+k.onpointerdown=e=>{if(e.button)return;if(src)return route(src,i);let y=e.clientY,v=p.v[i],first=true;k.setPointerCapture(e.pointerId);k.onpointermove=a=>{if(!a.buttons)return;if(first){save();first=false}set(v+(y-a.clientY)*(a.shiftKey?.1:.7))};k.onlostpointercapture=()=>k.onpointermove=null}
+k.onkeydown=e=>{if(src&&e.key=='Enter')return route(src,i);if(['ArrowUp','ArrowDown','Home'].includes(e.key)){e.preventDefault();save();set(e.key=='Home'?bank[0][i]:p.v[i]+(e.key=='ArrowUp'?1:-1))}}
+k.ondblclick=()=>{save();set(bank[0][i])}
+t.onfocus=()=>t.select();t.onkeydown=e=>{if(e.key=='Escape')t.value=p.v[i]+'%';if(['Escape','Enter'].includes(e.key))t.blur()}
+t.onchange=()=>{let v=parseFloat(t.value.replace(',','.'));if(Number.isFinite(v)){save();set(v)}else paint()}
+})
+paint();buttons();mark()
+}
+function paint(){
+let v=p.v
+all('.dial').forEach(d=>{let i=+d.dataset.i,k=d.firstChild;d.lastChild.previousSibling.value=v[i]+'%';k.setAttribute('aria-valuenow',v[i])
+let pt=(a,r)=>[36+r*Math.sin((a*2.7-135)*Math.PI/180),36-r*Math.cos((a*2.7-135)*Math.PI/180)]
+function arc(a,b,r,c,w){return '<path d="M'+pt(a,r)+' A'+r+' '+r+' 0 '+(+ (Math.abs(b-a)>66.666))+' '+(+(b>a))+' '+pt(b,r)+'" fill="none" stroke="var(--'+c+')" stroke-width="'+w+'"/>'}
+k.innerHTML=(mode=='B'?'<circle cx="36" cy="36" r="21" fill="#101215" stroke="#65696c"/>':'')+arc(0,100,25,'line',4)+arc(0,v[i],25,'key',mode=='A'?8:4)+p.r.filter(a=>a[1]==i).map((a,j)=>arc(v[i],Math.min(100,Math.max(0,v[i]+a[2])),31+j*3,'mod',2)).join('')+'<path stroke="currentColor" stroke-width="3" d="M'+pt(v[i],9)+' L'+pt(v[i],22)+'"/>'
+})
+function plot(id,pts){$('.'+id+' .graph').innerHTML='<path stroke="var(--grid)" d="M0 31H340 M85 0V62M170 0V62M255 0V62"/><path stroke="currentColor" stroke-width="2.4" fill="none" d="'+pts+'"/>'}
+let seq=f=>'M'+Array.from({length:341},(_,x)=>[x,f(x)]).join(' L')
+plot('osc',seq(x=>{let z=(x*(1+v[0]/25)/340)%1;return 7+48*(p.wave?+(z>.08+.0084*v[1]):z**(.5+v[1]/100))}))
+plot('uni',[-2,-1,0,1,2].map(n=>'M'+(170+n*v[2]*.74)+' 53 l'+n*v[3]*.09+' -'+(47-8*Math.abs(n))).join(' '))
+plot('fil',seq(x=>{let z=x-3.1*v[4];return 20+37/(1+Math.exp(-z/10))-v[5]*.18*Math.exp(-(((z+17)/13)**2))}))
+plot('env','M0 57L'+(5+v[6])+' 5L'+(12+v[6]+v[7])+' 36H'+(334-v[8])+'L339 57')
+plot('lfo',seq(x=>31-24*Math.sin(6.283*(x/340*(.5+v[9]/20)+v[10]/100))))
+}
+D.onclose=()=>{if(D.returnValue!='ok')return;let name=$('#nameField').value.trim();if(!name||[...names,...user.map(x=>x.name)].includes(name))return say('Wpisz nową, niepowtarzalną nazwę.');user.push({...copy(p),name});loadPreset(4+user.length);try{localStorage.setItem('traccio-study-v1',JSON.stringify(user));say('Zapisano lokalnie.')}catch{say('Zapis tylko w tej sesji.')}}
+onkeydown=e=>{if(e.key=='Escape'&&!D.open){src='';pick=-1;mark()}}
+onresize=()=>{$('#wrap').style.zoom=Math.min(1,Math.max(.88,innerWidth/1200))};onresize();theme(['A','B','C'].includes(location.hash.slice(1))?location.hash.slice(1):'C')
+</script></html>

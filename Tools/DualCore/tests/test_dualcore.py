@@ -324,7 +324,7 @@ class Plan(Base):
 
 
 class Safety(Base):
-    def test_no_tools_no_keys_empty_folder(self):
+    def test_only_search_no_keys_empty_folder(self):
         keys = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GH_TOKEN", "MY_SECRET")
         os.environ.update({k: "x" for k in keys})
         try:
@@ -333,7 +333,7 @@ class Safety(Base):
             for k in keys:
                 del os.environ[k]
         gpt, claude = self.calls()
-        self.assertEqual(claude["args"][claude["args"].index("--tools") + 1], "")
+        self.assertEqual(claude["args"][claude["args"].index("--tools") + 1], "WebSearch")
         for x in ("--restricted", "--safe-mode", "--strict-mcp-config"):
             self.assertIn(x, claude["args"])
         if proc.WINDOWS:

@@ -19,7 +19,7 @@ from proc import WINDOWS, CallError
 
 BG, PANEL, FIELD, LINE = "#101114", "#17191d", "#1f2227", "#2c3037"
 TEXT, DIM, RED = "#e8e9ec", "#8d939e", "#e5484d"
-COLOR = {core.USER: "#e8e9ec", core.CHATGPT: "#4cc38a", core.CLAUDE: "#f0a35e", core.SYSTEM: "#8d939e"}
+COLOR = {core.USER: "#e8e9ec", core.CHATGPT: "#00f5c8", core.CLAUDE: "#ff7a1a", core.SYSTEM: "#8d939e"}
 FONT = "Segoe UI" if WINDOWS else "DejaVu Sans"
 HINT = {"Dyskusja": "Piszesz do obu. Odpowiadają na zmianę i widzą się nawzajem. Możesz się wtrącić w trakcie.",
         "Plan i praca": "Ustalają, kto co robi. Po zgodzie obu mogą zacząć pracę na GitHubie.",
@@ -83,6 +83,16 @@ class App(tk.Tk):
         for k, v in (("background", FIELD), ("foreground", TEXT), ("selectBackground", RED)):
             self.option_add("*TCombobox*Listbox." + k, v)
 
+    def _logo(self, parent):
+        here = Path(__file__).resolve().parent
+        try:
+            self.logo = tk.PhotoImage(master=self, file=str(here / "logo.png"))
+            ttk.Label(parent, image=self.logo).grid(pady=(2, 4))
+            if WINDOWS:
+                self.iconbitmap(default=str(here / "ikona.ico"))
+        except tk.TclError:                       # brak obrazka nie moze zatrzymac programu
+            ttk.Label(parent, text="DUALCORE", font=(FONT, 15, "bold")).grid(sticky="w")
+
     def _listbox(self, parent, **kw):
         return tk.Listbox(parent, bg=PANEL, fg=TEXT, selectbackground=LINE, selectforeground=TEXT, relief="flat", bd=0,
                           highlightthickness=0, activestyle="none", exportselection=False, font=(FONT, 10), **kw)
@@ -94,7 +104,7 @@ class App(tk.Tk):
         left = ttk.Frame(self, padding=12)
         left.grid(row=0, column=0, sticky="ns")
         left.rowconfigure(2, weight=1)
-        ttk.Label(left, text="DUALCORE", font=(FONT, 15, "bold")).grid(sticky="w")
+        self._logo(left)
         self.new_btn = ttk.Button(left, text="Nowa rozmowa", command=self.new_chat)
         self.new_btn.grid(sticky="ew", pady=(10, 8))
         self.chat_list = self._listbox(left, width=25)
@@ -691,6 +701,9 @@ class App(tk.Tk):
 
 
 def main():
+    if WINDOWS:                                   # wlasna ikona na pasku zadan zamiast ikony Pythona
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SonicSystems.DualCore")
     store = core.Store()
     lock = core.FileLock(store.root / "okno.lock")
     if not lock.acquire(3):

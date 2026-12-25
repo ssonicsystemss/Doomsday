@@ -21,7 +21,7 @@ SOURCE = "ssonicsystemss/Doomsday"
 FOLDER = "Tools/DualCore"
 MANIFEST = "version.json"
 KEY_FILE = "klucz-aktualizacji.json"
-NAME = re.compile(r"^([a-z_]+\.py|START_DUALCORE\.bat|README\.md|workflows\.json)$")
+NAME = re.compile(r"^([a-z_]+\.py|START_DUALCORE\.bat|README\.md|workflows\.json|logo\.png|ikona\.ico)$")
 
 
 def number(v):

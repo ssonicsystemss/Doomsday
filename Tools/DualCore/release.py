@@ -5,13 +5,13 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FILES = sorted(p.name for p in HERE.iterdir() if (p.suffix in (".py", ".bat", ".md") or p.name == "workflows.json") and p.name != "release.py")
+FILES = sorted(p.name for p in HERE.iterdir() if (p.suffix in (".py", ".bat", ".md") or p.name in ("workflows.json", "logo.png", "ikona.ico")) and p.name != "release.py")
 
 
 def content(name):
     """Bajty takie jak na GitHubie: git na Windows zamienia konce linii we wszystkim poza .bat."""
     data = (HERE / name).read_bytes()
-    return data if name.endswith(".bat") else data.replace(b"\r\n", b"\n")
+    return data if name.endswith((".bat", ".png", ".ico")) else data.replace(b"\r\n", b"\n")
 
 
 def digests():

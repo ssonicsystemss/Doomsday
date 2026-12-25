@@ -50,11 +50,13 @@ drugi agent sprawdza → GitHub uruchamia testy → najwyżej jedna poprawka →
 
 ## Bezpieczeństwo
 
-- Codex i Claude działają w **pudełku Windows** (AppContainer): to sam system nie wpuszcza ich do Twoich plików. Do tego nie mają żadnych narzędzi.
+- Codex i Claude działają w **pudełku Windows** (AppContainer): to sam system nie wpuszcza ich do Twoich plików. Do tego jedyne ich narzędzie to wyszukiwarka internetowa.
   Przy każdym starcie program sprawdza jedno i drugie. Bez zaliczenia agent jest zablokowany.
 - Każdy ma osobne pudełko i nie widzi drugiego. Codex, po Twojej zgodzie, widzi ze swojego zwykłego folderu `.codex` tylko plik logowania
   i numer instalacji (oraz same nazwy plików). Starych rozmów, baz i ustawień nie przeczyta.
-- Pudełko nie ogranicza adresów w internecie. Przed wysłaniem czegoś na zewnątrz chroni to, że modele nie mają narzędzi.
+- **Internet:** w rozmowie obaj mogą szukać w sieci. Szukanie działa na serwerach OpenAI i Anthropic, a w czacie widać, czego szukali.
+  Podczas pisania i sprawdzania kodu internet jest wyłączony. Treść zapytania trafia do wyszukiwarki, więc nie proś o szukanie prywatnych rzeczy.
+- Pudełko samo nie ogranicza adresów w internecie. Przed wysłaniem czegoś na zewnątrz chroni to, że modele mają tylko wyszukiwarkę.
 - Zwykły Codex i Claude Code poza DUALCORE działają jak dotąd.
 - Treść rozmowy i udostępnione pliki trafiają do OpenAI i Anthropic, jak przy zwykłym używaniu ich programów.
 - Historia zostaje na komputerze: `%LOCALAPPDATA%\DualCore`.

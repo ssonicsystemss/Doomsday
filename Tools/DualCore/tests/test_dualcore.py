@@ -236,10 +236,10 @@ class Plan(Base):
         s, chat = self.session(), self.chat(repo=True)
         ask = s._ask
 
-        def slow(who, prompt, stop):
+        def slow(who, prompt, stop, web=False):
             if len(self.calls()) == 2:                          # agent dostal prompt, wlasciciel pisze w tym czasie
                 s.interject(chat, "zmieniłem zdanie", lambda *a: None)
-            return ask(who, prompt, stop)
+            return ask(who, prompt, stop, web)
         s._ask = slow
         s.send(chat, "x", "Plan i praca")
         self.assertEqual(self.calls(self.gh), [])
@@ -382,6 +382,29 @@ class Safety(Base):
     def test_tool_use_is_rejected(self):
         self.assertEqual(self.who(self.run_mode("Claude", self.session(claude="claude_tools"))), [USER, SYSTEM])
         self.assertEqual(self.who(self.run_mode("ChatGPT", self.session(gpt="codex_tool"))), [USER, SYSTEM])
+        self.assertEqual(self.who(self.run_mode("ChatGPT", self.session(gpt="codex_shell"))), [USER, SYSTEM])
+
+    def test_search_is_visible_in_chat(self):
+        chat = self.run_mode("Dyskusja", self.session("codex_web", "claude_web"), rounds=1)
+        self.assertEqual(self.who(chat), [USER, SYSTEM, CHATGPT, SYSTEM, CLAUDE])
+        self.assertIn("juce 8", chat["messages"][1]["text"])
+        self.assertIn("juce 9", chat["messages"][3]["text"])
+        for c in self.calls():
+            self.assertIn("Masz wyszukiwarkę", c["prompt"])
+
+    def test_no_internet_while_working_on_code(self):
+        self.store.settings["auto"] = True
+        self.run_mode("Plan i praca")
+        work = [c for c in self.calls() if "nie masz internetu" in c["prompt"]]
+        self.assertGreaterEqual(len(work), 2)
+        for c in self.calls():
+            on = c not in work
+            if "--web-search" in c["args"]:
+                self.assertEqual(c["args"][c["args"].index("--web-search") + 1], "indexed" if on else "disabled")
+                self.assertEqual("code_mode_host" in c["args"], not on)
+                self.assertIn("shell_tool", c["args"])
+            else:
+                self.assertEqual(c["args"][c["args"].index("--tools") + 1], "WebSearch" if on else "")
         line = lambda i: json.dumps({"type": "item.completed", "item": i})
         for tool in ("exec", "exec_command", "wait"):
             with self.assertRaises(core.CallError):

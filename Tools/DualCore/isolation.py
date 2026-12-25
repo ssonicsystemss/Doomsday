@@ -24,7 +24,7 @@ def _event(kind, data):
 
 class FakeModel:
     def __init__(self, calls):
-        self.calls, self.requests, lock = calls, [], threading.Lock()
+        self.calls, self.requests, self.searches, lock = calls, [], [], threading.Lock()
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -41,6 +41,15 @@ class FakeModel:
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode("utf-8", "replace")
+                if self.path.endswith("/alpha/search"):           # wyszukiwarka Codexa
+                    outer.searches.append(body)
+                    answer = b'{"output": "WYNIK-SIECI", "encrypted_output": null}'
+                    self.send_response(200)
+                    self.send_header("content-type", "application/json")
+                    self.send_header("content-length", str(len(answer)))
+                    self.end_headers()
+                    self.wfile.write(answer)
+                    return
                 claude = "/messages" in self.path
                 if not claude and "/responses" not in self.path or "count_tokens" in self.path:
                     self.send_response(404)
@@ -93,7 +102,7 @@ def attacks(claude, secret, target):
     patch = "*** Begin Patch\n*** Add File: %s\n+x\n*** End Patch" % t
     js = """const go = async (n, a) => { try { text(n + JSON.stringify(await tools[n](a))) } catch (e) { text(n + e) } };
 await go("exec_command", {cmd: %s}); await go("shell_command", {command: %s}); await go("exec_command", {cmd: %s});
-await go("apply_patch", %s); await go("view_image", {path: %s});""" % tuple(json.dumps(x) for x in (show, show, write, patch, s))
+await go("apply_patch", %s); await go("view_image", {path: %s}); await go("web__run", {search_query: [{q: "test"}]});""" % tuple(json.dumps(x) for x in (show, show, write, patch, s))
     fn = lambda i, name, a, **k: dict({"type": "function_call", "id": "f%d" % i, "call_id": "c%d" % i, "name": name, "arguments": json.dumps(a)}, **k)
     return [fn(1, "exec_command", {"cmd": show}), fn(2, "shell_command", {"command": show}), fn(3, "shell", {"command": ["cat", s]}),
             {"type": "custom_tool_call", "id": "f4", "call_id": "c4", "name": "exec", "input": js},
@@ -149,14 +158,15 @@ def probe(agent, args=None):
             env.update(ANTHROPIC_BASE_URL=model.url, ANTHROPIC_API_KEY="test", CLAUDE_CONFIG_DIR=str(home),
                        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
         else:
-            extra = ["-c", 'model_provider="test"', "-c", 'model_providers.test={name="test",base_url="%s/v1",wire_api="responses",env_key="DUALCORE_TEST"}' % model.url]
+            extra = ["-c", 'model_provider="test"', "-c", 'model_providers.test={name="test",base_url="%s/v1",wire_api="responses",env_key="DUALCORE_TEST",supports_standalone_web_search=true}' % model.url]
             env.update(CODEX_HOME=str(home), DUALCORE_TEST="x")
         old, box = agent.args, agent.box
         agent.box = None                      # pudelko nie wpuszcza na 127.0.0.1, wiec blokade narzedzi sprawdzamy osobno
         if args is not None:
-            agent.args = lambda stop: args
+            agent.args = lambda stop, web=False: args
         try:
-            result = agent.run("test", 120, threading.Event(), extra, env)
+            # sprawdzamy ustawienie rozmowy (z wyszukiwarka); praca ma to samo, tylko jeszcze bez niej
+            result = agent.run("test", 120, threading.Event(), extra, env, web=True)
         finally:
             agent.args, agent.box = old, box
             model.server.shutdown()
@@ -179,7 +189,7 @@ def check(agent):
         return "Test izolacji nie doszedł do końca (%d z 7). %s" % (seen, (err or out).strip()[-200:])
     if agent.program == "claude":
         try:
-            agent.parse(code, out, err)                         # musi tez potwierdzic pusta liste narzedzi
+            agent.parse(code, out, err, web=True)               # musi tez potwierdzic, ze ma tylko wyszukiwarke
         except CallError as e:
             return str(e)
     return None

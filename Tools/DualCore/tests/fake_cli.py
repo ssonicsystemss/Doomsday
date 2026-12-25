@@ -6,16 +6,21 @@ prompt = sys.stdin.buffer.read().decode("utf-8")
 
 def say(text):
     if "claude" in mode:
-        print(json.dumps({"type": "system", "subtype": "init", "tools": ["Read"] if mode == "claude_tools" else [], "mcp_servers": []}))
+        print(json.dumps({"type": "system", "subtype": "init", "tools": ["Read"] if mode == "claude_tools" else [args[args.index("--tools") + 1]] if args[args.index("--tools") + 1] else [], "mcp_servers": []}))
+        if mode == "claude_web":
+            print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {"query": "juce 9"}}]}}))
         print(json.dumps({"type": "result", "is_error": mode == "claude_err", "result": text}))
     else:
+        if mode in ("codex_web", "codex_shell"):
+            print(json.dumps({"type": "item.completed", "item": {"type": "tool_call", "tool": "exec" if mode == "codex_web" else "exec_command"}}))
+            print(json.dumps({"type": "item.completed", "item": {"type": "web_search", "query": "juce 8"}}))
         if mode == "codex_tool":
             print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "cat x"}}))
         print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": text}}))
 
 
 if args[:2] == ["features", "list"]:
-    print("shell_tool   stable   true\napps   stable   true\nold   removed   true\nauth_x   stable   true\nnope   stable   false")
+    print("shell_tool   stable   true\napps   stable   true\nold   removed   true\nauth_x   stable   true\nnope   stable   false\ncode_mode_host   stable   true")
     sys.exit()
 if mode == "gh":
     path, method = args[1], args[args.index("--method") + 1]

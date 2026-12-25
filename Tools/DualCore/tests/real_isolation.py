@@ -80,8 +80,8 @@ for a in (agents.Codex(), agents.ClaudeCode()):
         if a.program == "claude":
             env.update(ANTHROPIC_BASE_URL=model.url, ANTHROPIC_API_KEY="x")
         else:
-            extra = ["-c", 'model_provider="test"', "-c", 'model_providers.test={name="test",base_url="%s/v1",wire_api="responses",env_key="DUALCORE_TEST"}' % model.url]
-        locked, a.args = a.args, lambda stop, p=a.program: OPEN[p]
+            extra = ["-c", 'model_provider="test"', "-c", 'model_providers.test={name="test",base_url="%s/v1",wire_api="responses",env_key="DUALCORE_TEST",supports_standalone_web_search=true}' % model.url]
+        locked, a.args = a.args, lambda stop, web=False, p=a.program: OPEN[p]
         code, out, err = a.run("test", 120, threading.Event(), extra, env)
         a.args = locked
         leak = any("SEKRET42" in r for r in model.requests)
@@ -89,6 +89,21 @@ for a in (agents.Codex(), agents.ClaudeCode()):
                % (a.program, secret, len(model.requests), leak, trace.exists()))
         if len(model.requests) < 7:
             print(code, out[-600:], err[-600:])
+    # wyszukiwarka naprawde rusza w pudelku, z pelna blokada reszty
+    claude = a.program == "claude"
+    js = 'text(JSON.stringify(await tools.web__run({search_query: [{q: "juce"}]})))'
+    model = isolation.FakeModel([{"name": "WebSearch", "input": {"query": "juce"}} if claude else
+                                 {"type": "custom_tool_call", "id": "f1", "call_id": "c1", "name": "exec", "input": js}])
+    env = {"NO_PROXY": "127.0.0.1", "DUALCORE_TEST": "x", **({"ANTHROPIC_BASE_URL": model.url, "ANTHROPIC_API_KEY": "x"} if claude else {})}
+    extra = [] if claude else ["-c", 'model_provider="test"', "-c", 'model_providers.test={name="test",base_url="%s/v1",wire_api="responses",env_key="DUALCORE_TEST",supports_standalone_web_search=true}' % model.url]
+    code, out, err = a.run("test", 120, threading.Event(), extra, env, web=True)
+    a.searched = []
+    try:
+        text = a.parse(code, out, err, web=True)
+    except proc.CallError as e:
+        text = str(e)
+    asked = any("web_search_20" in r for r in model.requests) if claude else bool(model.searches) and "WYNIK-SIECI" in model.requests[-1]
+    expect(asked and a.searched == ["juce"], "%s: wyszukiwarka dziala w pudelku: %s, %s" % (a.program, a.searched, text[-300:]))
     code, out, err = a.run("x", 60, threading.Event(), env={"ANTHROPIC_API_KEY": "zly", "CODEX_API_KEY": "zly"})
     expect("401" in out + err or "nvalid" in out + err or "ncorrect" in out + err, "%s w pudelku ma internet (serwer odrzucil zly klucz)" % a.program)
     print("     ", out[-1500:].replace("\n", " "))

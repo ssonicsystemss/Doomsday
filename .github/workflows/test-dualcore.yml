@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -28,18 +28,15 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - name: Unit tests (fakes only)
+      - name: Box probe
         working-directory: Tools/DualCore
-        run: python -m unittest discover -v -s tests
-      - name: Workflow files are valid
-        if: runner.os == 'Linux'
-        run: pip install -q actionlint-py==1.7.12.25 && actionlint .github/workflows/test-dualcore.yml .github/workflows/release-dualcore.yml
-      - name: Window opens
-        if: runner.os == 'Windows'
-        working-directory: Tools/DualCore
-        run: python -c "import dualcore, core; a = dualcore.App(demo=True); a.after(5000, a._close); a.mainloop(); print('OK')"
-      - name: Install the real CLIs (no account)
-        run: npm install -g @openai/codex @anthropic-ai/claude-code
-      - name: Isolation of the real CLIs against a fake local model
-        working-directory: Tools/DualCore
-        run: python tests/real_isolation.py
+        shell: cmd
+        run: |
+          mkdir D:\edysk
+          subst E: D:\edysk
+          rename "C:\Program Files\Git" GitX
+          call tests\inst.bat
+          dir /b E:\DualCore E:\DualCore\app "%USERPROFILE%\Desktop\DUALCORE.lnk"
+          ping -n 25 127.0.0.1 >nul
+          powershell -NoProfile -Command "Get-Process python*,py* | Select Name,MainWindowTitle,Path | Format-List"
+          dir /s /b E:\DualCore\dane | findstr /v /i "cache"

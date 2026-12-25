@@ -29,7 +29,9 @@ for a in (agents.Codex(), agents.ClaudeCode()):
     root = Path(tempfile.mkdtemp(dir=str(Path.home())))
     a.box, other = container.Box(root, a.program), container.Box(root, "claude" if a.program == "codex" else "codex")
     codex = a.box.codex
-    for old in ("sessions/stara.txt", "archived_sessions/a.txt", "memories/m.txt", "log/codex.log", "state_9.sqlite", "history.jsonl", "config.toml", "przyszly.json"):
+    for old in ("sessions/stara.txt", "archived_sessions/a.txt", "memories/m.txt", "log/codex.log", "state_9.sqlite", "history.jsonl", "config.toml", "przyszly.json",
+                "AGENTS.md", "skills/moj/SKILL.md", "skills/.system/x/SKILL.md", "plugins/cache/p.json", "rules/default.rules", "cache/c.json", ".tmp/t.txt",
+                "sqlite/state.db", "thread-writer-locks/l.lock", ".sandbox/setup.json", "vendor_imports/v.json", "models_cache.json", "version.json"):
         (codex / old).parent.mkdir(parents=True, exist_ok=True)
         (codex / old).write_text("# STARE DANE")
     (codex / "auth.json").write_text('{"tokens": {"access_token": "sk-test"}}')
@@ -46,6 +48,8 @@ for a in (agents.Codex(), agents.ClaudeCode()):
     (deep / "y.txt").write_text("y")
     deep_acl = container._sddl(deep / "y.txt")
     want = "ok" if a.program == "codex" else "niezalogowany"
+    if a.program == "codex":
+        a._features = None                                   # jak przy prawdziwym starcie: nic w pamieci z wczesniejszych testow
     for i in (1, 2, 3):                                      # kolejne starty korzystaja z plikow po poprzednich
         state, text = a.diagnose()
         expect(state == want, "%s w pudelku, start %d: %s %s" % (a.program, i, state, text))

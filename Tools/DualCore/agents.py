@@ -143,10 +143,13 @@ class Codex(Agent):
         """Wylaczamy KAZDA wlaczona funkcje zgloszona przez zainstalowana wersje (poza logowaniem i transportem)."""
         mark = self.fingerprint()
         if self._features is None or self._features[0] != mark:
-            code, out, err = run_process(self.base() + ["features", "list"], "", None, 60, stop, box=self.box)
+            # `features list` czyta config.toml, a pudelko go nie widzi. Dostaje wiec pusty folder zamiast ~/.codex.
+            # To tylko wypisanie nazw: bez modelu, konta i danych uzytkownika.
+            with tempfile.TemporaryDirectory(prefix="dualcore-", ignore_cleanup_errors=True) as empty:
+                code, out, err = run_process(self.base() + ["features", "list"], "", empty, 60, stop, {"CODEX_HOME": empty})
             on = [l.split()[0] for l in out.splitlines() if re.match(r"^\w+\s.*\btrue\s*$", l) and "removed" not in l]
             if code != 0 or not on:
-                raise CallError("Codex nie podał listy funkcji do wyłączenia. Zaktualizuj: " + self.install)
+                raise CallError("Codex nie podał listy funkcji do wyłączenia. " + (err or out).strip()[-200:])
             self._features = (mark, [f for f in on if not self.KEEP.search(f)])
         return self._features[1]
 

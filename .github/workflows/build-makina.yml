@@ -29,9 +29,9 @@ jobs:
           cmake --build build --config Release --target RenderTest --parallel
           & build/RenderTest_artefacts/Release/RenderTest.exe test-out | Out-Host
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Remove build leftovers (.lib / .exp)
+      - name: Remove build leftovers (.lib / .exp / .pdb)
         shell: pwsh
-        run: Get-ChildItem build/Makina_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp | Remove-Item
+        run: Get-ChildItem build/Makina_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp,*.pdb | Remove-Item
       - name: Upload VST3
         uses: actions/upload-artifact@v5
         with:

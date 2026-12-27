@@ -3,16 +3,17 @@ up4date (dawniej "4GE Updater")
 Program w tle: ikonka "u4" przy zegarze. Co 10 minut sprawdza GitHuba i sam podmienia na najnowsze testowe buildy:
   C:\Program Files\Common Files\VST3\4GE.vst3
   C:\Program Files\Common Files\VST3\4TUNE.vst3
+  C:\Program Files\Common Files\VST3\MAKINA.vst3
   Opcjonalnie: C:\Program Files\Common Files\VST3\4GE BETA.vst3 (nowy silnik LANES, osobny plugin).
 Bez wyskakujacych okienek.
 
 INSTALACJA (raz): rozpakuj caly folder, dwuklik "Zainstaluj_up4date.bat", zgoda administratora.
   (Usuwa stary "4GE Updater" - up4date go zastepuje i przejmuje jego ustawienia.)
 
-- Klik w ikonke przy zegarze = okno: status 4GE i 4TUNE, zainstalowane buildy, co nowego, CHECK NOW, UPDATE NOW, AUTO ON / OFF.
+- Klik w ikonke przy zegarze = okno: status 4GE, 4TUNE i MAKINA, zainstalowane buildy, co nowego, CHECK NOW, UPDATE NOW, AUTO ON / OFF.
 - BETA jest domyslnie OFF i nie aktualizuje sie bez zgody. Kliknij BETA: ON, zamknij FL i wybierz UPDATE NOW (lub zostaw AUTO ON).
   BETA: OFF wstrzymuje kolejne aktualizacje beta, ale zostawia zainstalowana wtyczke i projekty.
-  Beta nie podmienia 4GE ani 4TUNE. Po pierwszej instalacji przeskanuj VST3 w FL Studio.
+  Beta nie podmienia 4GE, 4TUNE ani MAKINA. Po pierwszej instalacji przeskanuj VST3 w FL Studio.
   Zachowaj kopie projektow beta; przed finalnym przelaczeniem kanal beta bedzie wycofany, zeby uniknac dwoch kopii tego samego ID.
 - Prawy klik na ikonce: Open / Check now / Quit.
 - FL Studio otwarte = nowe buildy czekaja; podmienia je sam, gdy zamkniesz FL.

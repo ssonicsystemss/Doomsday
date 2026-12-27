@@ -1,5 +1,5 @@
 // =====================================================================
-//  up4date (was "4GE UPDATER"; renamed by the owner 2026-12-04; also keeps 4TUNE and the optional 4GE BETA up to date) (owner 2026-11-24: "a program in the background with the 4GE look and the sonicsystems logo",
+//  up4date (was "4GE UPDATER"; renamed by the owner 2026-12-04; also keeps 4TUNE, MAKINA and the optional 4GE BETA up to date) (owner 2026-11-24: "a program in the background with the 4GE look and the sonicsystems logo",
 //  "the box every 10 minutes annoys me"). A tray app:
 //   - every 10 minutes asks GitHub for the release "4ge-latest" (the CI build of every push to main);
 //   - a new build + AUTO on + FL Studio closed -> downloads the zip, unpacks it, swaps
@@ -14,6 +14,7 @@
 //  Started at logon by a scheduled task with the highest rights (Zainstaluj_up4date.bat), --background = tray only.
 // =====================================================================
 #include <juce_gui_extra/juce_gui_extra.h>
+#include <map>
 #include <string_view>
 #include "BinaryData.h"
 #include "DoomsdayBrand.h"
@@ -34,11 +35,12 @@ namespace upd
     static constexpr Product products[] {
         { "4GE",   "4ge-latest",   "4GE-VST3-Windows.zip",   "4GE.vst3",   "" },          // (4GE keeps the old keys: installed / installedDate / installedMsg)
         { "4TUNE", "4tune-latest", "4TUNE-VST3-Windows.zip", "4TUNE.vst3", "tune_" },
-        { "4GE BETA", "4ge-beta", "4GE-BETA-VST3-Windows.zip", "4GE BETA.vst3", "beta_", true } };
+        { "4GE BETA", "4ge-beta", "4GE-BETA-VST3-Windows.zip", "4GE BETA.vst3", "beta_", true },
+        { "MAKINA", "makina-latest", "MAKINA-VST3-Windows.zip", "MAKINA.vst3", "makina_" } };        // (owner 2026-12-27; new products go at the end)
     static constexpr int numProducts = (int) std::size (products);
     static constexpr int betaIndex = 2;
     static constexpr bool updateEnabled (const Product& p, bool betaRequested) { return ! p.optIn || betaRequested; }
-    static_assert (updateEnabled (products[0], false) && updateEnabled (products[1], false));
+    static_assert (updateEnabled (products[0], false) && updateEnabled (products[1], false) && updateEnabled (products[3], false));
     static_assert (! updateEnabled (products[betaIndex], false) && updateEnabled (products[betaIndex], true));
     static_assert (std::string_view (products[betaIndex].vst3) != products[0].vst3);
     static_assert (std::string_view (products[betaIndex].tag) != products[0].tag);
@@ -145,8 +147,16 @@ namespace upd
         if (c >= 0) { const String s = body.substring (c + 7, c + 47); if (s.containsOnly ("0123456789abcdef") && s.length() == 40) r.sha = s; }
         if (r.id.isEmpty()) r.id = r.sha.isNotEmpty() ? r.sha : r.date;
         if (r.sha.isNotEmpty())
-            if (auto cin = open (String ("https://api.github.com/repos/") + repo + "/commits/" + r.sha))
+        {
+            // one question per commit: GitHub allows 60 anonymous API calls an hour (4 products x 6 checks). Only the update thread comes here.
+            static std::map<String, String> known;
+            if (const auto it = known.find (r.sha); it != known.end()) r.msg = it->second;
+            else if (auto cin = open (String ("https://api.github.com/repos/") + repo + "/commits/" + r.sha))
+            {
                 r.msg = JSON::parse (cin->readEntireStreamAsString())["commit"]["message"].toString().upToFirstOccurrenceOf ("\n", false, false);
+                if (r.msg.isNotEmpty()) known[r.sha] = r.msg;
+            }
+        }
         const Time t = Time::fromISO8601 (r.date);
         if (t.toMilliseconds() > 0) r.date = t.formatted ("%Y-%m-%d %H:%M");
         r.ok = true;
@@ -309,7 +319,7 @@ namespace upd
                 { g.setColour (c); g.drawText (t, (int) x, 10, 80, 32, Justification::left); x += GlyphArrangement::getStringWidth (f, t); }
             }
             g.setColour (col::dim); g.setFont (barlow (13.f, false));
-            g.drawText ("4GE + 4TUNE updates, with optional side-by-side 4GE BETA", 104, 38, 500, 16, Justification::left);
+            g.drawText ("4GE, 4TUNE and MAKINA updates, with optional side-by-side 4GE BETA", 104, 38, 500, 16, Justification::left);
             auto card = [&] (float top, float h)
             {
                 const auto r = juce::Rectangle<float> (18.f, top, (float) getWidth() - 36.f, h);
@@ -323,16 +333,17 @@ namespace upd
                 g.setColour (c); g.setFont (barlow (h, false)); g.drawFittedText (v, 150, y, getWidth() - 182, 20, Justification::left, 1, 0.8f);
                 y += 24;
             };
-            // one panel per plugin: its name (the 4 in red), its own status, installed / on GitHub
+            // one panel per plugin: its name (a leading 4 in red), its own status, installed / on GitHub
             for (int k = 0; k < numProducts; ++k)
             {
                 const float top = (float) (cardTop + k * (cardH + cardGap));
                 card (top, (float) cardH);
                 const String n (products[k].name);
                 const auto f = barlow (22.f, true); g.setFont (f);
-                g.setColour (col::red); g.drawText ("4", 32, (int) top + 8, 20, 26, Justification::left);
-                const float w4 = GlyphArrangement::getStringWidth (f, "4");
-                g.setColour (col::silver); g.drawText (n.substring (1), 32 + (int) w4, (int) top + 8, 100, 26, Justification::left);
+                const String four = n.startsWithChar ('4') ? "4" : "";
+                g.setColour (col::red); g.drawText (four, 32, (int) top + 8, 20, 26, Justification::left);
+                const float w4 = GlyphArrangement::getStringWidth (f, four);
+                g.setColour (col::silver); g.drawText (n.substring (four.length()), 32 + (int) w4, (int) top + 8, 100, 26, Justification::left);
                 g.setColour (stateColour[k]); g.setFont (barlow (16.f, false)); g.drawFittedText (state[k], 150, (int) top + 10, getWidth() - 182 - (products[k].optIn ? 116 : 0), 22, Justification::left, 1, 0.8f);
                 y = (int) top + 40;
                 row ("INSTALLED", installed[k].isEmpty() ? String ("-") : installed[k], col::silver);
@@ -554,7 +565,7 @@ namespace upd
     {
     public:
         const String getApplicationName() override { return "up4date"; }
-        const String getApplicationVersion() override { return "2.1.0"; }
+        const String getApplicationVersion() override { return "2.2.0"; }
         bool moreThanOneInstanceAllowed() override { return false; }
         void initialise (const String& cmd) override
         {
@@ -564,6 +575,7 @@ namespace upd
                 p.installed[0] = "2026-12-03 18:43  -  4GE: faster instance / editor open and close"; p.latest[0] = "2026-12-03 18:43"; p.latestMsg[0] = "4GE: faster instance / editor open and close";
                 p.installed[1] = "2026-12-03 18:42  -  4GE: faster instance / editor open and close"; p.latest[1] = "2026-12-03 18:42"; p.latestMsg[1] = "4GE: faster instance / editor open and close";
                 p.state[betaIndex] = "off - enable to install"; p.installed[betaIndex] = "not installed";
+                p.state[3] = "up to date"; p.stateColour[3] = col::green; p.installed[3] = p.latest[3] = "2026-12-27 22:10";
                 p.lastCheck = "20:01:12"; p.setAuto (true); p.setBeta (false);
                 auto img = p.createComponentSnapshot (p.getLocalBounds(), true, 2.f);
                 FileOutputStream os (File (cmd.fromFirstOccurrenceOf ("--snapshot", false, false).trim().unquoted()));

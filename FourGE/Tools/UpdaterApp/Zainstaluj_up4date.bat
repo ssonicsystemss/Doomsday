@@ -1,6 +1,6 @@
 @echo off
 rem ==== up4date - instalacja (dwuklik, raz). Prosi raz o prawa administratora. ====
-rem Program siedzi w zasobniku (ikonka "u4" przy zegarze), co 10 minut sam sprawdza i podmienia 4GE i 4TUNE - bez wyskakujacych okienek.
+rem Program siedzi w zasobniku (ikonka "u4" przy zegarze), co 10 minut sam sprawdza i podmienia 4GE, 4TUNE i MAKINA - bez wyskakujacych okienek.
 rem Sam tez sie aktualizuje. Usuwa stary "4GE Updater" (zastepuje go).
 setlocal
 net session >nul 2>&1

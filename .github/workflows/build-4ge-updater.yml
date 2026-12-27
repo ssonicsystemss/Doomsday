@@ -1,4 +1,4 @@
-name: Build up4date (4GE / 4TUNE updater)
+name: Build up4date (4GE / 4TUNE / MAKINA updater)
 
 on:
   push:

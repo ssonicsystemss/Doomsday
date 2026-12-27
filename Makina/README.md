@@ -7,6 +7,8 @@ Syntezator do Mákiny (VST3, FL Studio, Windows). Dźwięk i presety są gotowe 
 2. Skopiuj folder `MAKINA.vst3` do `C:\Program Files\Common Files\VST3`.
 3. W FL Studio: Options → Manage plugins → Find installed plugins, potem dodaj MAKINA jako instrument.
 
+**up4date:** jeśli masz program up4date, sam instaluje i podmienia MAKINA (gdy FL Studio jest zamknięte). Wtedy kroki 1 i 2 pomijasz.
+
 ## Co jest w środku
 - 64 presety: pitos, leady, hoovery, bas, pianina i organy, acid i efekty. Lista po lewej, klik wczytuje.
 - **THROW** – „rzut” wysokości na początku nuty, serce pito. START = z jak wysoka, TIME albo 1/64–1/8 = jak długo.

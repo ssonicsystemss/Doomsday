@@ -4,7 +4,7 @@
 #  Built by .github/workflows/build-4ge-updater.yml; JUCE 8.0.10 like the plugins.
 # =====================================================================
 cmake_minimum_required(VERSION 3.22)
-project(FourGEUpdater VERSION 2.0.0)
+project(FourGEUpdater VERSION 2.1.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -17,7 +17,7 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-juce_add_gui_app(FourGEUpdater PRODUCT_NAME "up4date" COMPANY_NAME "sonicsystems" VERSION 2.0.0
+juce_add_gui_app(FourGEUpdater PRODUCT_NAME "up4date" COMPANY_NAME "sonicsystems" VERSION 2.1.0
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/up4date_icon.png")   # "u4d": white letters, a red 4 (owner 2026-12-04) - the exe, the shortcut, the window
 juce_add_binary_data(FourGEUpdaterData SOURCES
     ${SHARED}/Resources/Fonts/BarlowSemiCondensed-Medium.ttf

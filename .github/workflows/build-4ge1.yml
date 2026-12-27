@@ -1,4 +1,4 @@
-name: Build 4GE v1 (rebuild, test only)
+name: Build 4GE v1 (LANES / beta)
 
 on:
   push:
@@ -7,6 +7,14 @@ on:
       - 'Shared/**'
       - '.github/workflows/build-4ge1.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the dedicated integration branch may publish the beta release.
+concurrency:
+  group: 4ge1-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   windows:
@@ -17,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Configure
-        run: cmake -B build -A x64 -DPROPHECY_BUILD_TESTS=ON
+        run: cmake -B build -A x64 -DPROPHECY_BUILD_TESTS=ON "-DFOURGE1_BETA=${{ github.ref == 'refs/heads/codex/4ge1-beta' && 'ON' || 'OFF' }}"
       - name: Build regression tests
         run: cmake --build build --config Release --target RenderTest --parallel
       - name: Run stability checks
@@ -46,8 +54,46 @@ jobs:
           $ErrorActionPreference = 'Continue'
           Get-ChildItem build/FourGE1_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp,*.pdb -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
           exit 0
-      - name: Upload VST3 (not published to up4date until the switchover)
+      - name: Upload VST3
         uses: actions/upload-artifact@v5
         with:
           name: 4GE-v1-VST3-Windows
           path: FourGE1/build/FourGE1_artefacts/Release/VST3/
+          if-no-files-found: error
+
+  publish-beta:
+    if: github.ref == 'refs/heads/codex/4ge1-beta'
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: 4GE-v1-VST3-Windows
+          path: beta
+      - name: Validate and package the side-by-side beta
+        shell: pwsh
+        run: |
+          $bundle = 'beta/4GE BETA.vst3'
+          if (-not (Test-Path -LiteralPath "$bundle/Contents/x86_64-win/4GE BETA.vst3" -PathType Leaf)) {
+            throw "Expected a Windows 4GE BETA bundle, refusing to publish"
+          }
+          if (Test-Path -LiteralPath 'beta/4GE.vst3') { throw "Stable 4GE must never be in the beta package" }
+          Compress-Archive -LiteralPath $bundle -DestinationPath '4GE-BETA-VST3-Windows.zip' -Force
+      - name: Publish only to 4ge-beta
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $notes = "4GE BETA (LANES), commit ${{ github.sha }}. Installs beside 4GE; opt in via up4date. Experimental: keep backups of your projects."
+          gh release view 4ge-beta *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create 4ge-beta --title "4GE BETA (LANES)" --notes "$notes" --prerelease --latest=false --target "${{ github.sha }}"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          gh release upload 4ge-beta '4GE-BETA-VST3-Windows.zip' --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh release edit 4ge-beta --notes "$notes" --prerelease --latest=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }

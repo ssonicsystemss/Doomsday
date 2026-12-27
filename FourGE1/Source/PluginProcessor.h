@@ -27,7 +27,14 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "4GE"; }
+    const juce::String getName() const override
+    {
+       #ifdef JucePlugin_Name
+        return JucePlugin_Name; // follows the VST3 product name (4GE or 4GE BETA)
+       #else
+        return "4GE"; // offline RenderTest has no plugin wrapper definitions
+       #endif
+    }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 2.0; }

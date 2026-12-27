@@ -1,0 +1,51 @@
+name: Build MAKINA VST3
+
+on:
+  push:
+    paths:
+      - 'Makina/**'
+      - 'Shared/**'
+      - '.github/workflows/build-makina.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: Makina
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure
+        run: cmake -B build -A x64 -DPROPHECY_BUILD_TESTS=ON
+      - name: Build VST3
+        run: cmake --build build --config Release --target Makina_VST3 --parallel
+      - name: Test the plugin on Windows
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target RenderTest --parallel
+          & build/RenderTest_artefacts/Release/RenderTest.exe test-out | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Remove build leftovers (.lib / .exp)
+        shell: pwsh
+        run: Get-ChildItem build/Makina_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp | Remove-Item
+      - name: Upload VST3
+        uses: actions/upload-artifact@v5
+        with:
+          name: MAKINA-VST3-Windows
+          path: Makina/build/Makina_artefacts/Release/VST3/
+      - name: Publish to Releases (a plain download button)
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Compress-Archive -Path build/Makina_artefacts/Release/VST3/* -DestinationPath MAKINA-VST3-Windows.zip -Force
+          gh release view makina-latest *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create makina-latest --title "MAKINA (latest test build)" --notes "Latest Windows VST3 test build." --prerelease --target ${{ github.sha }} }
+          gh release upload makina-latest MAKINA-VST3-Windows.zip --clobber
+          gh release edit makina-latest --notes "Latest Windows VST3 test build: $(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC, commit ${{ github.sha }}. Unzip, copy the .vst3 folder to C:\Program Files\Common Files\VST3."

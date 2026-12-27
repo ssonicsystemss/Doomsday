@@ -21,6 +21,8 @@ on:
       - '.github/workflows/build-4ge1.yml'
       - 'FourTune/**'
       - '.github/workflows/build-4tune.yml'
+      - 'Makina/**'
+      - '.github/workflows/build-makina.yml'
       - '.github/workflows/build-4ge.yml'
       - 'Re4GE/**'
       - '.github/workflows/build-re4ge.yml'

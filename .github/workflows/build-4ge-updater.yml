@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -18,7 +18,9 @@ jobs:
       run:
         working-directory: FourGE/Tools/UpdaterApp
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Configure
         run: cmake -B build -A x64 "-DUPDATER_BUILD=${{ github.sha }}"
       - name: Build
@@ -31,28 +33,59 @@ jobs:
           Copy-Item Zainstaluj_up4date.bat, Odinstaluj_up4date.bat, CZYTAJ.txt "pkg/up4date/"
           Compress-Archive -Path "pkg/up4date" -DestinationPath up4date-Windows.zip -Force
       - name: Upload artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: up4date-Windows
           path: FourGE/Tools/UpdaterApp/pkg/
+      - name: Prepare release compatibility assets
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Content -Path up4date-version.txt -Value $env:GITHUB_SHA -NoNewline
+          # Keep the older 4GE Updater client compatible with the new up4date binary.
+          New-Item -ItemType Directory -Force "legacy/4GE Updater" | Out-Null
+          Copy-Item "build/FourGEUpdater_artefacts/Release/up4date.exe" "legacy/4GE Updater/4GE Updater.exe"
+          Compress-Archive -Path "legacy/4GE Updater" -DestinationPath 4GE-Updater-Windows.zip -Force
+          Set-Content -Path 4GE-Updater-version.txt -Value $env:GITHUB_SHA -NoNewline
+      - name: Upload release assets
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: up4date-release-assets
+          path: |
+            FourGE/Tools/UpdaterApp/up4date-Windows.zip
+            FourGE/Tools/UpdaterApp/up4date-version.txt
+            FourGE/Tools/UpdaterApp/4GE-Updater-Windows.zip
+            FourGE/Tools/UpdaterApp/4GE-Updater-version.txt
+          if-no-files-found: error
+
+  # Separate fresh runner: no checkout, no build, no execution of downloaded assets.
+  publish:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release assets from this run
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: up4date-release-assets
+          path: release-assets
       - name: Publish next to 4GE (Releases 4ge-latest)
-        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $ErrorActionPreference = 'Continue'
-          gh release upload 4ge-latest up4date-Windows.zip --clobber
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          # the version file goes up AFTER the zip: an installed updater only replaces itself when both match this build
-          Set-Content -Path up4date-version.txt -Value "${{ github.sha }}" -NoNewline
-          gh release upload 4ge-latest up4date-version.txt --clobber
-          # the OLD "4GE Updater" 1.1 still looks for 4GE-Updater-Windows.zip with "4GE Updater.exe" inside: give it up4date under its old
-          # name, so it replaces itself with up4date (which then keeps 4GE + 4TUNE and updates itself as up4date from now on)
-          New-Item -ItemType Directory -Force "legacy/4GE Updater" | Out-Null
-          Copy-Item "build/FourGEUpdater_artefacts/Release/up4date.exe" "legacy/4GE Updater/4GE Updater.exe"
-          Compress-Archive -Path "legacy/4GE Updater" -DestinationPath 4GE-Updater-Windows.zip -Force
-          gh release upload 4ge-latest 4GE-Updater-Windows.zip --clobber
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Set-Content -Path 4GE-Updater-version.txt -Value "${{ github.sha }}" -NoNewline
-          gh release upload 4ge-latest 4GE-Updater-version.txt --clobber
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          # Upload version markers only after their matching ZIP, as in the original updater.
+          $assets = @('up4date-Windows.zip', 'up4date-version.txt', '4GE-Updater-Windows.zip', '4GE-Updater-version.txt')
+          foreach ($asset in $assets) {
+            if (-not (Test-Path -LiteralPath "release-assets/$asset" -PathType Leaf)) { throw "Missing release asset: $asset" }
+          }
+          foreach ($asset in $assets) {
+            gh release upload 4ge-latest "release-assets/$asset" --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }

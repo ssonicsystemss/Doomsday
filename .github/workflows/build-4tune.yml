@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -18,7 +18,9 @@ jobs:
       run:
         working-directory: FourTune
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Configure
         run: cmake -B build -A x64
       - name: Build VST3
@@ -27,19 +29,49 @@ jobs:
         shell: pwsh
         run: Get-ChildItem build/FourTune_artefacts/Release/VST3 -Recurse -Include *.lib,*.exp | Remove-Item
       - name: Upload VST3
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: 4TUNE-VST3-Windows
           path: FourTune/build/FourTune_artefacts/Release/VST3/
+      - name: Package release ZIP
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        run: Compress-Archive -Path build/FourTune_artefacts/Release/VST3/* -DestinationPath 4TUNE-VST3-Windows.zip -Force
+      - name: Upload release ZIP
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: 4TUNE-release-assets
+          path: FourTune/4TUNE-VST3-Windows.zip
+          if-no-files-found: error
+
+  # Separate fresh runner: no checkout, no build, no execution of downloaded assets.
+  publish:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release ZIP from this run
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: 4TUNE-release-assets
+          path: release-assets
       - name: Publish to Releases (a plain download button)
-        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $ErrorActionPreference = 'Continue'
-          Compress-Archive -Path build/FourTune_artefacts/Release/VST3/* -DestinationPath 4TUNE-VST3-Windows.zip -Force
-          gh release view 4tune-latest *> $null
-          if ($LASTEXITCODE -ne 0) { gh release create 4tune-latest --title "4TUNE (latest test build)" --notes "Latest Windows VST3 test build." --prerelease --target ${{ github.sha }} }
-          gh release upload 4tune-latest 4TUNE-VST3-Windows.zip --clobber
-          gh release edit 4tune-latest --notes "Latest Windows VST3 test build: $(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC, commit ${{ github.sha }}. Unzip, copy the .vst3 folder to C:\Program Files\Common Files\VST3."
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if (-not (Test-Path -LiteralPath 'release-assets/4TUNE-VST3-Windows.zip' -PathType Leaf)) { throw 'Release ZIP missing' }
+          gh release view 4tune-latest --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create 4tune-latest --repo $env:GITHUB_REPOSITORY --title "4TUNE (latest test build)" --notes "Latest Windows VST3 test build." --prerelease --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          gh release upload 4tune-latest 'release-assets/4TUNE-VST3-Windows.zip' --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh release edit 4tune-latest --repo $env:GITHUB_REPOSITORY --notes "Latest Windows VST3 test build: $(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC, commit $env:GITHUB_SHA. Unzip, copy the .vst3 folder to C:\Program Files\Common Files\VST3."
+          if ($LASTEXITCODE -ne 0) { exit 1 }

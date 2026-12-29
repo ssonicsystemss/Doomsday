@@ -96,9 +96,13 @@ public:
     // LANE PRESETS (stage 4 part 2): insert one lane / load a factory kick - one undo step each
     int laneInsertPreset (const juce::ValueTree& t)
     {
+        // Decode first: a broken embedded sample must not leave a partially inserted lane.
+        const auto embedded = t.getChildWithName ("S");
+        auto sample = embedded.isValid() ? g4::samples::decodeSample (embedded) : nullptr;
+        if (embedded.isValid() && sample == nullptr) return -1;
         step ("Add lane preset");
         const int k = g4::lanepresets::insert (apvts, t, &undo);
-        if (k >= 0) samples.clear (k);
+        if (k >= 0) samples.set (k, std::move (sample));
         return k;
     }
     // a sample file -> the lane (decoded in the background; the lane's SOURCE becomes SAMPLE when it is in)
@@ -131,6 +135,8 @@ private:
     g4::dsp::Engine engine;
     g4::dsp::mod::Runner runner;
     float morphT = 0.f; bool morphInit = false;          // the smoothed MORPH position (per block, ~20 ms)
+    // Only the most recent (monophonic) hit may release the engine and its CONTROL lanes.
+    int activeMidiNote = -1, activeMidiChannel = 0, activeEngineNote = -1;
     void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override
     {
         if (t.hasType (g4::mods::tLfo) || t.hasType (g4::mods::tMods) || t.hasType (g4::macros::tMacros) || t.hasType (g4::macros::tMacro) || t.hasType (g4::macros::tAssign) || t.hasType (g4::controls::tCtrls)) rebuildMods();

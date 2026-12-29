@@ -36,7 +36,7 @@ Canvas::Canvas (G4Processor& p)
     {
         chooser = std::make_unique<FileChooser> ("Save lane preset", lanepresets::folder().getChildFile (view.name (slot) + lanepresets::ext()), "*" + lanepresets::ext());
         chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
-                              [this, slot] (const FileChooser& fc) { if (fc.getResult() != File()) lanepresets::save (lanepresets::capture (proc.apvts, slot), fc.getResult()); });
+                              [this, slot] (const FileChooser& fc) { if (fc.getResult() != File()) lanepresets::save (lanepresets::capture (proc.apvts, slot, proc.samples.get (slot)), fc.getResult()); });
     };
     structureChanged();
     if (! view.rows.empty()) view.select (view.rows.front());
@@ -80,16 +80,17 @@ void Canvas::timerCallback()
     String s2; for (int k : ordered) s2 << k << ':' << patch::name (proc.apvts, k) << ':' << (int64) patch::colour (proc.apvts, k) << ';';
     if (s2 != sig) structureChanged();
     if (lastFrame.size() != (size_t) P::count || std::memcmp (lastFrame.data(), f.v.data(), sizeof (float) * (size_t) P::count) != 0
-        || smpChanges != proc.samples.changes() || modVersion != proc.mods.version.load() || morphVersion != proc.morphBank.version.load())
+        || smpChanges != proc.samples.changes() || modVersion != proc.mods.version.load() || curveVersion != proc.curves.version.load() || morphVersion != proc.morphBank.version.load())
     {
         morphVersion = proc.morphBank.version.load();
         lastFrame.assign (f.v.begin(), f.v.end());
         smpChanges = proc.samples.changes();
         modVersion = proc.mods.version.load();
+        curveVersion = proc.curves.version.load();
         view.frame = f;
         Frame pf = f;                                                                              // (MORPH on: the preview plays the blend too)
         if (f.on (P::vsMorphOn)) if (auto mb = proc.morphBank.shared()) mb->apply (f.idx (P::vsMorphA), f.idx (P::vsMorphB), f[P::vsMorph], pf);
-        proc.previewer.request (pf, 26, proc.samples.all(), proc.mods.shared());                 // D1 - the owner's kick note (2026-12-04)
+        proc.previewer.request (pf, 26, proc.samples.all(), proc.mods.shared(), proc.curves.shared());                 // D1 - the owner's kick note (2026-12-04)
         if (dock.layoutSig() != dockSig) { dockSig = dock.layoutSig(); dock.rebind(); }
         scope.repaint(); lanes.repaint(); dock.refreshGraph(); dock.repaint(); procPanel.repaint();
     }

@@ -7,6 +7,7 @@
 //  Message thread only (never the audio thread). No DSP, no GUI.
 // =====================================================================
 #include "DistState.h"
+#include "SampleBank.h"
 
 namespace g4::lanepresets
 {
@@ -27,7 +28,7 @@ namespace g4::lanepresets
     // "l12_pitch_start" -> "pitch_start"
     inline juce::String field (int slot, int i) { return juce::String (def (lane::paramAt (slot, i)).id).fromFirstOccurrenceOf ("_", false, false); }
 
-    inline juce::ValueTree capture (APVTS& s, int slot)
+    inline juce::ValueTree capture (APVTS& s, int slot, const std::shared_ptr<const samples::Data>& sample = {})
     {
         juce::ValueTree t ("LANEPRESET");
         t.setProperty ("name", patch::name (s, slot), nullptr);
@@ -41,6 +42,8 @@ namespace g4::lanepresets
         }
         for (auto& m : mods::ofSlot (s, slot)) t.appendChild (m, nullptr);                         // the lane's LFOs travel with it
         for (auto& c : curves::ofSlot (s, slot)) t.appendChild (c, nullptr);                       // + its drawn distortion curves
+        if (sample != nullptr && (int) patch::getParam (s, lane::param (slot, lane::Source)) == lane::Sample)
+            t.appendChild (samples::encodeSample (*sample), nullptr);
         return t;
     }
     // INSERT: a new AUDIO lane in the first free slot with the preset's values (one undo step - the caller starts it). -1 = full.

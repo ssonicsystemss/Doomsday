@@ -188,7 +188,12 @@ namespace g4::ui
             dc.set (dist::param (m, dist::Dc), "DC", col, "the DC blocker (5 Hz): takes out the offset an asymmetric curve / BIAS / RECTIFY makes (a symmetric clip is left alone)");
             autoGain.set (dist::param (m, dist::Auto), "AUTO GAIN", col, "keeps the level about the same when DRIVE changes (compare by ear, not by loudness); INPUT / OUTPUT still work");
             for (auto& k : knobs) { k = std::make_unique<Knob> (p, 44); addAndMakeVisible (*k); }
-            type.onChange = [this] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<DistEditor> (this)] { if (safe != nullptr) safe->bindStage(); }); };
+            // Capture the component in the constructor, not inside a nested lambda's init-capture (MSVC).
+            const juce::Component::SafePointer<DistEditor> safeThis (this);
+            type.onChange = [safeThis]
+            {
+                juce::MessageManager::callAsync ([safeThis] { if (safeThis != nullptr) safeThis->bindStage(); });
+            };
             view.changed = [this] { repaint(); };
             load.onClick = [this] { loadMenu(); };
             symPill.isOn = [this] { return curves::get (proc.apvts, module, view.st).sym; };

@@ -12,3 +12,9 @@ doomsday_plugin(FourGE1 FLAT
     CATEGORIES Instrument Drum
     SOURCES Source/PluginProcessor.cpp Source/GUI/PluginEditor.cpp Source/Core/Params.cpp
     TEST Tests/RenderTest.cpp)
+
+# RenderTest creates multiple large processor fixtures in its full suite; keep MSVC's
+# default 1 MiB executable stack from becoming the reason a DSP regression cannot run.
+if(MSVC AND TARGET RenderTest)
+    target_link_options(RenderTest PRIVATE /STACK:33554432)
+endif()

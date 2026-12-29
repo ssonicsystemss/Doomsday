@@ -45,12 +45,19 @@ void G4Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     runner = {};
+    activeMidiNote = -1; activeMidiChannel = 0; activeEngineNote = -1;
     setLatencySamples (engine.latency());
 }
 
 void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals nd;
+    // Keep every published object alive for this entire callback, even if the UI
+    // replaces it while a long render is in progress.
+    const auto sampleRead = samples.readScope();
+    const auto curveRead = curves.readScope();
+    const auto modRead = mods.readScope();
+    const auto morphRead = morphBank.readScope();
     for (size_t i = 0; i < ptr.size(); ++i) frame.v[i] = ptr[i]->load (std::memory_order_relaxed);
     if (frame.on (P::vsMorphOn))
         if (const auto* mb = morphBank.audio())
@@ -86,10 +93,31 @@ void G4Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         const int at = jlimit (0, buffer.getNumSamples(), meta.samplePosition);
         if (at > pos) { render (pos, at - pos); pos = at; }
         const auto m = meta.getMessage();
-        const int note = jlimit (0, 127, m.getNoteNumber() - shift);
-        if (m.isNoteOn()) { engine.noteOn (note, m.getFloatVelocity()); runner.hit(); }
-        else if (m.isNoteOff()) { engine.noteOff (note); runner.noteOff(); }
-        else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();
+        if (m.isNoteOn())
+        {
+            activeMidiNote = m.getNoteNumber();
+            activeMidiChannel = m.getChannel();
+            activeEngineNote = jlimit (0, 127, activeMidiNote - shift);
+            engine.noteOn (activeEngineNote, m.getFloatVelocity());
+            runner.hit();
+        }
+        else if (m.isNoteOff())
+        {
+            // A late NOTE OFF from the choked hit (or a different MIDI channel) must not
+            // close the current hit's RISE window. Use the note mapping at NOTE ON.
+            if (m.getNoteNumber() == activeMidiNote && m.getChannel() == activeMidiChannel)
+            {
+                engine.noteOff (activeEngineNote);
+                runner.noteOff();
+                activeMidiNote = -1; activeMidiChannel = 0; activeEngineNote = -1;
+            }
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            engine.allOff();
+            runner.noteOff();
+            activeMidiNote = -1; activeMidiChannel = 0; activeEngineNote = -1;
+        }
     }
     if (pos < buffer.getNumSamples()) render (pos, buffer.getNumSamples() - pos);
     for (int c = 0; c < 2; ++c)
